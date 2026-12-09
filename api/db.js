@@ -3,6 +3,11 @@ const { createClient } = require('@supabase/supabase-js');
 
 const SUPABASE_URL      = process.env.SUPABASE_URL;
 const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY;
+// URL the browser uses. Differs from SUPABASE_URL when the server runs inside
+// Docker and reaches Supabase through an internal hostname.
+const SUPABASE_PUBLIC_URL = (process.env.SUPABASE_PUBLIC_URL || SUPABASE_URL || '').replace(/\/$/, '');
+const _INTERNAL_URL = (SUPABASE_URL || '').replace(/\/$/, '');
+const toPublicUrl = (u) => (u && _INTERNAL_URL && u.startsWith(_INTERNAL_URL)) ? SUPABASE_PUBLIC_URL + u.slice(_INTERNAL_URL.length) : u;
 
 function sbForRequest(req) {
   const auth = req.headers.authorization || '';
@@ -56,10 +61,14 @@ module.exports = async function handler(req, res) {
           .from('images')
           .upload(path, buffer, { contentType: mime, upsert: true });
 
-        if (!upErr) {
+        if (upErr) {
+          console.error('[db] storage upload failed:', upErr.message || upErr);
+          return res.status(502).json({ error: `Falha no upload ao Storage: ${upErr.message || upErr}` });
+        }
+        {
           storagePath = upData.path;
           const { data: urlData } = sb.storage.from('images').getPublicUrl(upData.path);
-          publicUrl = urlData.publicUrl;
+          publicUrl = toPublicUrl(urlData.publicUrl);
         }
       }
 
@@ -98,7 +107,7 @@ module.exports = async function handler(req, res) {
       const { data, error } = await sb.storage.from('images').createSignedUploadUrl(path);
       if (error) throw error;
       const { data: pubData } = sb.storage.from('images').getPublicUrl(path);
-      return res.json({ ok: true, signedUrl: data.signedUrl, token: data.token, path, publicUrl: pubData.publicUrl });
+      return res.json({ ok: true, signedUrl: toPublicUrl(data.signedUrl), token: data.token, path, publicUrl: toPublicUrl(pubData.publicUrl) });
     }
 
     if (action === 'load-images') {

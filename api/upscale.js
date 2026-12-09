@@ -15,44 +15,54 @@ const MODELS = {
   'prunaai/image-upscale':               { slug: 'prunaai/image-upscale',               scaleParam: 'scale' },
 };
 
-// Upload a data: URL to Supabase Storage on behalf of the authenticated user.
-// Uses the user's JWT (passed in Authorization header) so RLS policies are respected.
-// Returns the public URL, or throws on failure.
-async function uploadToSupabase(dataUrl, sbJwt) {
-  const SB_URL = process.env.SUPABASE_URL || 'https://ztbvmkmfaqpfzuohvsbe.supabase.co';
+const SB_URL        = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
+const SB_PUBLIC_URL = (process.env.SUPABASE_PUBLIC_URL || SB_URL).replace(/\/$/, '');
 
-  // Decode JWT payload to get user ID (no verification needed — Supabase validates it)
-  const payload = JSON.parse(atob(sbJwt.split('.')[1]));
-  const userId  = payload.sub;
-  if (!userId) throw new Error('JWT inválido: sem user ID');
+// Replicate downloads the input image itself, so it must be reachable from the
+// internet. Local Supabase (127.0.0.1, Docker hostnames…) and data: URLs are not —
+// for those we send the bytes to Replicate's Files API and pass its URL instead.
+function isPrivateUrl(u) {
+  try {
+    const h = new URL(u).hostname;
+    return h === 'localhost' || h === '0.0.0.0' || h === 'host.docker.internal'
+      || h.startsWith('127.') || !h.includes('.')
+      || /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h);
+  } catch { return false; }
+}
 
-  const commaIdx = dataUrl.indexOf(',');
-  if (commaIdx === -1) throw new Error('data URL inválida');
-  const mimeType = (dataUrl.slice(0, commaIdx).match(/:(.*?);/) || [])[1] || 'image/jpeg';
-  const ext      = mimeType === 'image/jpeg' ? 'jpg' : mimeType === 'image/png' ? 'png' : 'jpg';
-
-  const binaryStr = atob(dataUrl.slice(commaIdx + 1));
-  const bytes     = new Uint8Array(binaryStr.length);
-  for (let i = 0; i < binaryStr.length; i++) bytes[i] = binaryStr.charCodeAt(i);
-
-  const path = `${userId}/upscale_input_${Date.now()}.${ext}`;
-
-  const res = await fetch(`${SB_URL}/storage/v1/object/images/${path}`, {
-    method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${sbJwt}`,
-      'Content-Type': mimeType,
-      'x-upsert': 'true',
-    },
-    body: bytes.buffer,
-  });
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.message || err.error || `Supabase upload HTTP ${res.status}`);
+async function loadImageBytes(src, signal) {
+  if (src.startsWith('data:')) {
+    const commaIdx = src.indexOf(',');
+    if (commaIdx === -1) throw new Error('data URL inválida');
+    const mime = (src.slice(0, commaIdx).match(/:(.*?);/) || [])[1] || 'image/png';
+    const bin  = atob(src.slice(commaIdx + 1));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return { bytes, mime };
   }
+  // Browser-facing Supabase URL → URL the server can reach (e.g. inside Docker).
+  let url = src;
+  if (SB_URL && SB_PUBLIC_URL && url.startsWith(SB_PUBLIC_URL)) url = SB_URL + url.slice(SB_PUBLIC_URL.length);
+  const res = await fetch(url, { signal });
+  if (!res.ok) throw new Error(`Falha ao baixar imagem: HTTP ${res.status}`);
+  const mime = (res.headers.get('content-type') || 'image/png').split(';')[0].trim();
+  return { bytes: new Uint8Array(await res.arrayBuffer()), mime };
+}
 
-  return `${SB_URL}/storage/v1/object/public/images/${path}`;
+async function uploadToReplicateFiles(src, token, signal) {
+  const { bytes, mime } = await loadImageBytes(src, signal);
+  const ext = mime === 'image/jpeg' ? 'jpg' : mime === 'image/webp' ? 'webp' : 'png';
+  const fd = new FormData();
+  fd.append('content', new Blob([bytes], { type: mime }), `upscale_input.${ext}`);
+  const res = await fetch('https://api.replicate.com/v1/files', {
+    method: 'POST',
+    signal,
+    headers: { 'Authorization': `Bearer ${token}` },
+    body: fd,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.urls?.get) throw new Error(data.detail || data.error || `Replicate Files HTTP ${res.status}`);
+  return data.urls.get;
 }
 
 export default async function handler(req) {
@@ -69,20 +79,9 @@ export default async function handler(req) {
     return new Response(JSON.stringify({ error: 'Parâmetros incompletos' }), { status: 400 });
   }
 
-  // Local images (data: URLs) must be uploaded to Supabase Storage first to get a
-  // public HTTPS URL that Replicate can fetch. Uses the user's Supabase JWT from
-  // the Authorization header.
-  if (dataUrl.startsWith('data:')) {
-    const authHeader = req.headers.get('Authorization') || '';
-    const sbJwt      = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : authHeader;
-    if (!sbJwt) {
-      return new Response(
-        JSON.stringify({ error: 'Faça login para fazer upscale de imagens locais.' }),
-        { status: 401, headers: { 'Content-Type': 'application/json' } }
-      );
-    }
+  if (dataUrl.startsWith('data:') || isPrivateUrl(dataUrl)) {
     try {
-      dataUrl = await uploadToSupabase(dataUrl, sbJwt);
+      dataUrl = await uploadToReplicateFiles(dataUrl, token, req.signal);
     } catch (e) {
       return new Response(
         JSON.stringify({ error: `Falha ao preparar imagem: ${e.message}` }),

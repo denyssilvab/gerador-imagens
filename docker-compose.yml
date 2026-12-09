@@ -1,0 +1,23 @@
+# App container. Supabase runs as a separate local stack (Supabase CLI):
+#   supabase start     → API http://127.0.0.1:56321 · Studio http://127.0.0.1:56323
+# The app joins that stack's Docker network to reach it by container name.
+services:
+  app:
+    build: .
+    container_name: gerador-imagens
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    env_file: .env
+    environment:
+      # Server → Supabase, inside Docker (Kong gateway of the local stack)
+      SUPABASE_URL: ${SUPABASE_DOCKER_URL:-http://supabase_kong_gerador-imagens:8000}
+      # Browser → Supabase (as seen from your machine)
+      SUPABASE_PUBLIC_URL: ${SUPABASE_PUBLIC_URL:-http://127.0.0.1:56321}
+    networks:
+      - supabase
+
+networks:
+  supabase:
+    name: supabase_network_gerador-imagens
+    external: true

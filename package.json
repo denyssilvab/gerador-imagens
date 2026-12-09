@@ -3,7 +3,11 @@
   "version": "1.0.0",
   "scripts": {
     "start": "node server.js",
-    "dev": "node server.js"
+    "dev": "node server.js",
+    "supabase:start": "supabase start",
+    "docker:up": "supabase start && docker compose up -d --build",
+    "docker:down": "docker compose down && supabase stop",
+    "docker:logs": "docker compose logs -f app"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.107.0",

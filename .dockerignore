@@ -1,0 +1,9 @@
+node_modules
+.git
+.vercel
+.env
+.env.*
+.DS_Store
+*.log
+public/generated
+supabase

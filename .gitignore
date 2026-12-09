@@ -2,3 +2,7 @@ node_modules/
 public/generated/
 .env
 *.log
+.vercel
+.env.*
+!.env.example
+.DS_Store

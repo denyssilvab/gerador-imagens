@@ -3,8 +3,21 @@
   "buildCommand": null,
   "outputDirectory": "public",
   "functions": {
-    "api/db.js":    { "memory": 512, "maxDuration": 30 },
-    "api/claude.js":     { "maxDuration": 60 },
-    "api/gerar-lote.js": { "maxDuration": 60 }
-  }
+    "api/db.js": {
+      "memory": 512,
+      "maxDuration": 30
+    },
+    "api/claude.js": {
+      "maxDuration": 60
+    },
+    "api/gerar-lote.js": {
+      "maxDuration": 60
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/config.js",
+      "destination": "/api/config"
+    }
+  ]
 }

@@ -2,6 +2,8 @@ export const config = { runtime: 'edge' };
 
 const SUPABASE_URL      = process.env.SUPABASE_URL;
 const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY;
+// URL the browser uses (differs from SUPABASE_URL when running inside Docker).
+const SUPABASE_PUBLIC_URL = (process.env.SUPABASE_PUBLIC_URL || SUPABASE_URL || '').replace(/\/$/, '');
 
 // ── Util ──────────────────────────────────────────────────────────────────
 
@@ -163,7 +165,7 @@ async function uploadDataUrlToSupabase(userToken, userId, key, dataUrl) {
     throw new Error(err.message || `Storage upload failed: HTTP ${res.status}`);
   }
 
-  const publicUrl = `${SUPABASE_URL}/storage/v1/object/public/images/${storagePath}`;
+  const publicUrl = `${SUPABASE_PUBLIC_URL}/storage/v1/object/public/images/${storagePath}`;
   return { publicUrl, storagePath };
 }
 

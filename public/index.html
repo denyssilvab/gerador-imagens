@@ -13,6 +13,7 @@
   <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="/config.js"></script>
   <style>
     :root {
       --bg: #0e1117;
@@ -7831,6 +7832,7 @@ async function loadPersistedImages() {
     if (data.ok && data.images?.length) {
       _applyLoadedImages(data.images.map(_mapSbImage), true, true);
       refreshDashboard();
+      _idbCompact(data.images);
     }
     _dashHasMore = data.hasMore || false;
     _dashPage = 1;
@@ -10412,8 +10414,11 @@ function _getSpecsFor(type, discipline, grade) {
 
 // ── IndexedDB ──────────────────────────────────────────────────────────────
 // ── Supabase client + Auth ─────────────────────────────────────────────────
-const _SB_URL  = 'https://tbewhatxrakdnzlvzqim.supabase.co';
-const _SB_KEY  = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRiZXdoYXR4cmFrZG56bHZ6cWltIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExOTc5NTgsImV4cCI6MjA5Njc3Mzk1OH0.LdTu7yeCiCWOLzIakNc7UHyyLfdPosHxkkxhvO_7yfE';
+// Supabase URL/anon key come from the server (/config.js ← .env), so the same
+// build works against local Docker Supabase or a cloud project.
+const _SB_URL  = window.__APP_CONFIG__?.supabaseUrl;
+const _SB_KEY  = window.__APP_CONFIG__?.supabaseAnonKey;
+if (!_SB_URL || !_SB_KEY) console.error('[config] Supabase não configurado — verifique /config.js e o .env');
 const _sb = supabase.createClient(_SB_URL, _SB_KEY);
 
 let _authSession = null; // current Supabase session
@@ -10731,19 +10736,32 @@ async function _idbClear() {
 }
 
 // ── Unified persistence (Supabase primary, IndexedDB fallback) ─────────────
-// Returns { localId, sbId } — localId is IndexedDB id, sbId is Supabase integer id.
+// Returns { localId, sbId, url } — localId is IndexedDB id, sbId is Supabase integer id,
+// url is the persisted (Storage) URL when the save reached Supabase.
+//
+// Binary payloads (data: URLs) are uploaded straight from the browser to Supabase
+// Storage, and only the resulting URL is sent to /api/db — base64 never goes through
+// the API server. IndexedDB keeps only a lightweight record (URL + metadata); the
+// full base64 is kept locally ONLY when the save to Supabase failed, so nothing is lost.
 async function dbSave(rec, { silent = false } = {}) {
   // Pre-compute key so IDB and Supabase always share the same stable key
   const key = rec.key || `img_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  const localId = await _idbSave({ ...rec, key }).catch(() => null);
+  let payloadUrl = rec.dataUrl || rec.url || '';
+
+  if (payloadUrl.startsWith('data:')) {
+    const uploaded = await _clientUploadToStorage(payloadUrl, rec.filename || key).catch(() => null);
+    if (uploaded) payloadUrl = uploaded;
+  }
+
   let sbId = null;
+  let savedUrl = null;
   try {
     const res  = await authFetch('/api/db?action=save-image', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         key,
-        dataUrl:     rec.dataUrl || rec.url || '',
+        dataUrl:     payloadUrl,
         filename:    rec.filename || '',
         pageNum:     rec.pageNum || null,
         title:       rec.title   || '',
@@ -10755,16 +10773,51 @@ async function dbSave(rec, { silent = false } = {}) {
         rawContent:  rec._rawContent || null,
       }),
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
+    const data = await _apiJson(res);
     if (!data.ok) throw new Error(data.error || 'Erro ao salvar');
     sbId = data.id || null;
+    savedUrl = (data.url && !String(data.url).startsWith('data:')) ? data.url : null;
   } catch (e) {
     console.warn('[supabase sync]', e);
-    if (!silent) toast('⚠ Falha ao salvar imagem no servidor. Verifique sua conexão.', 'err');
+    if (!silent) toast(`⚠ Falha ao salvar no Supabase: ${e.message || e}`, 'err');
   }
 
-  return { localId, sbId };
+  const idbRec = { ...rec, key };
+  if (sbId) {
+    const finalUrl = savedUrl || (payloadUrl.startsWith('data:') ? null : payloadUrl);
+    if (finalUrl) {
+      idbRec.url = finalUrl;
+      idbRec.dataUrl = finalUrl;
+      if (idbRec.originalUrl?.startsWith('data:')) idbRec.originalUrl = finalUrl;
+    }
+  }
+  const localId = await _idbSave(idbRec).catch(() => null);
+
+  return { localId, sbId, url: sbId ? (idbRec.url || null) : null };
+}
+
+// One-time cleanup: shrink old IndexedDB records that still hold base64 payloads
+// for images that are already persisted in Supabase (cached as Storage URLs now).
+async function _idbCompact(sbImages) {
+  if (!sbImages?.length) return;
+  const byKey = new Map(sbImages.filter(r => r.key && r.url && !r.url.startsWith('data:')).map(r => [r.key, r.url]));
+  if (!byKey.size) return;
+  try {
+    const d = await openDB();
+    await new Promise((res, rej) => {
+      const req = d.transaction(DB_STORE, 'readwrite').objectStore(DB_STORE).openCursor();
+      req.onsuccess = e => {
+        const c = e.target.result;
+        if (!c) { res(); return; }
+        const v = c.value;
+        const url = byKey.get(v.key);
+        const heavy = [v.url, v.dataUrl, v.originalUrl].some(x => typeof x === 'string' && x.startsWith('data:'));
+        if (url && heavy) c.update({ ...v, url, dataUrl: url, originalUrl: url });
+        c.continue();
+      };
+      req.onerror = () => rej(req.error);
+    });
+  } catch (_) {}
 }
 
 async function dbLoadAll() {
@@ -11189,8 +11242,8 @@ async function handleEvent(ev) {
       // When server pre-uploaded the raw file (ev.storagePath), overwrite it in-place with the overlay.
       const storageUrl = await _clientUploadToStorage(displayUrl, filename, ev.storagePath).catch(() => null);
       const saveUrl = storageUrl || displayUrl;
-      if (storageUrl) results[domKey].url = storageUrl;
-      const { localId: _savedId, sbId: _sbId } = await dbSave({ ...result, key: sbKey, dataUrl: saveUrl, url: saveUrl }) || {};
+      if (storageUrl) { results[domKey].url = storageUrl; results[domKey].originalUrl = storageUrl; }
+      const { localId: _savedId, sbId: _sbId } = await dbSave({ ...result, key: sbKey, dataUrl: saveUrl, url: saveUrl, originalUrl: saveUrl }) || {};
       if (_savedId && results[domKey]) results[domKey].localId = _savedId;
       if (_sbId    && results[domKey]) results[domKey].sbId = _sbId;
       // Late-delete guard: clearResults() ran while this save was in-flight.
@@ -11207,7 +11260,7 @@ async function handleEvent(ev) {
         }
         delete results[domKey];
       }
-      cardDone(currentGen, ev.index, displayUrl, domKey, result);
+      cardDone(currentGen, ev.index, storageUrl || displayUrl, domKey, result);
       updateProg();
       break;
     }
