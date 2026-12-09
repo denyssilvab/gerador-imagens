@@ -38,9 +38,13 @@ async function generateOpenAI(apiKey, model, quality, size, prompt, signal) {
     params.response_format = 'b64_json';
     params.style = 'vivid';
   } else {
-    // gpt-image-2 / gpt-image-1
+    // gpt-image-2.5-* / gpt-image-2 / gpt-image-1
     params.size = size || '1024x1536';
     params.quality = quality || 'medium';
+    // xhigh/max exist only on GPT Image 2.5 — clamp for older models
+    if (!model.startsWith('gpt-image-2.5') && (params.quality === 'xhigh' || params.quality === 'max')) {
+      params.quality = 'high';
+    }
   }
 
   const res = await fetch('https://api.openai.com/v1/images/generations', {

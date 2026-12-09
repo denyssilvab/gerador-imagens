@@ -20,11 +20,15 @@ export default async function handler(req) {
     systemPrompt: customSystemPrompt,
   } = body;
 
-  if (!apiKey)         return json({ error: 'Claude API key obrigatória.' }, 400);
+  if (!apiKey)         return json({ error: 'API key obrigatória.' }, 400);
   if (!userInput?.trim()) return json({ error: 'Descrição da aula obrigatória.' }, 400);
 
   const systemPrompt = customSystemPrompt?.trim() || '';
   const userPrompt   = buildUserPrompt(docType, userInput, unit, lesson, ccss);
+
+  if (String(model).startsWith('deepseek')) {
+    return deepseekStream(apiKey, model, systemPrompt, userPrompt, req.signal);
+  }
 
   // ── Chama Anthropic com streaming ──────────────────────────────────────
   const anthropicRes = await fetch('https://api.anthropic.com/v1/messages', {
@@ -104,5 +108,84 @@ function json(obj, status = 200) {
   return new Response(JSON.stringify(obj), {
     status,
     headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+// ── DeepSeek (OpenAI-compatible chat completions) ─────────────────────────
+// Streams back the same simplified SSE the frontend already reads: {text} / {done} / {error}.
+// Thinking mode stays on (DeepSeek default); only the final answer (delta.content) is
+// forwarded. While the model is thinking, {thinking:true} pings keep the stream alive.
+async function deepseekStream(apiKey, model, systemPrompt, userPrompt, signal) {
+  const messages = [];
+  if (systemPrompt) messages.push({ role: 'system', content: systemPrompt });
+  messages.push({ role: 'user', content: userPrompt });
+
+  const dsRes = await fetch('https://api.deepseek.com/chat/completions', {
+    method: 'POST',
+    signal,
+    headers: {
+      'Authorization': `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ model, messages, stream: true, max_tokens: 64000 }),
+  });
+
+  if (!dsRes.ok) {
+    const raw = await dsRes.text();
+    let msg;
+    try { msg = JSON.parse(raw).error?.message; } catch { msg = raw; }
+    return json({ error: msg || `DeepSeek API error ${dsRes.status}` }, dsRes.status);
+  }
+
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
+  const reader  = dsRes.body.getReader();
+
+  const stream = new ReadableStream({
+    async start(controller) {
+      let buffer = '';
+      let lastPing = 0;
+      const send = (obj) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(obj)}\n\n`));
+
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop();
+
+          for (const line of lines) {
+            if (!line.startsWith('data: ')) continue;
+            const raw = line.slice(6).trim();
+            if (!raw || raw === '[DONE]') continue;
+            let parsed;
+            try { parsed = JSON.parse(raw); } catch { continue; }
+            if (parsed.error) throw new Error(parsed.error.message || 'Erro DeepSeek');
+            const delta = parsed.choices?.[0]?.delta || {};
+            if (delta.content) {
+              send({ text: delta.content });
+            } else if (delta.reasoning_content && Date.now() - lastPing > 5000) {
+              lastPing = Date.now();
+              send({ thinking: true });
+            }
+          }
+        }
+        send({ done: true });
+      } catch (e) {
+        send({ error: e.message });
+      } finally {
+        controller.close();
+      }
+    },
+  });
+
+  return new Response(stream, {
+    headers: {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      'X-Accel-Buffering': 'no',
+    },
   });
 }
