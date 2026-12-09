@@ -33,6 +33,7 @@ app.all('/api/db', express.json({ limit: '50mb' }), (req, res) => dbHandler(req,
 // ── Edge handlers (Web Request → Response) ────────────────────────────────
 function edgeRoute(file) {
   const modPromise = import(path.join(__dirname, 'api', file));
+  modPromise.catch(e => console.error(`[${file}] falha ao carregar:`, e)); // don't crash the server
   return async (req, res) => {
     try {
       const { default: handler } = await modPromise;

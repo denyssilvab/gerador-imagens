@@ -13,7 +13,7 @@ export default async function handler(req) {
 
   const {
     apiKey,
-    model = 'claude-sonnet-4-6',
+    model = 'claude-sonnet-5-5',
     docType = 'all',
     userInput,
     unit, lesson, ccss,
@@ -31,20 +31,35 @@ export default async function handler(req) {
   }
 
   // ── Chama Anthropic com streaming ──────────────────────────────────────
+  // Claude 5.x: thinking is always on (adaptive) and counts toward max_tokens, so
+  // give the stream room. Effort: Opus 5.5 defaults to medium → ask for high for
+  // content quality; Fable 5.2 recommended starting point is high too.
+  const reqBody = {
+    model,
+    max_tokens: 64000,
+    system: systemPrompt,
+    messages: [{ role: 'user', content: userPrompt }],
+    stream: true,
+  };
+  if (model === 'claude-opus-5-5' || model === 'claude-fable-5-2') {
+    reqBody.output_config = { effort: 'high' };
+  }
+  const headers = {
+    'x-api-key': apiKey,
+    'anthropic-version': '2023-06-01',
+    'content-type': 'application/json',
+  };
+  // Server-side refusal fallback: if a safety classifier declines, the API reruns
+  // the request on a fallback model inside the same call.
+  if (['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5'].includes(model)) {
+    headers['anthropic-beta'] = 'server-side-fallback-2026-07-01';
+    reqBody.fallbacks = 'default';
+  }
   const anthropicRes = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
-    headers: {
-      'x-api-key': apiKey,
-      'anthropic-version': '2023-06-01',
-      'content-type': 'application/json',
-    },
-    body: JSON.stringify({
-      model,
-      max_tokens: 16000,
-      system: systemPrompt,
-      messages: [{ role: 'user', content: userPrompt }],
-      stream: true,
-    }),
+    signal: req.signal,
+    headers,
+    body: JSON.stringify(reqBody),
   });
 
   // Se erro antes do streaming começar, retorna JSON de erro
@@ -63,6 +78,8 @@ export default async function handler(req) {
   const stream = new ReadableStream({
     async start(controller) {
       let buffer = '';
+      let lastPing = 0;
+      let stopReason = null;
       const send = (obj) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(obj)}\n\n`));
 
       try {
@@ -82,11 +99,25 @@ export default async function handler(req) {
               const parsed = JSON.parse(raw);
               if (parsed.type === 'content_block_delta' && parsed.delta?.type === 'text_delta') {
                 send({ text: parsed.delta.text });
+              } else if (parsed.type === 'message_delta' && parsed.delta?.stop_reason) {
+                stopReason = parsed.delta.stop_reason;
+              } else if (parsed.type === 'error') {
+                throw new Error(parsed.error?.message || 'Erro na API Claude');
+              } else if (Date.now() - lastPing > 5000) {
+                // Thinking happens before the text: keep the stream alive meanwhile
+                lastPing = Date.now();
+                send({ thinking: true });
               }
             } catch {}
           }
         }
-        send({ done: true });
+        if (stopReason === 'refusal') {
+          send({ error: 'O Claude recusou este pedido (filtro de segurança). Tente reformular ou usar outro modelo.' });
+        } else if (stopReason === 'max_tokens') {
+          send({ error: 'Resposta cortada: atingiu o limite de tokens. Tente dividir o pedido.' });
+        } else {
+          send({ done: true });
+        }
       } catch (e) {
         send({ error: e.message });
       } finally {

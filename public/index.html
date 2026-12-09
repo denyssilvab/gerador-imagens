@@ -1878,9 +1878,10 @@
               <label>Modelo</label>
               <select id="claude-model" onchange="onTextModelChange()" style="font-size:12px;padding:6px 8px;">
                 <optgroup label="Anthropic (Claude)">
-                  <option value="claude-opus-4-8">Claude Opus 4.8 — mais capaz</option>
-                  <option value="claude-sonnet-4-6" selected>Claude Sonnet 4.6 ⭐ recomendado</option>
-                  <option value="claude-haiku-4-5-20251001">Claude Haiku 4.5 — mais rápido</option>
+                  <option value="claude-fable-5-2">Claude Fable 5.2 — o mais capaz (mais caro)</option>
+                  <option value="claude-opus-5-5">Claude Opus 5.5 — muito capaz</option>
+                  <option value="claude-sonnet-5-5" selected>Claude Sonnet 5.5 ⭐ recomendado</option>
+                  <option value="claude-haiku-5-5">Claude Haiku 5.5 — mais rápido e barato</option>
                 </optgroup>
                 <optgroup label="DeepSeek">
                   <option value="deepseek-v4-pro">DeepSeek V4 Pro — mais capaz</option>
@@ -5857,7 +5858,7 @@ function buildClaudeUserPrompt(baseInput, lessonCtx, practiceCtx) {
 // Chama a API Claude e retorna o texto gerado (ou lança erro)
 async function callClaudeAPI(docType, userInput, systemPrompt, onChunk) {
   const apiKey = getClaudeApiKey();
-  const model  = document.getElementById('claude-model')?.value || 'claude-sonnet-4-6';
+  const model  = document.getElementById('claude-model')?.value || 'claude-sonnet-5-5';
 
   const res = await fetch('/api/claude', {
     method: 'POST',
@@ -13539,7 +13540,7 @@ function loadSettings() {
     set('content-turma',      s.contentTurma       ?? s.turma);
     set('quality', s.quality);
     set('model-openai', s.modelOpenai);
-    set('claude-model', s.textModel);
+    if (s.textModel && document.querySelector(`#claude-model option[value="${CSS.escape(s.textModel)}"]`)) set('claude-model', s.textModel);
     onModelChange();
     onTextModelChange();
     set('resolution-openai', s.resolutionOpenai);
