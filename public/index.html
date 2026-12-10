@@ -6318,7 +6318,122 @@ const CONTENT_STEPS = [
   { key: 'lessonplan', label: 'Lesson Plan' },
 ];
 
-function _contentStepInput(type, baseInput, ctx = savedContent) {
+// ── Earlier lessons (Math 6–8): situations the students already worked ──
+// The app reads the earlier lessons of the same grade from the history
+// (final version when there is one) and lists their contexts and numbers,
+// so a new lesson does not repeat them. Built in code: no extra API call.
+const PRIOR_LESSONS_MAX = 5;
+const PRIOR_LINES_CAP = { practice: 15, lesson: 9, exitticket: 3, lessonplan: 3, notes: 3 };
+const PRIOR_TYPES = ['practice', 'lesson', 'exitticket', 'lessonplan', 'notes'];
+
+// Situations (word-problem contexts with their numbers) a lesson file uses, one short line each.
+function _scenarioLines(type, text) {
+  let src = (text || '').split(/\[TITLE:[^\]]*Answer Key\]/i)[0];   // student part only
+  if (type === 'lessonplan') {
+    // Only the warm-up and quick-check tasks, which the plan quotes.
+    const parts = [];
+    const wu = src.match(/Warm-up activity[\s\S]*?(?=\[\[(?:SECTION|SUB)\]\])/i);
+    if (wu) parts.push(wu[0]);
+    for (const m of src.matchAll(/\[\[CALLOUT:Quick check\]\]([\s\S]*?)\[\[\/CALLOUT\]\]/gi)) parts.push(m[1]);
+    src = [...parts.join('\n').matchAll(/"([^"]*)"/g)].map(q => q[1]).filter(q => q.length >= 12).join('\n');
+  } else if (type === 'lesson' || type === 'notes') {
+    // The Challenge, the worked examples, special cases and Try It — not the definitions.
+    const ch = src.match(/Challenge[\s\S]*?(?=\n\s*(?:\[SUBTITLE|\*\*[A-Z]|--PAGE))/i)?.[0] || '';
+    const i = src.search(/Examples?\s+applied/i);
+    if (i >= 0) src = `${ch}\n${src.slice(i)}`;
+  }
+  const out = [];
+  for (let line of src.split('\n')) {
+    line = line.replace(/\*\*/g, '').replace(/^\s*(?:\d{1,2}[.)]|[a-dA-D][.)]|[-•>])\s*/, '').trim();
+    if (!line || /^(\[|\||--PAGE)/.test(line) || /_{3,}/.test(line)) continue;
+    if (/^(Step \d|Solution|Result|Check|Scoring|Rubric|Next steps|Errors on|Key steps|Key idea|Meaning|Example:)/i.test(line)) continue;
+    // Group sentences into chunks of at least two numbers; drop computations.
+    let s = '';
+    for (const sent of line.split(/(?<=[.?!])\s+/)) {
+      if (/[=÷×]/.test(sent)) { s = ''; continue; }
+      s += (s ? ' ' : '') + sent;
+      if ((s.match(/\d+(?:\.\d+)?/g) || []).length >= 2) {
+        if ((s.match(/[a-z]{3,}/gi) || []).length >= 2) out.push(s.length > 130 ? s.slice(0, 127) + '…' : s);
+        s = '';
+      }
+    }
+  }
+  return out;
+}
+
+function _ccssGrade(s) { return (String(s || '').match(/\b([6-8])\.[A-Z]{1,3}\b/) || [])[1] || ''; }
+
+// { lessonNum: { type: text } } for the earlier lessons; extra = lessons of the running batch.
+function _priorLessonFiles(ccss, num, extra = {}) {
+  const g = _ccssGrade(ccss), cur = parseInt(num, 10);
+  if (!g || !cur) return {};
+  const best = {};
+  for (const f of generatedFiles) {
+    if (!PRIOR_TYPES.includes(f.type) || !f.content) continue;
+    const name = f.filename || '';
+    const n = parseInt((name.match(/^\D*?(\d{1,3})\b/) || [])[1], 10);
+    if (!n || n >= cur || _ccssGrade(name) !== g) continue;
+    const key = `${n}|${f.type}`, draft = /\[1\.\]/.test(name), b = best[key];
+    if (!b || (b.draft && !draft) || (b.draft === draft && (f.ts || 0) > b.ts)) best[key] = { draft, ts: f.ts || 0, content: f.content };
+  }
+  const byNum = {};
+  for (const [key, v] of Object.entries(best)) { const [n, t] = key.split('|'); (byNum[n] ||= {})[t] = v.content; }
+  for (const [n, files] of Object.entries(extra)) if (+n < cur && _ccssGrade(files._ccss) === g) byNum[n] = { ...(byNum[n] || {}), ...files };
+  return byNum;
+}
+
+function _priorLessonsBlock(ccss, num, extra, mode = 'gen') {
+  const byNum = _priorLessonFiles(ccss, num, extra);
+  const nums = Object.keys(byNum).map(Number).sort((a, b) => b - a).slice(0, PRIOR_LESSONS_MAX).sort((a, b) => a - b);
+  const seen = new Set(), parts = [];
+  for (const n of nums) {
+    const lines = [];
+    for (const t of PRIOR_TYPES) {
+      let kept = 0;
+      const nums = new Set();
+      for (const l of _scenarioLines(t, byNum[n][t])) {
+        if (kept >= PRIOR_LINES_CAP[t]) break;
+        const k = l.toLowerCase().replace(/[^a-z0-9.$]+/g, ' ').trim();
+        const sig = (l.match(/\d+(?:\.\d+)?/g) || []).map(Number).sort((a, b) => a - b).join(',');
+        if (seen.has(k) || nums.has(sig)) continue;   // same numbers already listed from this file
+        seen.add(k); nums.add(sig); lines.push(l); kept++;
+      }
+    }
+    if (lines.length) parts.push(`Lesson ${n}:\n${lines.map(l => `- ${l}`).join('\n')}`);
+  }
+  if (!parts.length) return '';
+  const head = mode === 'audit'
+    ? 'EARLIER LESSONS OF THIS COURSE (context only — never edit these lines). The same students already worked these situations. A Worksheet item, Exit Ticket item, Guide/Notes example, Challenge, Try It, warm-up or quick check of THIS lesson that has the same kind of context as a line below AND the same given numbers or the same rate/answer is a copy: report it as an ISSUE and fix it with a new context and new numbers (update the Answer Key and Lesson Plan lines that quote it). Different numbers and a different answer is not a copy.'
+    : 'EARLIER LESSONS OF THIS COURSE: the same students already worked the situations below. Do not reuse any of them: no example, Challenge, Try It, Worksheet item, Exit Ticket item, warm-up or quick check may have the same kind of context with the same numbers or the same rate or answer as a line below. Choose other contexts and other numbers.';
+  return `${head}\n${parts.join('\n\n')}`;
+}
+
+// Reads the lesson from the Conteúdo form (the batch sets it with _withLessonFields).
+function _priorBlockFromForm(extra = {}, mode = 'gen') {
+  const disc = document.getElementById('content-disciplina')?.value, grade = document.getElementById('content-turma')?.value;
+  if (!_isMathMS(disc, grade)) return '';
+  return _priorLessonsBlock(document.getElementById('content-ccss')?.value, document.getElementById('content-lesson')?.value, extra, mode);
+}
+
+// The other lessons of a running batch with a lower number, in their latest version.
+function _batchPriorExtra(job, L) {
+  const extra = {};
+  for (const o of job.lessons) {
+    if (o === L || +o.num >= +L.num) continue;
+    const files = { _ccss: o.ccss };
+    PRIOR_TYPES.forEach(t => { const v = o.reviewed?.[t] ?? o.drafts?.[t]; if (v) files[t] = v; });
+    extra[o.num] = files;
+  }
+  return extra;
+}
+
+function _contentStepInput(type, baseInput, ctx = savedContent, priorExtra = {}) {
+  const prior = PRIOR_TYPES.includes(type) ? _priorBlockFromForm(priorExtra) : '';
+  const input = _contentStepInputBase(type, baseInput, ctx);
+  return prior ? `${input}\n\n---\n${prior}` : input;
+}
+
+function _contentStepInputBase(type, baseInput, ctx) {
   switch (type) {
     case 'notes':      return buildClaudeUserPrompt(baseInput, ctx.lesson, null);
     case 'practice':   return buildClaudeUserPrompt(baseInput, ctx.lesson, null);
@@ -7348,9 +7463,10 @@ function _autoChecks(files, types) {
   return lines;
 }
 
-function _auditSuffix(auto, round, earlier = []) {
+function _auditSuffix(auto, round, earlier = [], prior = '') {
+  const pri = prior ? `${prior}\n\n` : '';
   const prev = earlier.length ? `ISSUES ALREADY FIXED IN EARLIER ROUNDS (final — do not reopen):\n${earlier.map(i => `- ${i}`).join('\n')}\n\n` : '';
-  return `${prev}AUTOMATIC CHECKS:\n${auto.length ? auto.join('\n') : '(none)'}\n\nAUDIT ROUND: ${round} of ${AUDIT_MAX_ROUNDS}`;
+  return `${pri}${prev}AUTOMATIC CHECKS:\n${auto.length ? auto.join('\n') : '(none)'}\n\nAUDIT ROUND: ${round} of ${AUDIT_MAX_ROUNDS}`;
 }
 
 function _parseAuditOutput(raw) {
@@ -7413,13 +7529,14 @@ async function _runAudit(lessonSpec, types, disc, grade) {
   types.forEach(t => { files[t] = reviewedContent[t] ?? savedContent[t]; });
   const changedAll = new Set();
   const earlier = [];
+  const prior = _priorBlockFromForm({}, 'audit');
   let fixes = 0, result = null;
   for (let round = 1; round <= AUDIT_MAX_ROUNDS; round++) {
     const auto = _autoChecks(files, types);
     _setReviewLoading(true, `🔎 Auditando… (rodada ${round}/${AUDIT_MAX_ROUNDS})`);
     const raw = await callClaudeAPI('review', buildReviewUserPrompt(lessonSpec, types, files), AUDIT_PROMPT_MATH_MS,
       (partial) => { _setReviewLoading(true, `🔎 Auditando… (rodada ${round}/${AUDIT_MAX_ROUNDS}) — ${partial.length} caracteres`); },
-      { userSuffix: _auditSuffix(auto, round, earlier) });
+      { userSuffix: _auditSuffix(auto, round, earlier, prior) });
     const p = _parseAuditOutput(raw);
     console.info(`[auditoria] rodada ${round}: ${p.status}, ${p.issues.length} problema(s)`, p.issues, auto);
     if (p.status === 'pass') { result = { status: 'pass', rounds: round, fixes, issues: [] }; break; }
@@ -15227,13 +15344,13 @@ function _batchRequestsFor(job, step) {
       reqs.push({ i, custom_id, model: job.model, effort: job.effort, docType: 'review',
         systemPrompt: AUDIT_PROMPT_MATH_MS,
         userInput: buildReviewUserPrompt(L.spec, types, files),
-        userSuffix: _auditSuffix(_autoChecks(files, types), step.round, L.audit?.earlier || []),
+        userSuffix: _auditSuffix(_autoChecks(files, types), step.round, L.audit?.earlier || [], _withLessonFields(job, L, () => _priorBlockFromForm(_batchPriorExtra(job, L), 'audit'))),
         cacheSystem: true, cacheTtl: '1h' });
       continue;
     }
     if (step.phase === 'gen') {
       if (L.drafts[step.type]) continue;
-      const userInput = _withLessonFields(job, L, () => _contentStepInput(step.type, L.spec, L.drafts));
+      const userInput = _withLessonFields(job, L, () => _contentStepInput(step.type, L.spec, L.drafts, _batchPriorExtra(job, L)));
       reqs.push({ i, custom_id, model: job.model, effort: job.effort, docType: step.type,
         systemPrompt: _contentSpecFor(step.type, job.disc, job.grade), userInput, cacheSystem: true });
     } else {
