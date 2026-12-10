@@ -7352,14 +7352,25 @@ function _notesGiveawayHints(notes) {
       re = new RegExp(`\\b${esc(stem)}`, 'i');
     }
     if (!re) return;
+    const snipOf = (txt, m) => txt.slice(Math.max(0, m.index - 30), m.index + m[0].length + 30).replace(/\s+/g, ' ').trim();
     const m = seg.match(re);
-    if (!m) return;
-    const at = m.index;
-    const snip = seg.slice(Math.max(0, at - 30), at + m[0].length + 30).replace(/\s+/g, ' ').trim();
-    hits.push(`- Blank ${i + 1} (answer "${ans}") appears again after it: "…${snip}…"`);
+    if (m) { hits.push(`- Blank ${i + 1} (answer "${ans}") appears again after it: "…${snipOf(seg, m)}…"`); return; }
+    // A number answer already written earlier in the same section (a table cell, a worked line) also gives it away.
+    if (!/^\$?\d/.test(ans)) return;
+    let from = 0, hm;
+    const hre = new RegExp(`${headingRe.source}|\\n\\s*\\**Example\\s+\\d`, 'g');   // each example starts its own section here
+    while ((hm = hre.exec(body)) && hm.index < b.index) from = hm.index;
+    const prevBlank = i > 0 ? blanks[i - 1].index + blanks[i - 1][0].length : 0;
+    const before = body.slice(Math.max(from, i > 0 && answers[i] === ans ? prevBlank : from), b.index);
+    // Only where it reads as the result: a table cell, or right after "=" (not a given number in the problem).
+    const mb = [...before.matchAll(new RegExp(re.source, 'g'))].find(x => {
+      const lineStart = before.lastIndexOf('\n', x.index) + 1;
+      return /^\s*\|/.test(before.slice(lineStart)) || /=\s*\$?\s*$/.test(before.slice(Math.max(0, x.index - 4), x.index + (x[1] || '').length));
+    });
+    if (mb) hits.push(`- Blank ${i + 1} (answer "${ans}") is already written before it in the same section: "…${snipOf(before, mb)}…"`);
   });
   if (!hits.length) return '';
-  return `AUTOMATIC GIVEAWAY CHECK (Guided Notes): the answer of each blank below appears again between the blank and the next heading. Fix every real giveaway (blank the repeat too, cut it, or reword it); ignore a hit that does not reveal the answer.\n${hits.slice(0, 20).join('\n')}\n\n`;
+  return `AUTOMATIC GIVEAWAY CHECK (Guided Notes): the answer of each blank below is written elsewhere in its section (after the blank, or already before it in a table cell or worked line). Fix every real giveaway (blank the repeat too, cut it, or reword it); ignore a hit that does not reveal the answer.\n${hits.slice(0, 20).join('\n')}\n\n`;
 }
 
 // Extra, target-specific text placed right before "TARGET FILE TO OUTPUT":
