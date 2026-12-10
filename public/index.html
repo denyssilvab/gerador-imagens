@@ -6066,6 +6066,52 @@ function _isMathMS(discipline, grade) {
 // every discipline, only the subject/grade reference at the top changes.
 // ELA Worksheets/Answer Keys in middle school (6th-8th) use dedicated meta
 // prompts (practice_ela_ms / answerkey_ela_ms) instead of the shared ones.
+// Lesson Plan for Middle School Math: a 5–6 page Teacher Edition instead of
+// the shared 12–15 page spec. Derived from CONTENT_SPECS.lessonplan so every
+// marker/format rule stays identical; only length and section set change.
+const MATH_MS_LESSONPLAN_STRUCTURE = `
+
+==================================================
+LENGTH AND STRUCTURE FOR THIS LESSON PLAN (OVERRIDES THE PAGE COUNTS ABOVE)
+==================================================
+
+This Lesson Plan is 5-6 pages, 7 at most (a synthesis or review lesson may use all 7). Teachers read it while preparing and glance at it while teaching; anything past 6 pages stops being read. Shorter is better whenever no instructional decision is lost.
+
+Use exactly these phases, in this order, each marked with [[SECTION]]:
+
+Page 1 — [[TITLE]] and the single [[BOX]] (Duration with the per-segment pacing, Unit, Grade, CCSS Standard, Lesson, Learning target (I can), Essential question, Objectives with the SMP focus, Materials). Nothing else.
+
+Page 2 — "Getting started": one short paragraph of prior knowledge (the prerequisite standard and the single idea from it the lesson relies on — 2-3 sentences), the key vocabulary as one sentence naming the terms and pointing to the Lesson Guide page where they are defined (do NOT re-define them), then "Warm-up activity" and "Lesson launch" (how the opening challenge is posed and left open).
+
+Page 3 — "Introduction and direct instruction" (I do): how the teacher models the method from the Lesson Guide, the key questions to ask, and the one Common misconception callout for the spec's misconception, placed where it arises. Refer to Guide pages instead of re-explaining them.
+
+Page 4 — "Guided practice" (we do): Worksheet items grouped by skill; comment individually only on the misconception item, any select-all item and the hardest item. End the phase with one Quick check callout stating what students show and the decision rule (e.g. "if more than a quarter reverse the order, reteach with tokens before independent work").
+
+Page 5 — "Independent practice" (you do): what to monitor while circulating and which items reveal it, plus one short paragraph with the 3-level rubric (2 / 1 / 0 as stated in the Universal Requirements) pointing to the Answer Key for item-level scoring. Then "Closure and exit ticket": how the opening challenge is resolved aloud, how the Exit Ticket is used, and what to do next for each response pattern.
+
+Page 6 — "Differentiation and connections": Support, ELL/MLL, Enrichment and IEP/504 accommodations as four [[SUB]] blocks of 2-3 sentences each, then 1-2 sentences connecting to the next lessons.
+
+Do NOT write separate "Prior knowledge", "Key vocabulary", "Formative assessment moments" or "Common misconceptions" sections: checkpoints live at the end of the phase where they occur, and misconceptions live in the callout of the phase where they arise. Never explain the same misconception, definition or routine twice — refer back to it in a few words.
+
+Every item number, page number, quantity and context you cite must match the Lesson Guide, Worksheet and Exit Ticket exactly. Do not reuse the Exit Ticket's context or numbers in an in-class quick check.
+`;
+
+function _mathMsLessonPlanSpec() {
+  let t = CONTENT_SPECS.lessonplan;
+  const cutSection = (name, replacement = '') => {
+    const re = new RegExp(`=+\\n${name}\\n=+\\n[\\s\\S]*?(?=\\n=+\\n[A-Z])`);
+    t = t.replace(re, replacement);
+  };
+  cutSection('PRIOR KNOWLEDGE');
+  cutSection('KEY VOCABULARY');
+  cutSection('FORMATIVE ASSESSMENT MOMENTS');
+  cutSection('COMMON MISCONCEPTIONS');
+  t = t.replace(/Maximum pages:\s*18\s*Preferred length:\s*approximately 12-15 pages\./, 'Maximum pages:\n\n7\n\nPreferred length:\n\n5-6 pages.')
+       .replace('within the 18-page limit while ideally fitting between 12 and 15 pages', 'within 7 pages while ideally fitting in 5-6 pages')
+       .replace(/\nCommon misconceptions\n/, '\nDifferentiation and connections\n');
+  return t + MATH_MS_LESSONPLAN_STRUCTURE;
+}
+
 function _contentSpecFor(type, discipline, grade) {
   const subject = (discipline || '').trim() || 'Mathematics';
   const gradeText = (grade || '').trim() || '6th Grade';
@@ -6074,7 +6120,7 @@ function _contentSpecFor(type, discipline, grade) {
   const key = type === 'practice' && isElaMS ? 'practice_ela_ms'
     : type === 'answerkey' && isElaMS ? 'answerkey_ela_ms'
     : type;
-  let raw = CONTENT_SPECS[key] || CONTENT_SPECS.all;
+  let raw = (type === 'lessonplan' && _isMathMS(subject, gradeText)) ? _mathMsLessonPlanSpec() : (CONTENT_SPECS[key] || CONTENT_SPECS.all);
   if (_isMathMS(subject, gradeText)) raw += MATH_MS_UNIVERSAL_REQUIREMENTS;
   if (type !== 'lessonplan' && _isMathMS(subject, gradeText)) raw += MATH_MS_VISUAL_STYLE;
   return raw.replace(/\{\{SUBJECT\}\}/g, subject).replace(/\{\{GRADE\}\}/g, gradeText);
