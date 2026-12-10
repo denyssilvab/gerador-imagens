@@ -2271,6 +2271,7 @@
       <span style="flex:1;"></span>
       <button class="btn btn-sm" id="btn-del" onclick="deleteSelected()" disabled style="background:rgba(239,68,68,.15);color:#f87171;border:1px solid rgba(239,68,68,.3);">🗑 Excluir</button>
       <button class="btn btn-ghost btn-sm" id="btn-export-upscale" onclick="exportSelectedToUpscale()" disabled title="Adicionar selecionadas à fila de Upscale">⬆ Exportar para Upscale</button>
+      <button class="btn btn-ghost btn-sm" id="btn-export-combinar" onclick="exportSelectedToCombinar()" disabled title="Levar as selecionadas direto para Combinar Arquivos, sem upscale">📄 Enviar para Combinar</button>
       <button class="btn btn-ghost btn-sm" onclick="downloadAll()">⬇ ZIP</button>
       <button class="btn btn-ghost btn-sm" onclick="clearResults()">🗑 Limpar</button>
     </div>
@@ -13344,6 +13345,8 @@ function updateSelectionUI() {
   if (btnDel) btnDel.disabled = !has;
   const btnExport = document.getElementById('btn-export-upscale');
   if (btnExport) btnExport.disabled = !has;
+  const btnComb = document.getElementById('btn-export-combinar');
+  if (btnComb) btnComb.disabled = !has;
   const chkAll = document.getElementById('chk-all');
   const total  = document.querySelectorAll('.icard-check').length;
   if (chkAll) { chkAll.checked = n === total && total > 0; chkAll.indeterminate = n > 0 && n < total; }
@@ -13365,6 +13368,26 @@ function exportSelectedToUpscale() {
   setPage('upscale', document.querySelector('.nav-item[onclick*="upscale"]'));
   if (added) toast(`${added} imagem${added !== 1 ? 'ns' : ''} adicionada${added !== 1 ? 's' : ''} à fila de Upscale.`, 'ok');
   else toast('As imagens selecionadas já estão na fila de Upscale.', 'warn');
+}
+
+function exportSelectedToCombinar() {
+  const keys = [...selectedKeys].filter(k => results[k]?.url
+    && results[k].docType !== 'pdf'
+    && !(results[k].filename || '').toLowerCase().endsWith('.pdf'));
+  if (!keys.length) { toast('Nenhuma imagem selecionada.', 'warn'); return; }
+  const existing = new Set(combinarItems.map(i => i.key));
+  let added = 0;
+  keys.forEach(key => {
+    if (existing.has(key)) return;
+    const r = results[key];
+    combinarItems.push({ key, pageNum: r.pageNum, title: r.title || '', url: r.upscaledUrl || r.url, docType: r.docType || '' });
+    added++;
+  });
+  combinarItems.sort(_combinarSort);
+  setPage('combinar', document.querySelector('.nav-item[onclick*="\'combinar\'"]'));
+  renderCombinarList();
+  if (added) toast(`${added} imagem${added !== 1 ? 'ns' : ''} enviada${added !== 1 ? 's' : ''} para Combinar.`, 'ok');
+  else toast('As imagens selecionadas já estão em Combinar.', 'warn');
 }
 
 async function deleteSelected() {
