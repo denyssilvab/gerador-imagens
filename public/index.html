@@ -5433,6 +5433,50 @@ Generate an Answer Key that:
 - behaves as one continuous document across every page.`,
 };
 
+// Visual style for Math, grades 6-8 (ages 11-14): aimed one or two years
+// above the students' age so it never reads as childish, and kept print-safe
+// in grayscale. Appended to the content specs (which write the [IMAGE: ...]
+// descriptions) and to the layout specs (which render the pages). Math
+// figures that ARE the data of a question get technical-drawing rules.
+const MATH_MS_VISUAL_STYLE = `
+
+---
+
+# VISUAL STYLE — MIDDLE SCHOOL MATH (GRADES 6–8)
+
+This section OVERRIDES any earlier image style guidance (e.g. "vibrant colors, high detail") for this document.
+
+Two kinds of images — classify every image before describing or drawing it:
+
+1. CONTEXT ILLUSTRATION (opening scene, real-world setting of a problem). Apply the grade style below.
+2. MATH FIGURE (graph, number line, coordinate plane, shape with measurements, net, tape diagram, ratio table, dot plot, box plot, scatter plot, anything with numbers, axes, measurements or counts). Apply the MATH FIGURES rules below — never the decorative style.
+
+## Grade style (context illustrations only) — current grade: {{GRADE}}
+- 6th Grade: clean flat vector illustration, friendly but not childish; realistic body proportions; 3-4 bold colors + one neutral; contexts such as recipes, sports, school events, pets, games.
+- 7th Grade: flat/semi-flat vector with an editorial feel; slightly muted palette; realistic proportions; everyday teen contexts such as shopping, discounts, travel, phone plans, sports statistics.
+- 8th Grade: infographic/editorial style or realistic photo; neutral palette with 1-2 accent colors; mature, near-high-school look; contexts such as technology, careers, science, construction, music streaming, sports analytics.
+
+## All grades
+- White background, high contrast, limited palette, moderate detail.
+- Must read clearly when printed in grayscale: color never carries meaning alone — always add a label or pattern.
+- No text inside images except short labels.
+- Diverse people.
+- In photos, prefer objects, hands and mid-distance scenes — avoid close-up faces.
+- NEVER childish: no mascots, no cartoon characters with big heads or big eyes, no rainbows, stars, crayons, chalkboard or handwriting fonts, emojis or clip-art.
+- NEVER stock-corporate: no business people in suits, no dense gray textbook look.
+
+## MATH FIGURES
+- Black-on-white technical drawing, no decoration, no background scene.
+- Every value, label, tick mark and point is listed explicitly in the [IMAGE: ...] description — nothing left for the image model to infer.
+- State the exact scale (e.g. "x-axis from 0 to 10, one tick per unit").
+- The figure must match the question and the Answer Key exactly: same numbers, same labels, same orientation.`;
+
+function _isMathMS(discipline, grade) {
+  const subject = (discipline || '').trim() || 'Mathematics';
+  const gradeNum = parseInt(grade, 10) || 0;
+  return subject === 'Mathematics' && gradeNum >= 6 && gradeNum <= 8;
+}
+
 // Resolves {{SUBJECT}} / {{GRADE}} placeholders in a CONTENT_SPECS template
 // for the selected discipline/grade — same content-writing structure for
 // every discipline, only the subject/grade reference at the top changes.
@@ -5446,7 +5490,8 @@ function _contentSpecFor(type, discipline, grade) {
   const key = type === 'practice' && isElaMS ? 'practice_ela_ms'
     : type === 'answerkey' && isElaMS ? 'answerkey_ela_ms'
     : type;
-  const raw = CONTENT_SPECS[key] || CONTENT_SPECS.all;
+  let raw = CONTENT_SPECS[key] || CONTENT_SPECS.all;
+  if (type !== 'lessonplan' && _isMathMS(subject, gradeText)) raw += MATH_MS_VISUAL_STYLE;
   return raw.replace(/\{\{SUBJECT\}\}/g, subject).replace(/\{\{GRADE\}\}/g, gradeText);
 }
 
@@ -10441,7 +10486,10 @@ function _getSpecsFor(type, discipline, grade) {
   const key = type === 'practice' && isElaMS ? 'practice_ela_ms'
     : type === 'answerkey' && isElaMS ? 'answerkey_ela_ms'
     : type;
-  const raw = SPECS[key];
+  let raw = SPECS[key];
+  if (type !== 'lessonplan' && _isMathMS(discipline, grade)) {
+    raw += MATH_MS_VISUAL_STYLE.replace(/\{\{GRADE\}\}/g, (grade || '').trim());
+  }
   if (!raw.includes('{{FONT_LINE}}')) return raw;
   const fontLine = !isEla ? '' : (type === 'practice' || type === 'answerkey') ? '- Font: Merriweather, serif' : 'Font: Merriweather, serif';
   return raw.replace('{{FONT_LINE}}', fontLine);
