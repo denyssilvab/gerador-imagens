@@ -1925,6 +1925,16 @@
                 </optgroup>
               </select>
             </div>
+            <div class="fg" id="text-effort-wrap">
+              <label>Esforço de raciocínio</label>
+              <select id="claude-effort" onchange="saveSettings()" style="font-size:12px;padding:6px 8px;">
+                <option value="" selected>Padrão do modelo (high no Sonnet/Opus/Fable)</option>
+                <option value="high">High — mais cuidadoso (mais caro)</option>
+                <option value="medium">Medium — equilíbrio custo/qualidade</option>
+                <option value="low">Low — mais barato e rápido</option>
+              </select>
+              <div style="font-size:11px;color:var(--muted,#888);margin-top:4px;">O raciocínio é cobrado como saída — é o que mais pesa no custo. Vale para geração e revisão.</div>
+            </div>
             <div class="fg" id="text-key-wrap-anthropic">
               <label>API Key (Anthropic)</label>
               <select id="apiKey-select-anthropic" onchange="onApiKeySelect('anthropic')" style="font-size:12px;padding:6px 8px;">
@@ -6444,6 +6454,8 @@ function onTextModelChange() {
   const d = document.getElementById('text-key-wrap-deepseek');
   if (a) a.style.display = prov === 'anthropic' ? '' : 'none';
   if (d) d.style.display = prov === 'deepseek'  ? '' : 'none';
+  const ef = document.getElementById('text-effort-wrap');
+  if (ef) ef.style.display = prov === 'anthropic' ? '' : 'none';
   const hint = document.getElementById('text-key-hint');
   if (hint) hint.innerHTML = `Adicione sua key ${_textProviderLabel()} em <strong>Configurações → API Keys</strong>.`;
 }
@@ -6472,12 +6484,13 @@ function buildClaudeUserPrompt(baseInput, lessonCtx, practiceCtx, exitTicketCtx)
 async function callClaudeAPI(docType, userInput, systemPrompt, onChunk, { userSuffix } = {}) {
   const apiKey = getClaudeApiKey();
   const model  = document.getElementById('claude-model')?.value || 'claude-sonnet-5-5';
+  const effort = document.getElementById('claude-effort')?.value || '';
 
   const res = await fetch('/api/claude', {
     method: 'POST',
     signal: claudeAbortCtrl.signal,
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ apiKey, model, docType, userInput, systemPrompt, userSuffix }),
+    body: JSON.stringify({ apiKey, model, docType, userInput, systemPrompt, userSuffix, effort }),
   });
 
   const contentType = res.headers.get('content-type') || '';
@@ -6751,13 +6764,32 @@ function sendToGerarSingle(type) {
   toast(`${typeLabel[type] || type} exportado para Gerar Imagens!`, 'ok');
 }
 
+function _syncSavedContentFromOutputs() {
+  for (const t of Object.keys(savedContent)) {
+    const v = document.getElementById(`claude-output-${t}`)?.value.trim();
+    if (v) savedContent[t] = v;
+  }
+  if (contentDocType !== 'all' && contentDocType in savedContent) {
+    const v = document.getElementById('claude-output')?.value.trim();
+    if (v) savedContent[contentDocType] = v;
+  }
+}
+
 function sendToGerar() {
   _autoFillGerarFields();
 
   const _disc  = document.getElementById('content-disciplina')?.value;
   const _grade = document.getElementById('content-turma')?.value;
-  const _allFourReady = savedContent.lesson && savedContent.practice && savedContent.answerkey && savedContent.lessonplan;
-  if (_hasContentReview(_disc, _grade) && _allFourReady) { runContentReview(); return; }
+  if (_hasContentReview(_disc, _grade)) {
+    // savedContent only lives in memory: pick up what is on screen (after a reload,
+    // or text edited by hand) so the review sees the same files the user sees.
+    _syncSavedContentFromOutputs();
+    const missing = ['lesson', 'practice', 'answerkey', 'lessonplan'].filter(t => !savedContent[t]);
+    if (!missing.length) { runContentReview(); return; }
+    // Never fall through to Gerar Imagens from an "Exportar para Revisão" button.
+    toast(`Para revisar faltam: ${missing.map(t => REVIEW_TYPE_LABELS[t]).join(', ')}. Gere esses documentos primeiro (ou use "→ Exportar" em cada um para mandar direto ao Gerar Imagens).`, 'warn');
+    return;
+  }
 
   if (contentDocType === 'all') {
     // Exporta os 4 conteúdos separados para seus inputs
@@ -14208,6 +14240,7 @@ function saveSettings() {
       provider, docType,
       modelOpenai:         document.getElementById('model-openai')?.value,
       textModel:           document.getElementById('claude-model')?.value,
+      textEffort:          document.getElementById('claude-effort')?.value,
       quality:             document.getElementById('quality')?.value,
       resolutionOpenai:    document.getElementById('resolution-openai')?.value,
       modelReplicate:      document.getElementById('model-replicate')?.value,
@@ -14245,6 +14278,7 @@ function loadSettings() {
     set('quality', s.quality);
     set('model-openai', s.modelOpenai);
     if (s.textModel && document.querySelector(`#claude-model option[value="${CSS.escape(s.textModel)}"]`)) set('claude-model', s.textModel);
+    if (s.textEffort != null && document.querySelector(`#claude-effort option[value="${CSS.escape(s.textEffort)}"]`)) set('claude-effort', s.textEffort);
     onModelChange();
     onTextModelChange();
     set('resolution-openai', s.resolutionOpenai);

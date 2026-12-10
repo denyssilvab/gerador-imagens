@@ -19,6 +19,7 @@ export default async function handler(req) {
     unit, lesson, ccss,
     systemPrompt: customSystemPrompt,
     userSuffix,
+    effort,
   } = body;
 
   if (!apiKey)         return json({ error: 'API key obrigatória.' }, 400);
@@ -54,7 +55,9 @@ export default async function handler(req) {
     messages: [{ role: 'user', content: userContent }],
     stream: true,
   };
-  if (model === 'claude-opus-5-5' || model === 'claude-fable-5-2') {
+  if (['low', 'medium', 'high'].includes(effort)) {
+    reqBody.output_config = { effort }; // chosen in the UI ("Esforço de raciocínio")
+  } else if (model === 'claude-opus-5-5' || model === 'claude-fable-5-2') {
     reqBody.output_config = { effort: 'high' };
   }
   const headers = {
