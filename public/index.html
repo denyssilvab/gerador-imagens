@@ -6171,6 +6171,7 @@ Two kinds of images — classify every image before describing or drawing it:
 
 ## COUNTS AND COLORS MUST MATCH THE TEXT (every image, both kinds)
 - An image that shows objects the page text counts or colors (5 dogs and 3 cats; 4 red tokens and 2 blue tokens) shows EXACTLY that many of each object, in the colors the text names. Count them before finishing the image.
+- Counted objects stand apart from each other, evenly spaced, never overlapping or hidden behind one another, so a student can point and count each one.
 - If an exact count cannot be shown clearly (more than about 8 of one object, or a crowded scene), show the setting without those objects (the shelter building, a closed bag, a single shelf) — never a different number.
 - A context illustration never shows a countable quantity the text does not state, and never contradicts a number on the page.
 - Labels inside an image ("5 notebooks", "3 pens") always agree with the objects drawn and with the text.
@@ -10305,43 +10306,34 @@ Not:
 WHEN TO USE BOXES
 ==================================================
 
-Use boxes ONLY for:
+Boxes are used with moderation: a few soft accents that guide the eye, never a page built out of boxes.
 
-1. Formal Definitions
-- Formal definitions.
-- Named concepts.
-- Fundamental concepts.
+Box these elements whenever the page has them (do not leave them plain):
 
-2. Key Expressions or Formulas
-- Formulas.
-- Expressions.
-- Final derived rules.
+1. Learning target — the "I can ..." sentence: soft light-blue box, bold dark-blue text.
+2. Essential question — soft light-green box right under the learning target, with the bold label "Essential question:".
+3. Structured step-by-step with 4+ steps: one soft light-blue box, each step on its own line with a small solid circular number badge (1, 2, 3, 4). No icons.
+4. Key idea — the one-sentence rule that closes a section (e.g. "A ratio is a comparison of two quantities..."): soft light-blue box.
+5. Try it: soft light-green box containing the problem and its check line.
+6. Helpful tips: soft light-green box, each tip with a small circular number badge.
 
-3. Structured Step-by-Step
-Only when there are 4+ steps.
+Box style: flat soft tint (light blue or light green), 5mm rounded corners, generous padding, no heavy border, no shadow, no icons.
 
-Rules:
-- Each step in its own compartment.
-- Use ① ② ③ ④.
-- Do not use icons.
-
-4. Concept Checks or Key Insights
-Optional.
-
-Maximum: 2 boxes per page.
+Maximum: 2 boxes per page. If a page has more candidates, keep the two that come first in the list above and set the rest as plain text.
 
 ==================================================
 WHAT SHOULD NOT BE IN A BOX
 ==================================================
 
-Do not use boxes for:
-- introductory sections;
+Never box:
+- introductory or motivation paragraphs;
+- the challenge;
 - narrative explanations;
-- examples;
-- tips;
-- try it sections;
-- synthesis;
-- practical applications;
+- worked examples and their solutions;
+- special cases;
+- synthesis paragraphs;
+- lists of practical applications;
+- section titles;
 - steps with fewer than 4 items.
 
 ==================================================
@@ -13703,6 +13695,8 @@ const PAGECHECK_SYSTEM = `You proofread one printed page of a US middle school m
 The header bar at the top and the footer at the bottom (unit/lesson label, subject, grade, CCSS code) were added by a program: ignore them.
 Markers in the source are not printed text: [TITLE: x] and [SUBTITLE: x] print x as a heading; [IMAGE: description] is drawn as a picture that follows the description; [[...]] markers, --PAGE-- markers and table pipes are layout; ** means bold. A line "(INTERNAL REFERENCE ONLY ...)" is never printed.
 
+First, for EVERY picture on the page (context illustrations included), find each kind of object the text gives a number for (5 dogs, 4 tomato plants, 3 red tokens) and count that object in the picture one by one. Do this before anything else and put each count in "counts". Count only separate countable things the picture actually draws (animals, plants, tokens, books, pens); skip measured amounts (cups of juice, scoops, miles) and skip objects the picture does not show at all — no entry for those. A picture showing a different number than the text is always a defect, even in a decorative scene; if the objects overlap so much that they cannot be counted, that is a defect too.
+
 Report ONLY these defects:
 1. TEXT: a misspelled, garbled or wrong word; a number, symbol, name or unit different from the source; a sentence, list item, table cell or blank (______) of the source that is missing or printed twice; printed text that is not in the source (short labels inside a picture are fine when they agree with the source).
 2. PICTURES: a picture whose number or color of objects contradicts the text or its [IMAGE] description (the text says 5 dogs and 3 cats, the picture shows 1 dog); a figure value, tick mark or label different from its description; a figure that shows a value its description says to leave empty.
@@ -13711,9 +13705,9 @@ Report ONLY these defects:
 Do not report layout taste, spacing, colors of design elements, decorative pictures that show no countable quantity from the text, or tiny rendering marks that do not change a word or number. When unsure, do not report.
 
 Answer with JSON only, no other text:
-{"ok": true, "issues": []}
+{"counts": [{"object": "tomato plants", "text": 4, "picture": 4}], "ok": true, "issues": []}
 or
-{"ok": false, "issues": ["one short sentence per defect, in Brazilian Portuguese, quoting the wrong text in its original English and saying what the source has"]}`;
+{"counts": [...], "ok": false, "issues": ["one short sentence per defect, in Brazilian Portuguese, quoting the wrong text in its original English and saying what the source has"]}`;
 
 function _pageCheckEnabled() {
   const el = document.getElementById('pagecheck-on');
@@ -13785,7 +13779,7 @@ async function _runPageCheck(apiKey, sourceText, imgUrl) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      apiKey, model: PAGECHECK_MODEL, docType: 'pagecheck', effort: 'low',
+      apiKey, model: PAGECHECK_MODEL, docType: 'pagecheck', effort: 'medium',
       systemPrompt: PAGECHECK_SYSTEM,
       userInput: `SOURCE TEXT OF THIS PAGE:\n\n${sourceText}`,
       images: [jpeg],
@@ -13820,6 +13814,15 @@ async function _runPageCheck(apiKey, sourceText, imgUrl) {
   if (!m) throw new Error('resposta da conferência sem JSON');
   const v = JSON.parse(m[0]);
   const issues = Array.isArray(v.issues) ? v.issues.filter(x => typeof x === 'string' && x.trim()) : [];
+  // Count mismatches are defects even if the model forgot to list them.
+  (Array.isArray(v.counts) ? v.counts : []).forEach(c => {
+    if (c && Number.isFinite(+c.text) && Number.isFinite(+c.picture) && +c.text !== +c.picture) {
+      const msg = `Desenho com quantidade errada: o texto diz ${c.text} ${c.object}, o desenho mostra ${c.picture}.`;
+      if (!issues.some(i => i.includes(String(c.object)))) issues.push(msg);
+    }
+  });
+  if (Array.isArray(v.counts) && v.counts.length) console.info('[conferência] contagens:', v.counts.map(c => `${c.object} texto ${c.text} / desenho ${c.picture}`).join(' · '));
+  if (issues.length) return { ok: false, issues };
   return { ok: v.ok === true || (v.ok !== false && !issues.length), issues };
 }
 
