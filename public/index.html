@@ -2000,6 +2000,7 @@
               <button class="btn btn-primary btn-sm" id="btn-review-rerun" onclick="runContentReview()">🔁 Revisar novamente</button>
               <button class="btn btn-primary btn-sm" id="btn-review-resume" style="display:none;" onclick="runContentReview({ resume: true })">↺ Retomar revisão</button>
               <button class="btn btn-danger btn-sm" id="btn-review-stop" style="display:none;" onclick="stopClaudeGeneration()">⏹ Parar</button>
+              <button class="btn btn-ghost btn-sm" id="btn-review-zip" onclick="downloadReviewZip()" title="Baixa a versão final de cada arquivo desta aula (com as correções da revisão, da auditoria e as suas edições)">⬇ Baixar versão final (ZIP)</button>
               <button class="btn btn-ghost btn-sm" id="btn-review-audit" onclick="runAuditOnly()" title="Confere de novo os arquivos desta página (Matemática 6–8) e corrige o que ainda estiver errado">🔎 Auditar de novo</button>
               <button class="btn btn-ghost btn-sm" id="btn-review-clear" onclick="clearReviewWork()" title="Apaga só as versões revisadas; o conteúdo gerado fica">🗑 Limpar revisão</button>
               <span id="review-cost-badge" title="Custo real reportado pela API, somado desde o início desta aula" style="display:none;font-size:12px;color:var(--muted);background:var(--surface2);padding:4px 10px;border-radius:20px;"></span>
@@ -15157,7 +15158,7 @@ function _batchStepLabel(step) {
 }
 
 // Files the audit works on: reviewed version, or the draft where there is none.
-function _batchLessonFiles(job, L) {
+function _batchAuditFiles(job, L) {
   const files = {};
   const types = (job.reviewTypes.length ? job.reviewTypes : CONTENT_STEPS.map(s => s.key)).filter(t => L.drafts[t]);
   types.forEach(t => { files[t] = L.reviewed[t] ?? L.drafts[t]; });
@@ -15222,7 +15223,7 @@ function _batchRequestsFor(job, step) {
     const custom_id = `L${i}-${step.phase}-${step.type}`;
     if (step.phase === 'audit') {
       if (L.audit?.done || (L.audit?.round || 0) >= step.round) continue;
-      const { files, types } = _batchLessonFiles(job, L);
+      const { files, types } = _batchAuditFiles(job, L);
       reqs.push({ i, custom_id, model: job.model, effort: job.effort, docType: 'review',
         systemPrompt: AUDIT_PROMPT_MATH_MS,
         userInput: buildReviewUserPrompt(L.spec, types, files),
@@ -15293,7 +15294,7 @@ function _applyBatchResults(job, step, results) {
       const prev = L.audit || { fixes: 0, changed: [] };
       console.info(`[auditoria lote] Lesson ${L.num} rodada ${step.round}: ${p.status}, ${p.issues.length} problema(s)`, p.issues);
       if (p.status === 'pass') { L.audit = { ...prev, round: step.round }; _finishBatchAudit(job, L, { status: 'pass', rounds: step.round, issues: [] }); continue; }
-      const { files } = _batchLessonFiles(job, L);
+      const { files } = _batchAuditFiles(job, L);
       const { changed, failed } = _applyAuditEdits(files, p.edits);
       changed.forEach(t => { L.reviewed[t] = files[t]; });
       if (failed.length) console.warn(`[auditoria lote] Lesson ${L.num}: correções que não encaixaram`, failed);
@@ -15492,6 +15493,23 @@ async function _zipAndDownload(entries, zipName, btn) {
   } catch (e) {
     toast(e.message || 'Erro ao gerar o ZIP.', 'err');
   } finally { if (btn) btn.disabled = false; }
+}
+
+// Revisão page: ZIP with the final version of every file of the lesson —
+// what is in the review boxes (manual edits included), else the reviewed
+// text, else the draft. Works after a reload, when the session list is empty.
+function downloadReviewZip() {
+  const types = _WORK_TYPES.filter(t => (document.getElementById(`review-output-${t}`)?.value.trim()) || reviewedContent[t] || savedContent[t]);
+  if (!types.length) { toast('Não há arquivos nesta aula.', 'warn'); return; }
+  const entries = types.map(t => ({
+    path: _buildContentFilename(t),
+    content: document.getElementById(`review-output-${t}`)?.value.trim() || reviewedContent[t] || savedContent[t],
+  }));
+  const lesson = document.getElementById('content-lesson')?.value || '';
+  const name = document.getElementById('content-lesson-name')?.value || '';
+  const ccss = document.getElementById('content-ccss')?.value || '';
+  const title = `Lesson ${lesson ? _padLessonNum(lesson) : '?'}${name ? ` - ${name}` : ''}${ccss ? ` (${ccss})` : ''}`;
+  _zipAndDownload(entries, `${title}.zip`, document.getElementById('btn-review-zip'));
 }
 
 function _batchLessonTitle(L) {
