@@ -2800,7 +2800,7 @@ HOW TO AUDIT — go through EVERY item and EVERY number; do not spot-check.
 1. Math: recompute every calculation, ratio, rate, fraction and figure value in every file.
 2. Answer Key: one entry per Worksheet item, same numbering; each answer recomputed and matching the item as written now (numbers, names, units, option letters). Same for the Guided Notes answer key (one answer per blank, in order) and the Exit Ticket key.
 3. Realistic: every quantity is true to life (walking about 3 mph, running 5–8 mph, cycling 10–15 mph, a car 25–35 miles per gallon, a garden hose 5–10 gallons per minute, a muffin about 1/4 cup of flour, everyday prices of today, team sizes).
-4. Fresh practice: no Worksheet or Exit Ticket item copies a Lesson Guide / Guided Notes example, special case, Challenge or Try It — same kind of context with the same rate or answer, the same numbers and answer, or the person of the Guide's error example all count. The Exit Ticket's numbers and contexts appear nowhere else (including the Lesson Plan warm-up and quick check). A Try It never repeats the Challenge.
+4. Fresh practice: no Worksheet or Exit Ticket item copies a Lesson Guide / Guided Notes example, special case, Challenge or Try It — same kind of context with the same rate or answer, the same numbers and answer, or the person of the Guide's error example all count. A shared everyday theme (money, fruit, cycling, laps) with different numbers and a different answer is NOT a copy — never report a copy "in spirit". The Exit Ticket's numbers and contexts appear nowhere else (including the Lesson Plan warm-up and quick check). A Try It never repeats the Challenge.
 5. Scope: items practice only what the spec's Content lists and stay within the grade band and the spec's guardrails.
 6. Figures: every [IMAGE] matches the text; in Worksheet / Exit Ticket / Guided Notes figures the value the student must find is not labeled; no contradictory sentence in a description.
 7. Guided Notes: no blank's answer appears after it in the same section (a "Result" line, a sentence, a table, an image label, a parallel line), and no neighboring word hints it.
@@ -2808,7 +2808,11 @@ HOW TO AUDIT — go through EVERY item and EVERY number; do not spot-check.
 9. Student-facing files never cite a standard code. The misconception item states exactly the spec's misconception.
 10. Cross-file: every number, item number, page number and context the Lesson Plan or an answer key quotes matches the file it refers to.
 
-WHAT IS NOT A DEFECT: wording you would phrase differently, style, layout, length, an alternative teaching choice. Report only what is wrong or what a teacher would reject. When unsure, it is not a defect.
+WHAT IS NOT A DEFECT: wording you would phrase differently, style, layout, length, an alternative teaching choice, a distractor that shows a misconception (that is its job). Report only what is wrong or what a teacher would reject. When unsure, it is not a defect. Never write an ISSUE line to say something is fine — every ISSUE line must come with edits that fix it.
+
+EARLIER ROUNDS: the input lists the issues already fixed in earlier rounds. Those fixes are final: do not reopen them, undo them or swap them for another choice, unless the fix itself broke the math or created one of the defects above.
+
+NEW CONTEXTS AND NUMBERS: when a fix replaces a context or numbers, check the new ones against every example, special case, Challenge and Try It of the Guide and Notes, every other Worksheet item and the Exit Ticket, and pick ones used nowhere else (replacing a hose with a cyclist when the Guide has a cyclist creates a new copy).
 
 AUTOMATIC CHECKS: lines marked HARD come from code (e.g. an equation whose two sides differ, an Answer Key with fewer entries than the Worksheet): fix them unless the line is clearly a misreading of the text — then add a line "FALSE ALARM: <why>". Lines marked HINT are possible problems: fix the real ones, ignore the rest.
 
@@ -7343,8 +7347,9 @@ function _autoChecks(files, types) {
   return lines;
 }
 
-function _auditSuffix(auto, round) {
-  return `AUTOMATIC CHECKS:\n${auto.length ? auto.join('\n') : '(none)'}\n\nAUDIT ROUND: ${round} of ${AUDIT_MAX_ROUNDS}`;
+function _auditSuffix(auto, round, earlier = []) {
+  const prev = earlier.length ? `ISSUES ALREADY FIXED IN EARLIER ROUNDS (final — do not reopen):\n${earlier.map(i => `- ${i}`).join('\n')}\n\n` : '';
+  return `${prev}AUTOMATIC CHECKS:\n${auto.length ? auto.join('\n') : '(none)'}\n\nAUDIT ROUND: ${round} of ${AUDIT_MAX_ROUNDS}`;
 }
 
 function _parseAuditOutput(raw) {
@@ -7363,8 +7368,10 @@ function _parseAuditOutput(raw) {
     let b;
     while ((b = blockRe.exec(body))) (edits[type] ||= []).push({ find: b[1], replace: b[2] });
   });
-  const status = st === 'PASS' ? 'pass' : st === 'FIX' ? 'fix' : (issues.length || Object.keys(edits).length ? 'fix' : 'unknown');
-  return { status, issues, edits };
+  const real = issues.filter(i => !/\(no (edit|change)s?\)|\bno defect\b|\bno edit\b/i.test(i));
+  let status = st === 'PASS' ? 'pass' : st === 'FIX' ? 'fix' : (real.length || Object.keys(edits).length ? 'fix' : 'unknown');
+  if (status === 'fix' && !real.length && !Object.keys(edits).length) status = 'pass';
+  return { status, issues: real, edits };
 }
 
 // Applies the auditor's edits to the files in place; returns the changed types and the edits that did not match.
@@ -7399,19 +7406,21 @@ async function _runAudit(lessonSpec, types, disc, grade) {
   const files = {};
   types.forEach(t => { files[t] = reviewedContent[t] ?? savedContent[t]; });
   const changedAll = new Set();
+  const earlier = [];
   let fixes = 0, result = null;
   for (let round = 1; round <= AUDIT_MAX_ROUNDS; round++) {
     const auto = _autoChecks(files, types);
     _setReviewLoading(true, `🔎 Auditando… (rodada ${round}/${AUDIT_MAX_ROUNDS})`);
     const raw = await callClaudeAPI('review', buildReviewUserPrompt(lessonSpec, types, files), AUDIT_PROMPT_MATH_MS,
       (partial) => { _setReviewLoading(true, `🔎 Auditando… (rodada ${round}/${AUDIT_MAX_ROUNDS}) — ${partial.length} caracteres`); },
-      { userSuffix: _auditSuffix(auto, round) });
+      { userSuffix: _auditSuffix(auto, round, earlier) });
     const p = _parseAuditOutput(raw);
     console.info(`[auditoria] rodada ${round}: ${p.status}, ${p.issues.length} problema(s)`, p.issues, auto);
     if (p.status === 'pass') { result = { status: 'pass', rounds: round, fixes, issues: [] }; break; }
     const { changed, failed } = _applyAuditEdits(files, p.edits);
     changed.forEach(t => changedAll.add(t));
     fixes += p.issues.length;
+    earlier.push(...p.issues);
     if (failed.length) console.warn('[auditoria] correções que não encaixaram:', failed);
     if (round === AUDIT_MAX_ROUNDS || (!changed.length && p.status !== 'unknown')) {
       result = { status: 'attention', rounds: round, fixes, issues: p.issues.length ? p.issues : ['A auditoria não conseguiu aplicar as correções.'] };
@@ -15212,7 +15221,7 @@ function _batchRequestsFor(job, step) {
       reqs.push({ i, custom_id, model: job.model, effort: job.effort, docType: 'review',
         systemPrompt: AUDIT_PROMPT_MATH_MS,
         userInput: buildReviewUserPrompt(L.spec, types, files),
-        userSuffix: _auditSuffix(_autoChecks(files, types), step.round),
+        userSuffix: _auditSuffix(_autoChecks(files, types), step.round, L.audit?.earlier || []),
         cacheSystem: true, cacheTtl: '1h' });
       continue;
     }
@@ -15283,7 +15292,7 @@ function _applyBatchResults(job, step, results) {
       const { changed, failed } = _applyAuditEdits(files, p.edits);
       changed.forEach(t => { L.reviewed[t] = files[t]; });
       if (failed.length) console.warn(`[auditoria lote] Lesson ${L.num}: correções que não encaixaram`, failed);
-      L.audit = { ...prev, round: step.round, fixes: prev.fixes + p.issues.length, changed: [...new Set([...(prev.changed || []), ...changed])], issues: p.issues };
+      L.audit = { ...prev, round: step.round, fixes: prev.fixes + p.issues.length, changed: [...new Set([...(prev.changed || []), ...changed])], issues: p.issues, earlier: [...(prev.earlier || []), ...p.issues] };
       if (step.round >= AUDIT_MAX_ROUNDS || (!changed.length && p.status !== 'unknown')) {
         _finishBatchAudit(job, L, { status: 'attention', rounds: step.round, issues: p.issues.length ? p.issues : ['A auditoria não conseguiu aplicar as correções.'] });
       }
