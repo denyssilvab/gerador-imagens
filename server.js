@@ -72,6 +72,7 @@ function edgeRoute(file) {
 
 app.all('/api/gerar-lote',     edgeRoute('gerar-lote.js'));
 app.all('/api/claude',         edgeRoute('claude.js'));
+app.all('/api/claude-batch',   edgeRoute('claude-batch.js'));
 app.all('/api/upscale',        edgeRoute('upscale.js'));
 app.all('/api/upscale-status', edgeRoute('upscale-status.js'));
 

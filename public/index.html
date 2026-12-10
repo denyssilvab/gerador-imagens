@@ -1725,6 +1725,30 @@
           </div>
         </div>
 
+        <!-- Produção em lote (Message Batches API, 50% do preço) -->
+        <div class="card" id="batch-card">
+          <div class="card-head">
+            <h2>📦 Produção em lote <span style="font-size:12px;font-weight:400;color:var(--muted);">— metade do preço · resultado em minutos ou horas</span></h2>
+            <button class="toggle-btn" onclick="toggleBatchCard(this)">Mostrar <span class="chevron">▼</span></button>
+          </div>
+          <div class="collapse-wrap" id="batch-wrap">
+            <div class="card-body" style="display:flex;flex-direction:column;gap:12px;">
+              <p class="hint">Cole as especificações de várias aulas, cada uma começando com uma linha "Lesson N - Nome da aula" (com a linha "CCSS Code: …"). Unidade, disciplina, série, modelo e esforço vêm dos campos acima. O app gera os 6 arquivos e faz a revisão de todas as aulas juntas, uma etapa por vez, pela Batch API. Cada etapa costuma levar de alguns minutos a 1 hora. Pode fechar a página: ao voltar, o acompanhamento continua de onde parou.</p>
+              <textarea id="batch-specs" rows="10" style="font-family:monospace;font-size:12px;" oninput="_onBatchSpecsInput()" placeholder="Lesson 1 - Introduction to Ratio Concepts&#10;CCSS Code: 6.RP.A.1&#10;...&#10;&#10;Lesson 2 - Ratio Language&#10;CCSS Code: 6.RP.A.1&#10;..."></textarea>
+              <div id="batch-preview" class="hint" style="display:none;"></div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                <button class="btn btn-primary" id="btn-batch-start" onclick="startBatchJob()">📦 Iniciar lote</button>
+                <button class="btn btn-primary" id="btn-batch-resume" style="display:none;" onclick="_runBatchJob()">↺ Continuar acompanhando</button>
+                <button class="btn btn-danger" id="btn-batch-cancel" style="display:none;" onclick="cancelBatchJob()">⏹ Cancelar lote</button>
+                <button class="btn btn-ghost" id="btn-batch-zip" style="display:none;" onclick="downloadBatchZip()">⬇ Baixar tudo (ZIP)</button>
+                <button class="btn btn-ghost" id="btn-batch-clear" style="display:none;" onclick="clearBatchJob()">🗑 Limpar lote</button>
+              </div>
+              <div id="batch-status" style="display:none;font-size:13px;line-height:1.6;background:var(--surface2);border-radius:8px;padding:10px 12px;"></div>
+              <div id="batch-lessons" style="display:flex;flex-direction:column;gap:6px;"></div>
+            </div>
+          </div>
+        </div>
+
         <!-- Resume banner: shown when all-mode generation is interrupted mid-flow -->
         <div id="gen-resume-banner" style="display:none;background:#fff8f0;border:1.5px solid #ff6b35;border-radius:10px;padding:14px 18px;margin-bottom:8px;display:none;flex-direction:column;gap:10px;">
           <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;">
@@ -6943,8 +6967,8 @@ let _reviewTypes = ['lesson', 'practice', 'answerkey', 'lessonplan'];
 
 // Stable part (spec + every file) is identical across the per-file review
 // calls, so it is sent first and cached; only the TARGET line changes.
-function buildReviewUserPrompt(lessonSpec, types = _reviewTypes) {
-  const files = types.map(t => `===== ${REVIEW_TYPE_LABELS[t].toUpperCase()} =====\n${savedContent[t]}`).join('\n\n');
+function buildReviewUserPrompt(lessonSpec, types = _reviewTypes, drafts = savedContent) {
+  const files = types.map(t => `===== ${REVIEW_TYPE_LABELS[t].toUpperCase()} =====\n${drafts[t]}`).join('\n\n');
   return `LESSON_SPEC:\n${lessonSpec}\n\n${files}`;
 }
 
@@ -7069,10 +7093,10 @@ function closeReviewBlockModal() {
 // Lines changed between a draft and its reviewed version, as a compact note
 // for the next review calls ("CORRECTIONS ALREADY MADE TO OTHER FILES"), so a
 // later file (e.g. the Lesson Plan) follows numbers an earlier call changed.
-function _reviewChangeNote(types) {
+function _reviewChangeNote(types, drafts = savedContent, reviewed = reviewedContent) {
   const blocks = [];
   for (const t of types) {
-    const before = savedContent[t], after = reviewedContent[t];
+    const before = drafts[t], after = reviewed[t];
     if (!before || !after || before === after) continue;
     const a = before.split('\n').map(l => l.trim()).filter(Boolean);
     const b = after.split('\n').map(l => l.trim()).filter(Boolean);
@@ -14626,6 +14650,526 @@ window.addEventListener('pagehide', saveWork);
 window.addEventListener('beforeunload', saveWork);
 
 loadWork();
+
+// ── Produção em lote (Message Batches API) ─────────────────────────────────
+// Generates and reviews many lessons at half price. The lesson pipeline is
+// sequential (each file reads the earlier ones; each review call reads the
+// corrections already made), so the job runs one STEP at a time for every
+// lesson together: batch "Lesson Guide ×N", then "Guided Notes ×N", … then
+// the review of each file type. Requests reuse the exact prompts of the
+// interactive flow. The job lives in IndexedDB so a reload resumes polling.
+const BATCH_POLL_MS = 20000;
+const BATCH_MAX_BODY = 3_000_000; // chars per create call (keeps each request body small)
+let _batchJob = null;
+let _batchRunning = false;
+
+function _batchIdb() {
+  return new Promise((resolve, reject) => {
+    const r = indexedDB.open('pediagov_batch', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('jobs');
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+}
+async function _saveBatchJob() {
+  try {
+    const db = await _batchIdb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction('jobs', 'readwrite');
+      if (_batchJob) tx.objectStore('jobs').put(_batchJob, 'current');
+      else tx.objectStore('jobs').delete('current');
+      tx.oncomplete = resolve; tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch (e) { console.warn('[lote] não foi possível salvar o estado do lote:', e?.message || e); }
+}
+async function _loadBatchJob() {
+  try {
+    const db = await _batchIdb();
+    const job = await new Promise((resolve, reject) => {
+      const rq = db.transaction('jobs', 'readonly').objectStore('jobs').get('current');
+      rq.onsuccess = () => resolve(rq.result || null); rq.onerror = () => reject(rq.error);
+    });
+    db.close();
+    return job;
+  } catch { return null; }
+}
+
+function toggleBatchCard(btn) {
+  const wrap = document.getElementById('batch-wrap');
+  if (!wrap) return;
+  wrap.classList.toggle('open');
+  btn?.querySelector('.chevron')?.classList.toggle('open', wrap.classList.contains('open'));
+}
+
+// Splits the pasted text into lessons at each line "Lesson N - Name".
+function _parseBatchSpecs(text) {
+  return (text || '').split(/\n(?=[ \t]*Lesson[ \t]+\d+[ \t]*[-–—:])/i).map(s => s.trim()).filter(Boolean).map(spec => {
+    const head = spec.match(/^[ \t]*Lesson[ \t]+(\d+)[ \t]*[-–—:][ \t]*(.+)$/im);
+    const ccss = (spec.match(/^[ \t]*CCSS(?:[ \t]+Code)?[ \t]*:[ \t]*(.+)$/im) || [])[1]?.trim() || '';
+    return { num: head?.[1] || '', name: head?.[2]?.trim() || '', ccss, spec };
+  });
+}
+
+function _onBatchSpecsInput() {
+  const text = document.getElementById('batch-specs')?.value || '';
+  try { localStorage.setItem('pediagov_batch_specs', text); } catch {}
+  const el = document.getElementById('batch-preview');
+  if (!el) return;
+  const lessons = _parseBatchSpecs(text);
+  if (!lessons.length) { el.style.display = 'none'; return; }
+  const bad = lessons.filter(l => !l.num).length;
+  const est = (lessons.length * 0.24).toFixed(2);
+  el.style.display = '';
+  el.innerHTML = `<strong>${lessons.length} aula(s):</strong> ` +
+    lessons.map(l => l.num ? `Lesson ${_padLessonNum(l.num)} — ${_escBatch(l.name)}${l.ccss ? ` (${_escBatch(l.ccss)})` : ''}` : '⚠ bloco sem a linha "Lesson N - Nome"').join(' · ') +
+    `<br>Custo estimado com Sonnet 5.5 em esforço médio: ~$${est} (≈ $0.24 por aula).` + (bad ? ` <span style="color:#f87171;">Corrija ${bad} bloco(s) sem a linha "Lesson N - Nome".</span>` : '');
+}
+
+function _escBatch(s) {
+  return String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
+// Runs fn with the Conteúdo form fields set to this lesson, so the shared
+// helpers (user prompt header, filenames, Supabase metadata) see its values.
+function _withLessonFields(job, L, fn) {
+  const vals = { 'content-unit': job.unit, 'content-lesson': L.num, 'content-lesson-name': L.name, 'content-ccss': L.ccss, 'content-disciplina': job.disc, 'content-turma': job.grade };
+  const prev = {};
+  for (const [id, v] of Object.entries(vals)) {
+    const el = document.getElementById(id);
+    if (el) { prev[id] = el.value; el.value = v ?? ''; }
+  }
+  try { return fn(); }
+  finally { for (const [id, v] of Object.entries(prev)) document.getElementById(id).value = v; }
+}
+
+async function _batchApi(action, payload) {
+  const res = await fetch(`/api/claude-batch?action=${action}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  let data;
+  try { data = await res.json(); } catch { data = {}; }
+  if (!res.ok || data.error) throw new Error(data.error || `Erro ${res.status} na Batch API`);
+  return data;
+}
+
+const _batchSleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+function _batchStepLabel(step) {
+  return `${step.phase === 'gen' ? 'Gerando' : 'Revisando'} ${REVIEW_TYPE_LABELS[step.type]}`;
+}
+
+async function startBatchJob() {
+  if (_batchJob && !_batchJob.finished) { toast('Já existe um lote em andamento. Cancele ou limpe antes de começar outro.', 'warn'); return; }
+  if (_textProvider() !== 'anthropic') { toast('O modo em lote funciona só com modelos Claude.', 'warn'); return; }
+  const apiKey = getClaudeApiKey();
+  if (!apiKey) { toast('Adicione uma API Key Anthropic no cofre (Configurações).', 'warn'); return; }
+  const lessons = _parseBatchSpecs(document.getElementById('batch-specs')?.value);
+  if (!lessons.length) { toast('Cole as especificações das aulas.', 'warn'); return; }
+  if (lessons.some(l => !l.num)) { toast('Cada aula precisa começar com uma linha "Lesson N - Nome".', 'warn'); return; }
+  const nums = lessons.map(l => l.num);
+  if (new Set(nums).size !== nums.length) { toast('Há aulas com o mesmo número no lote.', 'warn'); return; }
+
+  const disc  = document.getElementById('content-disciplina')?.value;
+  const grade = document.getElementById('content-turma')?.value;
+  const doReview = _hasContentReview(disc, grade);
+  const reviewTypes = !doReview ? [] : _isMathMS(disc, grade)
+    ? ['lesson', 'notes', 'practice', 'answerkey', 'exitticket', 'lessonplan']
+    : ['lesson', 'practice', 'answerkey', 'lessonplan'];
+  const steps = [
+    ...CONTENT_STEPS.map(s => ({ phase: 'gen', type: s.key })),
+    ...reviewTypes.map(t => ({ phase: 'review', type: t })),
+  ];
+  if (!confirm(`Gerar ${lessons.length} aula(s) em lote${doReview ? ', com revisão' : ''}?\n\nSão ${steps.length} etapas; cada uma costuma levar de alguns minutos a 1 hora (no máximo 24 h). Custo estimado: ~$${(lessons.length * 0.24).toFixed(2)}.`)) return;
+
+  _batchJob = {
+    createdAt: Date.now(),
+    model: document.getElementById('claude-model')?.value || 'claude-sonnet-5-5',
+    effort: document.getElementById('claude-effort')?.value || '',
+    unit: document.getElementById('content-unit')?.value || '',
+    disc, grade, reviewTypes, steps,
+    stepIdx: 0, attempt: 0, retryOnly: null,
+    batchIds: [], pending: [], batchStartedAt: null, counts: null,
+    lessons: lessons.map(l => ({ ...l, drafts: {}, reviewed: {}, partial: {}, needFull: {}, status: 'ok', error: '', warnings: [], lastError: '' })),
+    cost: { gen: 0, review: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    finished: false, canceled: false, lastError: '',
+  };
+  await _saveBatchJob();
+  _renderBatchJob();
+  _runBatchJob();
+}
+
+// Requests of the current step for every lesson that still needs it.
+function _batchRequestsFor(job, step) {
+  const idxs = job.retryOnly || job.lessons.map((_, i) => i);
+  const reqs = [];
+  for (const i of idxs) {
+    const L = job.lessons[i];
+    if (L.status !== 'ok') continue;
+    const custom_id = `L${i}-${step.phase}-${step.type}`;
+    if (step.phase === 'gen') {
+      if (L.drafts[step.type]) continue;
+      const userInput = _withLessonFields(job, L, () => _contentStepInput(step.type, L.spec, L.drafts));
+      reqs.push({ i, custom_id, model: job.model, effort: job.effort, docType: step.type,
+        systemPrompt: _contentSpecFor(step.type, job.disc, job.grade), userInput, cacheSystem: true });
+    } else {
+      if (!L.drafts[step.type] || L.reviewed[step.type] != null) continue;
+      const types = job.reviewTypes.filter(t => L.drafts[t]);
+      const label = REVIEW_TYPE_LABELS[step.type];
+      reqs.push({ i, custom_id, model: job.model, effort: job.effort, docType: 'review',
+        systemPrompt: _reviewPromptFor(job.disc, job.grade),
+        userInput: buildReviewUserPrompt(L.spec, types, L.drafts),
+        userSuffix: `${_reviewChangeNote(types.filter(t => t !== step.type), L.drafts, L.reviewed)}TARGET FILE TO OUTPUT: ${label}${L.needFull[step.type] ? '\nOUTPUT MODE: FULL' : ''}`,
+        cacheSystem: true, cacheTtl: '1h' });
+    }
+  }
+  return reqs;
+}
+
+function _addBatchCost(job, phase, u) {
+  const p = TEXT_MODEL_PRICES[job.model];
+  job.cost.input += u.input; job.cost.output += u.output; job.cost.cacheRead += u.cacheRead; job.cost.cacheWrite += u.cacheWrite;
+  if (!p) return;
+  // 1-hour cache writes bill at 2x input (5-minute ones at 1.25x); batches at 50%.
+  const w1h = u.cacheWrite1h || 0, w5m = Math.max(0, u.cacheWrite - w1h);
+  const full = (u.input * p.input + w5m * p.input * 1.25 + w1h * p.input * 2 + u.cacheRead * p.cacheRead + u.output * p.output) / 1e6;
+  job.cost[phase] += full * 0.5;
+  console.info(`[custo lote] ${phase} · ${job.model} · in ${u.input} · cache-w ${u.cacheWrite} · cache-r ${u.cacheRead} · out ${u.output} · $${(full * 0.5).toFixed(4)}`);
+}
+
+function _saveBatchFile(job, L, type, content, opts) {
+  _withLessonFields(job, L, () => {
+    addGeneratedFile(type, content, opts);
+    sbSaveContent(type, content);
+  });
+}
+
+// Applies one step's results; returns the lesson indexes that must be retried.
+function _applyBatchResults(job, step, results) {
+  const byId = new Map(results.map(r => [r.custom_id, r]));
+  const retry = [];
+  const label = REVIEW_TYPE_LABELS[step.type];
+  for (const i of job.pending) {
+    const L = job.lessons[i];
+    const r = byId.get(`L${i}-${step.phase}-${step.type}`);
+    if (r?.usage) _addBatchCost(job, step.phase, r.usage);
+    const problem = !r ? 'sem resposta' : !r.ok ? r.error
+      : r.stopReason === 'max_tokens' ? 'resposta cortada (limite de tokens)'
+      : r.stopReason === 'refusal' ? 'recusado pelo filtro de segurança'
+      : !r.text?.trim() ? 'resposta vazia' : '';
+    if (problem) { L.lastError = problem; retry.push(i); continue; }
+
+    if (step.phase === 'gen') {
+      L.drafts[step.type] = r.text;
+      _saveBatchFile(job, L, step.type, r.text, { draft: true });
+      continue;
+    }
+
+    const parsed = _parseReviewOutput(r.text, step.type);
+    if (parsed.status === 'BLOCKED') {
+      L.status = 'blocked';
+      L.error = `Revisão bloqueada em ${label}: ${parsed.reason || 'sem motivo'}${parsed.fix ? ` — sugestão: ${parsed.fix}` : ''}`;
+      continue;
+    }
+    let finalText = parsed[step.type];
+    if (parsed.mode === 'edits') {
+      const { text, failed } = _applyReviewEdits(L.drafts[step.type], parsed.edits);
+      console.info(`[revisão lote] Lesson ${L.num} ${label}: ${parsed.edits.length} correção(ões), ${failed.length} não encaixaram`);
+      if ((failed.length || parsed.malformed) && !L.needFull[step.type]) {
+        // Same fallback as the interactive review: ask for the whole file, in the retry batch.
+        L.needFull[step.type] = true;
+        L.partial[step.type] = text;
+        L.lastError = `${failed.length} correção(ões) não encaixaram`;
+        retry.push(i);
+        continue;
+      }
+      finalText = text;
+    }
+    L.reviewed[step.type] = finalText || L.drafts[step.type];
+    if (L.reviewed[step.type] !== L.drafts[step.type]) _saveBatchFile(job, L, step.type, L.reviewed[step.type], { fromReview: true });
+  }
+  return retry;
+}
+
+// After the retry, whatever still failed: a missing draft stops that lesson;
+// a review keeps the edits that matched (or the draft) and is flagged.
+function _finishBatchFailures(job, step, idxs) {
+  const label = REVIEW_TYPE_LABELS[step.type];
+  for (const i of idxs) {
+    const L = job.lessons[i];
+    if (step.phase === 'gen') {
+      L.status = 'error';
+      L.error = `${label} não foi gerado: ${L.lastError}`;
+      continue;
+    }
+    const kept = L.partial[step.type];
+    L.reviewed[step.type] = kept ?? L.drafts[step.type];
+    L.warnings.push(`${label}: revisão incompleta (${L.lastError}) — ficou ${kept ? 'com as correções que encaixaram' : 'o rascunho'}.`);
+    if (L.reviewed[step.type] !== L.drafts[step.type]) _saveBatchFile(job, L, step.type, L.reviewed[step.type], { fromReview: true });
+  }
+}
+
+async function _runBatchJob() {
+  if (_batchRunning || !_batchJob || _batchJob.finished) return;
+  const apiKey = getClaudeApiKey();
+  if (!apiKey) { toast('Selecione a API Key Anthropic para continuar o lote.', 'warn'); _renderBatchJob(); return; }
+  const job = _batchJob;
+  _batchRunning = true;
+  job.lastError = '';
+  _renderBatchJob();
+  try {
+    while (_batchJob === job && !job.canceled && job.stepIdx < job.steps.length) {
+      const step = job.steps[job.stepIdx];
+
+      if (!job.batchIds.length) {
+        const reqs = _batchRequestsFor(job, step);
+        if (!reqs.length) { job.stepIdx++; job.attempt = 0; job.retryOnly = null; await _saveBatchJob(); continue; }
+        // Split into several batches when the bodies get large (many lessons).
+        const chunks = [[]];
+        let size = 0;
+        for (const r of reqs) {
+          const len = (r.systemPrompt?.length || 0) + (r.userInput?.length || 0) + (r.userSuffix?.length || 0);
+          if (chunks.at(-1).length && size + len > BATCH_MAX_BODY) { chunks.push([]); size = 0; }
+          chunks.at(-1).push(r); size += len;
+        }
+        const ids = [];
+        for (const chunk of chunks) {
+          const created = await _batchApi('create', { apiKey, requests: chunk.map(({ i, ...r }) => r) });
+          ids.push(created.id);
+        }
+        job.batchIds = ids;
+        job.pending = reqs.map(r => r.i);
+        job.batchStartedAt = Date.now();
+        job.counts = null;
+        console.info(`[lote] ${_batchStepLabel(step)}: ${reqs.length} pedido(s) em ${ids.length} lote(s) — ${ids.join(', ')}`);
+        await _saveBatchJob();
+        _renderBatchJob();
+      }
+
+      // Poll until every batch of this step has ended.
+      let errors = 0;
+      while (_batchJob === job && !job.canceled) {
+        try {
+          const sts = await Promise.all(job.batchIds.map(id => _batchApi('status', { apiKey, id })));
+          errors = 0;
+          job.counts = sts.reduce((a, s) => {
+            for (const k of ['processing', 'succeeded', 'errored', 'canceled', 'expired']) a[k] = (a[k] || 0) + (s.counts?.[k] || 0);
+            return a;
+          }, {});
+          _renderBatchJob();
+          if (sts.every(s => s.status === 'ended')) break;
+        } catch (e) {
+          if (++errors >= 6) throw e;
+          console.warn('[lote] falha ao consultar o lote, tentando de novo:', e.message);
+        }
+        await _batchSleep(BATCH_POLL_MS);
+      }
+      if (_batchJob !== job || job.canceled) break;
+
+      const results = (await Promise.all(job.batchIds.map(id => _batchApi('results', { apiKey, id })))).flatMap(d => d.results || []);
+      const retry = _applyBatchResults(job, step, results);
+      job.batchIds = [];
+      if (retry.length && job.attempt < 1) {
+        job.attempt++;
+        job.retryOnly = retry;
+        console.warn(`[lote] ${_batchStepLabel(step)}: repetindo ${retry.length} pedido(s)`);
+      } else {
+        _finishBatchFailures(job, step, retry);
+        job.stepIdx++; job.attempt = 0; job.retryOnly = null;
+      }
+      job.pending = [];
+      await _saveBatchJob();
+      _renderBatchJob();
+    }
+    if (_batchJob === job && !job.canceled && job.stepIdx >= job.steps.length) {
+      job.finished = true;
+      job.finishedAt = Date.now();
+      await _saveBatchJob();
+      _playNotification();
+      const ok = job.lessons.filter(L => L.status === 'ok').length;
+      toast(`Lote concluído: ${ok} de ${job.lessons.length} aula(s) prontas.`, ok === job.lessons.length ? 'ok' : 'warn');
+    }
+  } catch (e) {
+    job.lastError = e.message || String(e);
+    console.error('[lote]', e);
+    toast(`Lote pausado: ${job.lastError}. Clique em "↺ Continuar acompanhando" para tentar de novo.`, 'err');
+    await _saveBatchJob();
+  } finally {
+    _batchRunning = false;
+    _renderBatchJob();
+  }
+}
+
+async function cancelBatchJob() {
+  const job = _batchJob;
+  if (!job || job.finished) return;
+  if (!confirm('Cancelar o lote? O que já ficou pronto continua salvo no histórico; as etapas que faltam não serão feitas.')) return;
+  job.canceled = true;
+  const apiKey = getClaudeApiKey();
+  for (const id of job.batchIds) {
+    try { await _batchApi('cancel', { apiKey, id }); } catch (e) { console.warn('[lote] cancelar', id, e.message); }
+  }
+  job.batchIds = []; job.pending = [];
+  job.finished = true; job.finishedAt = Date.now();
+  await _saveBatchJob();
+  _renderBatchJob();
+  toast('Lote cancelado.', 'ok');
+}
+
+async function clearBatchJob() {
+  if (_batchJob && !_batchJob.finished) { toast('Cancele o lote antes de limpar.', 'warn'); return; }
+  if (!confirm('Limpar o lote da tela? Os arquivos continuam no histórico (Dashboard).')) return;
+  _batchJob = null;
+  await _saveBatchJob();
+  _renderBatchJob();
+}
+
+function _batchLessonFiles(job, L, { final = true } = {}) {
+  const types = CONTENT_STEPS.map(s => s.key).filter(t => L.drafts[t]);
+  return types.map(t => ({
+    type: t,
+    filename: _withLessonFields(job, L, () => _buildContentFilename(t, { draft: !final })),
+    content: final ? (L.reviewed[t] ?? L.drafts[t]) : L.drafts[t],
+  }));
+}
+
+async function _zipAndDownload(entries, zipName, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const zip = new JSZip();
+    entries.forEach(e => zip.file(e.path, e.content || ''));
+    const blob = await zip.generateAsync({ type: 'blob' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = zipName.replace(/[\\/:*?"<>|]/g, '-');
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast(`${entries.length} arquivo(s) baixado(s) em ZIP.`, 'ok');
+  } catch (e) {
+    toast(e.message || 'Erro ao gerar o ZIP.', 'err');
+  } finally { if (btn) btn.disabled = false; }
+}
+
+function _batchLessonTitle(L) {
+  return `Lesson ${_padLessonNum(L.num)}${L.name ? ` - ${L.name}` : ''}${L.ccss ? ` (${L.ccss})` : ''}`;
+}
+
+function downloadBatchZip() {
+  const job = _batchJob;
+  if (!job) return;
+  const entries = job.lessons.flatMap(L => _batchLessonFiles(job, L).map(f => ({ path: `${_batchLessonTitle(L).replace(/[\\/:*?"<>|]/g, '-')}/${f.filename}`, content: f.content })));
+  if (!entries.length) { toast('Ainda não há arquivos prontos.', 'warn'); return; }
+  _zipAndDownload(entries, `Lote - Unit ${job.unit || '?'} - ${job.lessons.length} aulas.zip`, document.getElementById('btn-batch-zip'));
+}
+
+function downloadBatchLessonZip(i) {
+  const job = _batchJob, L = job?.lessons[i];
+  if (!L) return;
+  const entries = _batchLessonFiles(job, L).map(f => ({ path: f.filename, content: f.content }));
+  if (!entries.length) { toast('Ainda não há arquivos desta aula.', 'warn'); return; }
+  _zipAndDownload(entries, `${_batchLessonTitle(L)}.zip`, null);
+}
+
+// Loads a lesson of the job into the Conteúdo and Revisão pages (to read,
+// edit, re-review or export to Gerar Imagens like a lesson made one by one).
+function openBatchLesson(i) {
+  const job = _batchJob, L = job?.lessons[i];
+  if (!L) return;
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v ?? ''; };
+  set('content-unit', job.unit); set('content-lesson', L.num); set('content-lesson-name', L.name); set('content-ccss', L.ccss);
+  set('content-disciplina', job.disc); set('content-turma', job.grade);
+  set('claude-input', L.spec);
+  set('review-lesson-spec', L.spec);
+  setContentDocType('all', document.getElementById('cdtab-all'));
+  Object.keys(savedContent).forEach(t => {
+    savedContent[t] = L.drafts[t] || null;
+    reviewedContent[t] = L.reviewed[t] ?? null;
+    set(`claude-output-${t}`, L.drafts[t] || '');
+    _setContentBadge(`all-badge-${t}`, '');
+  });
+  const allOut = document.getElementById('claude-output-all');
+  const card = document.getElementById('claude-output-card');
+  if (allOut) allOut.style.display = 'flex';
+  if (card) card.style.display = 'none';
+  _reviewTypes = (job.reviewTypes.length ? job.reviewTypes : ['lesson', 'practice', 'answerkey', 'lessonplan']).filter(t => L.drafts[t]);
+  _renderReviewBoxes();
+  _setReviewLoading(false);
+  _resetLessonCost();
+  updateContentTabs();
+  saveSettings();
+  saveWork();
+  const reviewed = _reviewTypes.some(t => L.reviewed[t] != null);
+  const page = reviewed ? 'revisao' : 'conteudo';
+  setPage(page, document.querySelector(`.nav-item[onclick*="'${page}'"]`));
+  toast(`${_batchLessonTitle(L)} aberta${reviewed ? ' na Revisão' : ''}.`, 'ok');
+}
+
+function _renderBatchJob() {
+  const job = _batchJob;
+  const show = (id, on) => { const el = document.getElementById(id); if (el) el.style.display = on ? '' : 'none'; };
+  const statusEl = document.getElementById('batch-status');
+  const listEl = document.getElementById('batch-lessons');
+  show('btn-batch-start', !job || job.finished);
+  show('btn-batch-resume', !!job && !job.finished && !_batchRunning);
+  show('btn-batch-cancel', !!job && !job.finished);
+  show('btn-batch-zip', !!job && job.lessons.some(L => Object.keys(L.drafts).length));
+  show('btn-batch-clear', !!job && job.finished);
+  if (!statusEl || !listEl) return;
+  if (!job) { statusEl.style.display = 'none'; listEl.innerHTML = ''; return; }
+
+  const n = job.lessons.length;
+  const total = job.cost.gen + job.cost.review;
+  const fmtMin = (ms) => `${Math.max(1, Math.round(ms / 60000))} min`;
+  let head;
+  if (job.finished) {
+    head = job.canceled ? '⏹ Lote cancelado.' : `✅ Lote concluído em ${fmtMin((job.finishedAt || Date.now()) - job.createdAt)}.`;
+  } else {
+    const step = job.steps[job.stepIdx];
+    const c = job.counts;
+    const prog = c ? ` — ${c.succeeded || 0} pronto(s), ${c.processing || 0} em processamento${c.errored ? `, ${c.errored} com erro` : ''}` : '';
+    const wait = job.batchStartedAt ? ` · nesta etapa há ${fmtMin(Date.now() - job.batchStartedAt)}` : '';
+    head = step
+      ? `Etapa ${job.stepIdx + 1}/${job.steps.length}: ${_batchStepLabel(step)}${job.attempt ? ' (repetindo os que falharam)' : ''}${prog}${wait}`
+      : 'Finalizando…';
+    if (!_batchRunning) head += job.lastError ? `<br><span style="color:#f87171;">Pausado: ${_escBatch(job.lastError)}</span>` : '<br>Pausado — clique em "↺ Continuar acompanhando".';
+  }
+  statusEl.style.display = '';
+  statusEl.innerHTML = `${head}<br>💲 Custo do lote: $${total.toFixed(2)} (geração $${job.cost.gen.toFixed(2)} · revisão $${job.cost.review.toFixed(2)}) · média $${(total / n).toFixed(2)} por aula · já com o desconto de 50%`;
+
+  listEl.innerHTML = job.lessons.map((L, i) => {
+    const done = job.steps.filter(s => s.phase === 'gen' ? L.drafts[s.type] : L.reviewed[s.type] != null).length;
+    const state = L.status === 'error' ? `<span style="color:#f87171;">⚠ ${_escBatch(L.error)}</span>`
+      : L.status === 'blocked' ? `<span style="color:#f87171;">⛔ ${_escBatch(L.error)}</span>`
+      : done === job.steps.length ? '<span style="color:#89c13b;">✓ pronta</span>'
+      : `${done}/${job.steps.length} etapas`;
+    const warn = L.warnings.length ? `<div style="font-size:12px;color:#f59e0b;">${L.warnings.map(_escBatch).join('<br>')}</div>` : '';
+    const has = Object.keys(L.drafts).length > 0;
+    return `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid var(--border);border-radius:8px;padding:8px 10px;">
+      <div style="flex:1;min-width:220px;"><strong>${_escBatch(_batchLessonTitle(L))}</strong><div style="font-size:12px;color:var(--muted);">${state}</div>${warn}</div>
+      ${has ? `<button class="btn btn-ghost btn-sm" onclick="openBatchLesson(${i})">Abrir</button><button class="btn btn-ghost btn-sm" onclick="downloadBatchLessonZip(${i})">⬇ ZIP</button>` : ''}
+    </div>`;
+  }).join('');
+}
+
+// Restore the job (and the pasted specs) on load; resume polling once the
+// API key vault has loaded (it arrives after sign-in).
+(async function _initBatchJob() {
+  try {
+    const specs = localStorage.getItem('pediagov_batch_specs');
+    const el = document.getElementById('batch-specs');
+    if (el && specs) { el.value = specs; _onBatchSpecsInput(); }
+  } catch {}
+  _batchJob = await _loadBatchJob();
+  _renderBatchJob();
+  if (!_batchJob || _batchJob.finished) return;
+  const wrap = document.getElementById('batch-wrap');
+  if (wrap && !wrap.classList.contains('open')) wrap.classList.add('open');
+  for (let t = 0; t < 40 && !getClaudeApiKey(); t++) await _batchSleep(3000);
+  if (getClaudeApiKey()) _runBatchJob();
+})();
+setInterval(() => { if (_batchJob && !_batchJob.finished) _renderBatchJob(); }, 30000);
 
 // ── Toast ──────────────────────────────────────────────────────────────────
 function toast(msg, type = '') {

@@ -10,6 +10,9 @@
     "api/claude.js": {
       "maxDuration": 60
     },
+    "api/claude-batch.js": {
+      "maxDuration": 60
+    },
     "api/gerar-lote.js": {
       "maxDuration": 60
     }

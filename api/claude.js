@@ -4,6 +4,41 @@ function buildUserPrompt(docType, userInput, unit, lesson, ccss) {
   return `Unit ${unit || '?'} | Lesson ${lesson || '?'} | CCSS: ${ccss || 'N/A'}\n\n${userInput}`;
 }
 
+// Messages API params shared by the streaming route and the Batch route
+// (api/claude-batch.js), so a batched request is the same request.
+// userSuffix = the part of the user message that changes between otherwise
+// identical calls (e.g. the Supervisor review's "TARGET FILE TO OUTPUT").
+// The stable part before it is cached, so repeated calls over the same
+// files read it at a fraction of the input price instead of full price.
+// cacheSystem: also cache the system prompt (batches: many lessons share it).
+// cacheTtl '1h': for batches, whose steps can be more than 5 minutes apart.
+export function buildMessagesParams({ model = 'claude-sonnet-5-5', docType, userInput, unit, lesson, ccss, systemPrompt, userSuffix, effort, cacheSystem = false, cacheTtl }) {
+  const cc = cacheTtl === '1h' ? { type: 'ephemeral', ttl: '1h' } : { type: 'ephemeral' };
+  const userPrompt = buildUserPrompt(docType, userInput, unit, lesson, ccss);
+  const userContent = userSuffix
+    ? [
+        { type: 'text', text: userPrompt, cache_control: cc },
+        { type: 'text', text: userSuffix },
+      ]
+    : userPrompt;
+  const sys = (systemPrompt || '').trim();
+  // Claude 5.x: thinking is always on (adaptive) and counts toward max_tokens, so
+  // give the stream room. Effort: Opus 5.5 defaults to medium → ask for high for
+  // content quality; Fable 5.2 recommended starting point is high too.
+  const params = {
+    model,
+    max_tokens: 64000,
+    system: cacheSystem && sys ? [{ type: 'text', text: sys, cache_control: cc }] : sys,
+    messages: [{ role: 'user', content: userContent }],
+  };
+  if (['low', 'medium', 'high'].includes(effort)) {
+    params.output_config = { effort }; // chosen in the UI ("Esforço de raciocínio")
+  } else if (model === 'claude-opus-5-5' || model === 'claude-fable-5-2') {
+    params.output_config = { effort: 'high' };
+  }
+  return params;
+}
+
 export default async function handler(req) {
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405 });
 
@@ -26,40 +61,15 @@ export default async function handler(req) {
   if (!userInput?.trim()) return json({ error: 'Descrição da aula obrigatória.' }, 400);
 
   const systemPrompt = customSystemPrompt?.trim() || '';
-  const userPrompt   = buildUserPrompt(docType, userInput, unit, lesson, ccss);
 
   if (String(model).startsWith('deepseek')) {
+    const userPrompt = buildUserPrompt(docType, userInput, unit, lesson, ccss);
     const dsPrompt = userSuffix ? `${userPrompt}\n\n${userSuffix}` : userPrompt;
     return deepseekStream(apiKey, model, systemPrompt, dsPrompt, req.signal);
   }
 
-  // userSuffix = the part of the user message that changes between otherwise
-  // identical calls (e.g. the Supervisor review's "TARGET FILE TO OUTPUT").
-  // The stable part before it is cached, so repeated calls over the same
-  // files read it at ~5% of the input price instead of paying full price.
-  const userContent = userSuffix
-    ? [
-        { type: 'text', text: userPrompt, cache_control: { type: 'ephemeral' } },
-        { type: 'text', text: userSuffix },
-      ]
-    : userPrompt;
-
   // ── Chama Anthropic com streaming ──────────────────────────────────────
-  // Claude 5.x: thinking is always on (adaptive) and counts toward max_tokens, so
-  // give the stream room. Effort: Opus 5.5 defaults to medium → ask for high for
-  // content quality; Fable 5.2 recommended starting point is high too.
-  const reqBody = {
-    model,
-    max_tokens: 64000,
-    system: systemPrompt,
-    messages: [{ role: 'user', content: userContent }],
-    stream: true,
-  };
-  if (['low', 'medium', 'high'].includes(effort)) {
-    reqBody.output_config = { effort }; // chosen in the UI ("Esforço de raciocínio")
-  } else if (model === 'claude-opus-5-5' || model === 'claude-fable-5-2') {
-    reqBody.output_config = { effort: 'high' };
-  }
+  const reqBody = { ...buildMessagesParams({ model, docType, userInput, unit, lesson, ccss, systemPrompt, userSuffix, effort }), stream: true };
   const headers = {
     'x-api-key': apiKey,
     'anthropic-version': '2023-06-01',
