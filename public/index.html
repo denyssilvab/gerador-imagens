@@ -2962,7 +2962,7 @@ HOW YOU WORK
 
 1. Read the LESSON_SPEC first and hold it as the rubric.
 2. Read all files as a set — you are checking cross-file coherence, not each file in isolation.
-3. Run every review dimension below. For per-item rules (mathematical correctness, Answer Key integrity, figures) check EVERY item and EVERY number individually. Spot-checking a few and assuming the rest pass is how real errors ship.
+3. Run every review dimension below. For per-item rules (mathematical correctness, Answer Key integrity, figures, realistic quantities and rates) check EVERY item and EVERY number individually. Spot-checking a few and assuming the rest pass is how real errors ship.
 4. For each issue: if it is fixable, fix it directly in the file text — silently, no commentary. If it is blocking (see BLOCK CONDITIONS), stop and return BLOCKED.
 5. Output only the requested target file (or the block notice). Nothing else.
 
@@ -7138,6 +7138,54 @@ function closeReviewBlockModal() {
 // Lines changed between a draft and its reviewed version, as a compact note
 // for the next review calls ("CORRECTIONS ALREADY MADE TO OTHER FILES"), so a
 // later file (e.g. the Lesson Plan) follows numbers an earlier call changed.
+// Deterministic giveaway finder for Guided Notes: pairs each blank with its
+// answer from the Notes' own answer key and looks for that answer again
+// between the blank and the next heading. The hits go to the reviewer as
+// hints (it judges which are real), because both models keep missing them.
+function _notesGiveawayHints(notes) {
+  if (!notes) return '';
+  const keyAt = notes.search(/\[TITLE:\s*Guided Notes\s*[—–-]+\s*Answer Key\]/i);
+  if (keyAt < 0) return '';
+  const body = notes.slice(0, keyAt);
+  const key = notes.slice(keyAt).split(/\n\s*Try It/i)[0];
+  const answers = {};
+  for (const m of key.matchAll(/(?:^|[·:\n])\s*(\d{1,2})\.\s+([^·\n]+)/g)) {
+    answers[+m[1]] = m[2].replace(/\(.*?\)/g, '').trim().replace(/[.;,]+$/, '');
+  }
+  const blanks = [...body.matchAll(/_{6,}/g)];
+  const headingRe = /\n\s*(\[SUBTITLE:|\[TITLE:|\*\*[^*\n]{2,60}\*\*\s*\n|#{1,4} )/g;
+  const esc = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const stop = new Set(['per', 'by', 'the', 'a', 'an', 'to', 'of', 'and', 'or', 'is', 'it']);
+  const hits = [];
+  blanks.forEach((b, i) => {
+    const ans = answers[i + 1];
+    if (!ans) return;
+    const start = b.index + b[0].length;
+    headingRe.lastIndex = start;
+    const h = headingRe.exec(body);
+    const seg = body.slice(start, h ? h.index : body.length);
+    let re = null;
+    const ratio = ans.match(/^\$?(\d+(?:\.\d+)?)\s*:\s*(\d+(?:\.\d+)?)$/);
+    if (ratio) re = new RegExp(`(^|[^\\d])${esc(ratio[1])}(?![\\d/])[^.\\n]{0,60}?(^|[^\\d/])${esc(ratio[2])}(?![\\d/])`);
+    else if (/^\$?\d+(\.\d+)?$/.test(ans)) { const n = ans.replace('$', ''); if (n.length >= 2) re = new RegExp(`(^|[^\\d./])\\$?${esc(n)}(?![\\d/]|\\.\\d)`); }
+    else if (/\d/.test(ans)) re = new RegExp(esc(ans).replace(/\s+/g, '\\s+'), 'i');
+    else {
+      const w = ans.toLowerCase();
+      if (w.length < 3 || stop.has(w)) return;
+      const stem = (!w.includes(' ') && w.length >= 7) ? w.slice(0, 6) : w;
+      re = new RegExp(`\\b${esc(stem)}`, 'i');
+    }
+    if (!re) return;
+    const m = seg.match(re);
+    if (!m) return;
+    const at = m.index;
+    const snip = seg.slice(Math.max(0, at - 30), at + m[0].length + 30).replace(/\s+/g, ' ').trim();
+    hits.push(`- Blank ${i + 1} (answer "${ans}") appears again after it: "…${snip}…"`);
+  });
+  if (!hits.length) return '';
+  return `AUTOMATIC GIVEAWAY CHECK (Guided Notes): the answer of each blank below appears again between the blank and the next heading. Fix every real giveaway (blank the repeat too, cut it, or reword it); ignore a hit that does not reveal the answer.\n${hits.slice(0, 20).join('\n')}\n\n`;
+}
+
 function _reviewChangeNote(types, drafts = savedContent, reviewed = reviewedContent) {
   const blocks = [];
   for (const t of types) {
@@ -7193,7 +7241,7 @@ async function runContentReview({ resume = false } = {}) {
 
       const raw = await callClaudeAPI('review', buildReviewUserPrompt(lessonSpec, types), reviewPrompt,
         (partial) => { _setReviewLoading(true, `Revisando ${label}… (${i + 1}/${types.length}) — ${partial.length} caracteres`); },
-        { userSuffix: `${_reviewChangeNote(types.filter(t => t !== type))}TARGET FILE TO OUTPUT: ${label}` });
+        { userSuffix: `${_reviewChangeNote(types.filter(t => t !== type))}${type === 'notes' ? _notesGiveawayHints(savedContent.notes) : ''}TARGET FILE TO OUTPUT: ${label}` });
 
       let parsed = _parseReviewOutput(raw, type);
       if (parsed.status === 'BLOCKED') {
@@ -7213,7 +7261,7 @@ async function runContentReview({ resume = false } = {}) {
           _setReviewLoading(true, `Revisando ${label}… (${i + 1}/${types.length}) — pedindo arquivo completo`);
           const rawFull = await callClaudeAPI('review', buildReviewUserPrompt(lessonSpec, types), reviewPrompt,
             (partial) => { _setReviewLoading(true, `Revisando ${label}… (${i + 1}/${types.length}) — arquivo completo, ${partial.length} caracteres`); },
-            { userSuffix: `${_reviewChangeNote(types.filter(t => t !== type))}TARGET FILE TO OUTPUT: ${label}\nOUTPUT MODE: FULL` });
+            { userSuffix: `${_reviewChangeNote(types.filter(t => t !== type))}${type === 'notes' ? _notesGiveawayHints(savedContent.notes) : ''}TARGET FILE TO OUTPUT: ${label}\nOUTPUT MODE: FULL` });
           parsed = _parseReviewOutput(rawFull, type);
           if (parsed.status === 'BLOCKED') {
             openReviewBlockModal(parsed);
@@ -14869,7 +14917,7 @@ function _batchRequestsFor(job, step) {
       reqs.push({ i, custom_id, model: job.model, effort: job.effort, docType: 'review',
         systemPrompt: _reviewPromptFor(job.disc, job.grade),
         userInput: buildReviewUserPrompt(L.spec, types, L.drafts),
-        userSuffix: `${_reviewChangeNote(types.filter(t => t !== step.type), L.drafts, L.reviewed)}TARGET FILE TO OUTPUT: ${label}${L.needFull[step.type] ? '\nOUTPUT MODE: FULL' : ''}`,
+        userSuffix: `${_reviewChangeNote(types.filter(t => t !== step.type), L.drafts, L.reviewed)}${step.type === 'notes' ? _notesGiveawayHints(L.drafts.notes) : ''}TARGET FILE TO OUTPUT: ${label}${L.needFull[step.type] ? '\nOUTPUT MODE: FULL' : ''}`,
         cacheSystem: true, cacheTtl: '1h' });
     }
   }
