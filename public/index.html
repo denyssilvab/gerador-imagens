@@ -14609,7 +14609,8 @@ function loadWork() {
     if (w.allVisible && allOut) { allOut.style.display = 'flex'; if (card) card.style.display = 'none'; }
     else if (w.singleVisible && card) card.style.display = '';
     const specEl = document.getElementById('review-lesson-spec');
-    if (specEl) specEl.value = document.getElementById('claude-input')?.value.trim() || '';
+    // The criteria mirror the lesson description only while there is a review (Limpar revisão empties it).
+    if (specEl) specEl.value = _WORK_TYPES.some(t => reviewedContent[t]) ? (document.getElementById('claude-input')?.value.trim() || '') : '';
     _renderReviewBoxes();
     // Keep manual edits made in the review boxes (they were saved as fields).
     _WORK_TYPES.forEach(t => { const v = w.fields?.[`review-output-${t}`]; const el = document.getElementById(`review-output-${t}`); if (v && el) el.value = v; });
@@ -14620,8 +14621,10 @@ function loadWork() {
 }
 
 function clearReviewWork() {
-  if (!confirm('Apagar as versões revisadas? O conteúdo gerado continua salvo.')) return;
+  if (!confirm('Apagar as versões revisadas e o critério de revisão? O conteúdo gerado continua salvo.')) return;
   _WORK_TYPES.forEach(t => { reviewedContent[t] = null; });
+  const specEl = document.getElementById('review-lesson-spec');
+  if (specEl) specEl.value = '';
   _renderReviewBoxes();
   _setReviewLoading(false);
   saveWork();
