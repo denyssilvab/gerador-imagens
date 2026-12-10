@@ -2971,7 +2971,8 @@ REVIEW DIMENSIONS (check all, in this order)
 • Every math figure (graph, coordinate plane, number line, tape diagram, double number line, table, dot/box plot, net, shape with measurements) is described from exact data: every value, point, tick, label and scale stated explicitly, nothing left for the image model to infer.
 • The figure matches the text and the Answer Key exactly: same numbers, same labels, same count of objects, same orientation. Recount and recompute.
 • Coordinates are inside the stated axis ranges; scales are stated (e.g., "x-axis from 0 to 10, one tick per unit").
-• Printed labels contain ONLY what a student should read. Generator instructions must never leak into printed text: a label such as "exactly 3 (three) cats" must become "3 cats". Words like "exactly", "(three)", "label reads", sizes in mm, or style instructions belong outside the quoted label text.
+• Printed labels contain ONLY what a student should read. Generator instructions must never leak into the quoted label text: a label written as "exactly 3 (three) cats" must become "3 cats". Words like "exactly", "(three)", "label reads", sizes in mm, or style instructions belong outside the quotes.
+• Counts OUTSIDE the quotes are instructions to the image model, not printed text — keep them, and add them where missing. "Top row labeled "Flour": exactly 3 (three) squares" is correct and must NOT be shortened to "3 squares": the spelled-out "exactly N (word)" form is what keeps the image model from drawing the wrong number of objects.
 • Math figures are black-on-white technical drawings with no decorative elements (no cat ears, faces, mascots or scenes inside a data figure). A figure not drawn to scale says "Not drawn to scale."
 • Context illustrations (scenes) must not contain numbers or data that contradict the problem.
 
@@ -2981,6 +2982,9 @@ REVIEW DIMENSIONS (check all, in this order)
 • Any opening challenge/problem posed to students is actually resolved later in the Guide.
 • Gradual release is visible: modeled example (I do) → guided (we do) → student attempt (you do).
 • The named misconception is addressed explicitly (e.g., in Special Cases).
+• Real-world statements are true: check team sizes and positions, recipes, prices, distances and times against how things actually work (e.g., a basketball team on court has 2 guards and 1 center, not 4 guards for every 1 center), and replace any that are false with a realistic one used consistently in every file.
+• Statements are internally consistent: an example must illustrate the claim it follows (not "different units" illustrated with cups to cups).
+• In-class examples and "Your turn" items must not reuse the Exit Ticket's numbers or context, so the Exit Ticket stays a fresh check.
 • One name per concept; the Terms from the spec are used.
 
 6. Worksheet quality (mechanical, almost always fixable)
