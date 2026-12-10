@@ -12,7 +12,9 @@ function buildUserPrompt(docType, userInput, unit, lesson, ccss) {
 // files read it at a fraction of the input price instead of full price.
 // cacheSystem: also cache the system prompt (batches: many lessons share it).
 // cacheTtl '1h': for batches, whose steps can be more than 5 minutes apart.
-export function buildMessagesParams({ model = 'claude-sonnet-5-5', docType, userInput, unit, lesson, ccss, systemPrompt, userSuffix, effort, cacheSystem = false, cacheTtl }) {
+// images: optional data URLs (image/jpeg|png) sent before the text, e.g. a
+// rendered page for the automatic page check.
+export function buildMessagesParams({ model = 'claude-sonnet-5-5', docType, userInput, unit, lesson, ccss, systemPrompt, userSuffix, effort, cacheSystem = false, cacheTtl, images }) {
   const cc = cacheTtl === '1h' ? { type: 'ephemeral', ttl: '1h' } : { type: 'ephemeral' };
   const userPrompt = buildUserPrompt(docType, userInput, unit, lesson, ccss);
   const userContent = userSuffix
@@ -21,6 +23,14 @@ export function buildMessagesParams({ model = 'claude-sonnet-5-5', docType, user
         { type: 'text', text: userSuffix },
       ]
     : userPrompt;
+  let content = userContent;
+  const imgs = (Array.isArray(images) ? images : [])
+    .map(u => /^data:(image\/(?:jpeg|png|webp|gif));base64,(.+)$/.exec(u || ''))
+    .filter(Boolean)
+    .map(m => ({ type: 'image', source: { type: 'base64', media_type: m[1], data: m[2] } }));
+  if (imgs.length) {
+    content = [...imgs, ...(typeof userContent === 'string' ? [{ type: 'text', text: userContent }] : userContent)];
+  }
   const sys = (systemPrompt || '').trim();
   // Claude 5.x: thinking is always on (adaptive) and counts toward max_tokens, so
   // give the stream room. Effort: Opus 5.5 defaults to medium → ask for high for
@@ -29,7 +39,7 @@ export function buildMessagesParams({ model = 'claude-sonnet-5-5', docType, user
     model,
     max_tokens: 64000,
     system: cacheSystem && sys ? [{ type: 'text', text: sys, cache_control: cc }] : sys,
-    messages: [{ role: 'user', content: userContent }],
+    messages: [{ role: 'user', content }],
   };
   if (['low', 'medium', 'high'].includes(effort)) {
     params.output_config = { effort }; // chosen in the UI ("Esforço de raciocínio")
@@ -55,6 +65,7 @@ export default async function handler(req) {
     systemPrompt: customSystemPrompt,
     userSuffix,
     effort,
+    images,
   } = body;
 
   if (!apiKey)         return json({ error: 'API key obrigatória.' }, 400);
@@ -69,7 +80,7 @@ export default async function handler(req) {
   }
 
   // ── Chama Anthropic com streaming ──────────────────────────────────────
-  const reqBody = { ...buildMessagesParams({ model, docType, userInput, unit, lesson, ccss, systemPrompt, userSuffix, effort }), stream: true };
+  const reqBody = { ...buildMessagesParams({ model, docType, userInput, unit, lesson, ccss, systemPrompt, userSuffix, effort, images }), stream: true };
   const headers = {
     'x-api-key': apiKey,
     'anthropic-version': '2023-06-01',

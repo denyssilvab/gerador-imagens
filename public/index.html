@@ -2368,6 +2368,13 @@
 
             <hr class="sep" />
 
+            <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-size:12px;line-height:1.35;">
+              <input type="checkbox" id="pagecheck-on" checked onchange="localStorage.setItem('pagecheckOn', this.checked ? '1' : '0')" style="accent-color:var(--primary);margin-top:2px;" />
+              <span>🔎 Conferir cada página com o Claude e refazer sozinho se houver erro <span style="color:var(--muted);">(≈ US$ 0,01–0,03 por página; usa a key da Anthropic)</span></span>
+            </label>
+
+            <hr class="sep" />
+
             <!-- Provedor compacto -->
             <div style="display:flex;align-items:center;justify-content:space-between;">
               <label style="margin:0;">Provedor</label>
@@ -6162,8 +6169,14 @@ Two kinds of images — classify every image before describing or drawing it:
 - NEVER childish: no mascots, no cartoon characters with big heads or big eyes, no rainbows, stars, crayons, chalkboard or handwriting fonts, emojis or clip-art.
 - NEVER stock-corporate: no business people in suits, no dense gray textbook look.
 
+## COUNTS AND COLORS MUST MATCH THE TEXT (every image, both kinds)
+- An image that shows objects the page text counts or colors (5 dogs and 3 cats; 4 red tokens and 2 blue tokens) shows EXACTLY that many of each object, in the colors the text names. Count them before finishing the image.
+- If an exact count cannot be shown clearly (more than about 8 of one object, or a crowded scene), show the setting without those objects (the shelter building, a closed bag, a single shelf) — never a different number.
+- A context illustration never shows a countable quantity the text does not state, and never contradicts a number on the page.
+- Labels inside an image ("5 notebooks", "3 pens") always agree with the objects drawn and with the text.
+
 ## MATH FIGURES
-- Black-on-white technical drawing, no decoration, no background scene.
+- Black-on-white technical drawing, no decoration, no background scene. Exception: objects the text names by color (red tokens, blue tiles) are drawn in those colors, each group labeled with its name and count so the figure still reads in grayscale.
 - Every value, label, tick mark and point is listed explicitly in the [IMAGE: ...] description — nothing left for the image model to infer.
 - State the exact scale (e.g. "x-axis from 0 to 10, one tick per unit").
 - The figure must match the question and the Answer Key exactly: same numbers, same labels, same orientation.`;
@@ -11867,7 +11880,8 @@ function _derivedLayoutSpec(type, base) {
 // shared across every discipline/grade combination (Mathematics and ELA
 // alike) for all three doc types — the only per-discipline difference is
 // the {{FONT_LINE}} token in each TYPOGRAPHY section, which requests a
-// serif font (Merriweather) for ELA and is stripped out entirely for Math.
+// serif font (Merriweather) for ELA and one fixed sans-serif (Nunito Sans)
+// for Math, so the image model never switches fonts mid-document.
 // ELA Worksheets/Answer Keys in middle school (6th-8th) use dedicated
 // layout specs (practice_ela_ms / answerkey_ela_ms) instead of the shared
 // ones.
@@ -11886,7 +11900,9 @@ function _getSpecsFor(type, discipline, grade) {
     raw += MATH_MS_VISUAL_STYLE.replace(/\{\{GRADE\}\}/g, (grade || '').trim());
   }
   if (!raw.includes('{{FONT_LINE}}')) return raw;
-  const fontLine = !isEla ? '' : (type === 'practice' || type === 'answerkey' || isDerived) ? '- Font: Merriweather, serif' : 'Font: Merriweather, serif';
+  const font = isEla ? 'Merriweather, serif'
+    : 'Nunito Sans (a clean sans-serif) for ALL text on the page: titles, body, tables, labels and callouts. Never a serif font (no Times, Georgia or similar) and never a second font family anywhere on the page';
+  const fontLine = (type === 'practice' || type === 'answerkey' || isDerived) ? `- Font: ${font}` : `Font: ${font}`;
   return raw.replace('{{FONT_LINE}}', fontLine);
 }
 
@@ -12750,6 +12766,7 @@ async function handleEvent(ev) {
       }
       cardDone(currentGen, ev.index, storageUrl || displayUrl, domKey, result);
       updateProg();
+      _checkPage(domKey, displayUrl); // runs in the background; never blocks the stream
       break;
     }
     case 'error':
@@ -13552,7 +13569,7 @@ async function confirmRefazer() {
 }
 
 // ── Retry de página com erro ───────────────────────────────────────────────
-async function retryPage(domKey) {
+async function retryPage(domKey, { auto = false } = {}) {
   const pd = retryData[domKey];
   if (!pd) { toast('Dados não disponíveis para retry.', 'warn'); return; }
 
@@ -13648,7 +13665,8 @@ async function retryPage(domKey) {
               }).catch(() => {});
               delete results[domKey];
             }
-            toast(`Pág. ${pd.num} regenerada!`, 'ok');
+            if (!auto) toast(`Pág. ${pd.num} regenerada!`, 'ok');
+            _checkPage(domKey, dataUrl);
           } else if (ev.type === 'error') {
             if (stEl) { stEl.className = 'icard-status s-err'; stEl.textContent = '✗ Erro'; }
             if (pv) pv.innerHTML = `<div class="icard-error"><span class="err-ico">⚠️</span><div class="err-msg">${esc(ev.error)}</div></div>`;
@@ -13663,6 +13681,179 @@ async function retryPage(domKey) {
     if (pv) pv.innerHTML = `<div class="icard-error"><span class="err-ico">⚠️</span><div class="err-msg">${esc(e.message)}</div></div>`;
     if (ft) { ft.style.display = 'flex'; ft.innerHTML = `<button class="btn btn-ghost btn-sm" onclick="retryPage('${domKey}')">🔄 Tentar novamente</button>`; }
     toast(`Erro ao tentar novamente: ${e.message}`, 'err');
+  }
+}
+
+// ── Conferência automática de cada página ─────────────────────────────────
+// Right after a page image is ready, Claude looks at it next to the page's
+// source text and reports wrong/garbled words, missing text, pictures whose
+// counts or colors contradict the text, and mixed fonts. A page with a
+// defect is generated again automatically (at most PAGECHECK_MAX_RETRIES
+// times); if it still fails, the card is flagged "⚠ Revisar" with the reasons.
+const PAGECHECK_MODEL = 'claude-sonnet-5-5';
+const PAGECHECK_MAX_RETRIES = 2;
+const PAGECHECK_CONCURRENCY = 3;
+let _pageCheckActive = 0;
+const _pageCheckWaiting = [];
+let _pageCheckWarned = false;
+let _pageCheckCostUSD = 0;
+
+const PAGECHECK_SYSTEM = `You proofread one printed page of a US middle school math document. You get an IMAGE of the rendered page and the SOURCE TEXT it was rendered from.
+
+The header bar at the top and the footer at the bottom (unit/lesson label, subject, grade, CCSS code) were added by a program: ignore them.
+Markers in the source are not printed text: [TITLE: x] and [SUBTITLE: x] print x as a heading; [IMAGE: description] is drawn as a picture that follows the description; [[...]] markers, --PAGE-- markers and table pipes are layout; ** means bold. A line "(INTERNAL REFERENCE ONLY ...)" is never printed.
+
+Report ONLY these defects:
+1. TEXT: a misspelled, garbled or wrong word; a number, symbol, name or unit different from the source; a sentence, list item, table cell or blank (______) of the source that is missing or printed twice; printed text that is not in the source (short labels inside a picture are fine when they agree with the source).
+2. PICTURES: a picture whose number or color of objects contradicts the text or its [IMAGE] description (the text says 5 dogs and 3 cats, the picture shows 1 dog); a figure value, tick mark or label different from its description; a figure that shows a value its description says to leave empty.
+3. FONTS: a passage set in a different font family from the rest of the page (e.g. a serif font among sans-serif text), or body text clearly a different size from the other body text on the page.
+
+Do not report layout taste, spacing, colors of design elements, decorative pictures that show no countable quantity from the text, or tiny rendering marks that do not change a word or number. When unsure, do not report.
+
+Answer with JSON only, no other text:
+{"ok": true, "issues": []}
+or
+{"ok": false, "issues": ["one short sentence per defect, in Brazilian Portuguese, quoting the wrong text in its original English and saying what the source has"]}`;
+
+function _pageCheckEnabled() {
+  const el = document.getElementById('pagecheck-on');
+  return el ? el.checked : true;
+}
+
+function _anthropicKeyForCheck() {
+  const id = document.getElementById('apiKey-select-anthropic')?.value;
+  if (!id || id === '__add__') return null;
+  return vaultKeys.find(k => k.id === id)?.value || null;
+}
+
+function _setCheckStatus(domKey, state, issues = []) {
+  const st = document.getElementById(`st_${domKey}`)
+    || document.getElementById(`card_${domKey}`)?.querySelector('.icard-status');
+  if (!st) return;
+  const map = {
+    checking: ['s-gen',  '🔎 Conferindo…'],
+    ok:       ['s-done', '✓ Conferida'],
+    retry:    ['s-gen',  '↻ Corrigindo…'],
+    flag:     ['s-err',  '⚠ Revisar'],
+    error:    ['s-done', '✓ Pronta (sem conferência)'],
+  };
+  const [cls, text] = map[state] || map.error;
+  st.className = `icard-status ${cls}`;
+  st.textContent = text;
+  st.title = issues.length ? issues.map(i => `• ${i}`).join('\n') : '';
+  st.style.cursor = issues.length ? 'help' : '';
+}
+
+function _queuePageCheck(fn) {
+  return new Promise((resolve, reject) => {
+    const run = async () => {
+      _pageCheckActive++;
+      try { resolve(await fn()); } catch (e) { reject(e); }
+      finally {
+        _pageCheckActive--;
+        const next = _pageCheckWaiting.shift();
+        if (next) next();
+      }
+    };
+    if (_pageCheckActive < PAGECHECK_CONCURRENCY) run(); else _pageCheckWaiting.push(run);
+  });
+}
+
+// Smaller JPEG for the check: Claude reads ~1,400 px on the long side anyway.
+function _toCheckJpeg(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const k = Math.min(1, 1400 / Math.max(img.naturalWidth, img.naturalHeight));
+      const cv = document.createElement('canvas');
+      cv.width = Math.round(img.naturalWidth * k);
+      cv.height = Math.round(img.naturalHeight * k);
+      const ctx = cv.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
+      ctx.drawImage(img, 0, 0, cv.width, cv.height);
+      try { resolve(cv.toDataURL('image/jpeg', 0.85)); } catch (e) { reject(e); }
+    };
+    img.onerror = () => reject(new Error('imagem não carregou para a conferência'));
+    img.src = url;
+  });
+}
+
+async function _runPageCheck(apiKey, sourceText, imgUrl) {
+  const jpeg = await _toCheckJpeg(imgUrl);
+  const res = await fetch('/api/claude', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      apiKey, model: PAGECHECK_MODEL, docType: 'pagecheck', effort: 'low',
+      systemPrompt: PAGECHECK_SYSTEM,
+      userInput: `SOURCE TEXT OF THIS PAGE:\n\n${sourceText}`,
+      images: [jpeg],
+    }),
+  });
+  if (!(res.headers.get('content-type') || '').includes('text/event-stream')) {
+    const raw = await res.text();
+    let msg; try { msg = JSON.parse(raw).error; } catch { msg = raw.slice(0, 200); }
+    throw new Error(msg || `HTTP ${res.status}`);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '', text = '';
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    const lines = buf.split('\n'); buf = lines.pop();
+    for (const line of lines) {
+      if (!line.startsWith('data: ')) continue;
+      let ev; try { ev = JSON.parse(line.slice(6)); } catch { continue; }
+      if (ev.error) throw new Error(ev.error);
+      if (ev.text) text += ev.text;
+      if (ev.usage) {
+        const cost = _callCostUSD(PAGECHECK_MODEL, ev.usage);
+        if (cost != null) _pageCheckCostUSD += cost;
+        console.info(`[custo] pagecheck · ${PAGECHECK_MODEL} · in ${ev.usage.input} · out ${ev.usage.output}` + (cost != null ? ` · $${cost.toFixed(4)} · total conferência $${_pageCheckCostUSD.toFixed(2)}` : ''));
+      }
+    }
+  }
+  const m = text.match(/\{[\s\S]*\}/);
+  if (!m) throw new Error('resposta da conferência sem JSON');
+  const v = JSON.parse(m[0]);
+  const issues = Array.isArray(v.issues) ? v.issues.filter(x => typeof x === 'string' && x.trim()) : [];
+  return { ok: v.ok === true || (v.ok !== false && !issues.length), issues };
+}
+
+async function _checkPage(domKey, imgUrl) {
+  if (!_pageCheckEnabled()) return;
+  const pd = retryData[domKey];
+  const source = results[domKey]?._rawContent || pd?._rawContent;
+  if (!source || !imgUrl || !pd) return;
+  const apiKey = _anthropicKeyForCheck();
+  if (!apiKey) {
+    if (!_pageCheckWarned) { _pageCheckWarned = true; toast('Conferência automática não rodou: escolha uma API key da Anthropic em Configurações.', 'warn'); }
+    return;
+  }
+  _setCheckStatus(domKey, 'checking');
+  let v;
+  try { v = await _queuePageCheck(() => _runPageCheck(apiKey, source, imgUrl)); }
+  catch (e) {
+    console.warn(`[conferência] pág. ${pd.num}:`, e.message);
+    _setCheckStatus(domKey, 'error');
+    return;
+  }
+  if (!results[domKey]) return; // page deleted meanwhile
+  results[domKey].checkIssues = v.ok ? null : v.issues;
+  if (v.ok) { _setCheckStatus(domKey, 'ok'); return; }
+  const label = pd.title ? `${pd.title} pág. ${pd.num}` : `pág. ${pd.num}`;
+  console.info(`[conferência] ${label}: ${v.issues.join(' | ')}`);
+  const tries = pd._checkRetries || 0;
+  if (tries < PAGECHECK_MAX_RETRIES) {
+    pd._checkRetries = tries + 1;
+    _setCheckStatus(domKey, 'retry', v.issues);
+    retryPage(domKey, { auto: true });
+  } else {
+    _setCheckStatus(domKey, 'flag', v.issues);
+    toast(`${label}: ainda tem problema depois de ${PAGECHECK_MAX_RETRIES} tentativas. Passe o mouse em "⚠ Revisar" para ver.`, 'warn');
   }
 }
 
@@ -15057,6 +15248,7 @@ function loadSettings() {
     if (s.textEffort != null && document.querySelector(`#claude-effort option[value="${CSS.escape(s.textEffort)}"]`)) set('claude-effort', s.textEffort);
     onModelChange();
     onTextModelChange();
+    { const pc = localStorage.getItem('pagecheckOn'); const el = document.getElementById('pagecheck-on'); if (el && pc != null) el.checked = pc === '1'; }
     // US Letter became the default page size — move saved A4/2:3 settings to it.
     set('resolution-openai', s.resolutionOpenai === '1056x1488' ? '1088x1408' : s.resolutionOpenai);
     set('model-replicate', s.modelReplicate);
