@@ -1173,6 +1173,8 @@
     .combinar-item-type.practice   { background: rgba(99,102,241,.2);  color: #a5b4fc; }
     .combinar-item-type.answerkey  { background: rgba(155,89,182,.2);  color: #c39bd3; }
     .combinar-item-type.lessonplan { background: rgba(251,191,36,.2);  color: #fbbf24; }
+    .combinar-item-type.notes      { background: rgba(20,184,166,.2);  color: #2dd4bf; }
+    .combinar-item-type.exitticket { background: rgba(225,29,72,.2);   color: #fb7185; }
     /* ── old upscale rows kept for compat ── */
     .upscale-img-row {
       display: flex; align-items: center; gap: 12px;
@@ -1512,8 +1514,10 @@
           <div class="dash-type-tabs">
             <button class="dash-type-tab active" onclick="setDashType('all',this)">Todos</button>
             <button class="dash-type-tab" onclick="setDashType('lesson',this)">Lesson</button>
+            <button class="dash-type-tab" onclick="setDashType('notes',this)">Guided Notes</button>
             <button class="dash-type-tab" onclick="setDashType('practice',this)">Practice</button>
             <button class="dash-type-tab" onclick="setDashType('answerkey',this)">Answer Key</button>
+            <button class="dash-type-tab" onclick="setDashType('exitticket',this)">Exit Ticket</button>
             <button class="dash-type-tab" onclick="setDashType('lessonplan',this)">Lesson Plan</button>
           </div>
           <div class="dash-toolbar-right">
@@ -1764,6 +1768,19 @@
           </div>
           <div class="card">
             <div class="card-head">
+              <h2 style="color:#14b8a6;">📝 Guided Notes</h2>
+              <div style="display:flex;gap:8px;">
+                <span class="pg-badge" id="all-badge-notes"></span>
+                <button class="btn btn-ghost btn-sm" onclick="savePromptAsTxt('all-notes')">💾 TXT</button>
+                <button class="btn btn-primary btn-sm" onclick="sendToGerarSingle('notes')">→ Exportar</button>
+              </div>
+            </div>
+            <div class="card-body">
+              <textarea id="claude-output-notes" rows="14" style="font-family:monospace;font-size:12px;resize:vertical;" placeholder="Guided Notes geradas aparecerão aqui…"></textarea>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head">
               <h2 style="color:#0251af;">✏️ Practice Activities</h2>
               <div style="display:flex;gap:8px;">
                 <span class="pg-badge" id="all-badge-practice"></span>
@@ -1786,6 +1803,19 @@
             </div>
             <div class="card-body">
               <textarea id="claude-output-answerkey" rows="14" style="font-family:monospace;font-size:12px;resize:vertical;" placeholder="Answer Key gerada aparecerá aqui…"></textarea>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h2 style="color:#e11d48;">🎟️ Exit Ticket</h2>
+              <div style="display:flex;gap:8px;">
+                <span class="pg-badge" id="all-badge-exitticket"></span>
+                <button class="btn btn-ghost btn-sm" onclick="savePromptAsTxt('all-exitticket')">💾 TXT</button>
+                <button class="btn btn-primary btn-sm" onclick="sendToGerarSingle('exitticket')">→ Exportar</button>
+              </div>
+            </div>
+            <div class="card-body">
+              <textarea id="claude-output-exitticket" rows="14" style="font-family:monospace;font-size:12px;resize:vertical;" placeholder="Exit Ticket gerado aparecerá aqui…"></textarea>
             </div>
           </div>
           <div class="card">
@@ -1863,8 +1893,10 @@
             <div class="claude-doc-tabs tabs" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;border:none;overflow:visible;width:100%;border-radius:0;">
               <button id="cdtab-all"        class="tab-btn active" onclick="setContentDocType('all',this)"        style="border-radius:7px;padding:10px 6px;font-size:12px;text-align:center;border:1px solid var(--border);">All</button>
               <button id="cdtab-lesson"     class="tab-btn"        onclick="setContentDocType('lesson',this)"     style="border-radius:7px;padding:10px 6px;font-size:12px;text-align:center;border:1px solid var(--border);">Lesson</button>
+              <button id="cdtab-notes" class="tab-btn" onclick="setContentDocType('notes',this)" style="border-radius:7px;padding:10px 6px;font-size:12px;text-align:center;border:1px solid var(--border);">Guided Notes</button>
               <button id="cdtab-practice"   class="tab-btn"        onclick="setContentDocType('practice',this)"   style="border-radius:7px;padding:10px 6px;font-size:12px;text-align:center;border:1px solid var(--border);">Activities</button>
               <button id="cdtab-answerkey"  class="tab-btn"        onclick="setContentDocType('answerkey',this)"  style="border-radius:7px;padding:10px 6px;font-size:12px;text-align:center;border:1px solid var(--border);">Answer Key</button>
+              <button id="cdtab-exitticket" class="tab-btn" onclick="setContentDocType('exitticket',this)" style="border-radius:7px;padding:10px 6px;font-size:12px;text-align:center;border:1px solid var(--border);">Exit Ticket</button>
               <button id="cdtab-lessonplan" class="tab-btn"        onclick="setContentDocType('lessonplan',this)" style="border-radius:7px;padding:10px 6px;font-size:12px;text-align:center;border:1px solid var(--border);">Lesson Plan</button>
             </div>
           </div>
@@ -2064,6 +2096,19 @@
         </div>
         <div style="border:1px solid var(--border);border-radius:8px;overflow:hidden;">
           <div style="background:var(--surface2);padding:8px 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px;">
+            <span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#14b8a6;">📝 Guided Notes</span>
+            <span class="pg-badge" id="pg-badge-notes">0 páginas</span>
+          </div>
+          <div style="padding:10px;">
+            <textarea id="prompt-notes" rows="10" style="margin:0;" oninput="onAllPromptInput('notes')"
+              placeholder="--PAGE 1 - TÍTULO--&#10;&#10;Conteúdo da página...&#10;&#10;--PAGE 2 - TÍTULO--&#10;&#10;Conteúdo da página..."></textarea>
+            <div style="display:flex;justify-content:flex-end;margin-top:6px;">
+              <button class="btn btn-ghost btn-sm" onclick="savePromptAsTxt('notes')">💾 Salvar TXT</button>
+            </div>
+          </div>
+        </div>
+        <div style="border:1px solid var(--border);border-radius:8px;overflow:hidden;">
+          <div style="background:var(--surface2);padding:8px 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px;">
             <span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#0251af;">✏️ Practice Activities</span>
             <span class="pg-badge" id="pg-badge-practice">0 páginas</span>
           </div>
@@ -2085,6 +2130,19 @@
               placeholder="--PAGE 1 - TÍTULO--&#10;&#10;Conteúdo da página...&#10;&#10;--PAGE 2 - TÍTULO--&#10;&#10;Conteúdo da página..."></textarea>
             <div style="display:flex;justify-content:flex-end;margin-top:6px;">
               <button class="btn btn-ghost btn-sm" onclick="savePromptAsTxt('answerkey')">💾 Salvar TXT</button>
+            </div>
+          </div>
+        </div>
+        <div style="border:1px solid var(--border);border-radius:8px;overflow:hidden;">
+          <div style="background:var(--surface2);padding:8px 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px;">
+            <span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#e11d48;">🎟️ Exit Ticket</span>
+            <span class="pg-badge" id="pg-badge-exitticket">0 páginas</span>
+          </div>
+          <div style="padding:10px;">
+            <textarea id="prompt-exitticket" rows="10" style="margin:0;" oninput="onAllPromptInput('exitticket')"
+              placeholder="--PAGE 1 - TÍTULO--&#10;&#10;Conteúdo da página...&#10;&#10;--PAGE 2 - TÍTULO--&#10;&#10;Conteúdo da página..."></textarea>
+            <div style="display:flex;justify-content:flex-end;margin-top:6px;">
+              <button class="btn btn-ghost btn-sm" onclick="savePromptAsTxt('exitticket')">💾 Salvar TXT</button>
             </div>
           </div>
         </div>
@@ -2171,6 +2229,10 @@
                 style="border-radius:7px;padding:10px 6px;font-size:12px;text-align:center;border:1px solid var(--border);">
                 Lesson
               </button>
+              <button class="tab-btn" onclick="setDocType('notes', this)"
+                style="border-radius:7px;padding:10px 6px;font-size:12px;text-align:center;border:1px solid var(--border);">
+                Guided Notes
+              </button>
               <button class="tab-btn" onclick="setDocType('practice', this)"
                 style="border-radius:7px;padding:10px 6px;font-size:12px;text-align:center;border:1px solid var(--border);">
                 Practice
@@ -2178,6 +2240,10 @@
               <button class="tab-btn" onclick="setDocType('answerkey', this)"
                 style="border-radius:7px;padding:10px 6px;font-size:12px;text-align:center;border:1px solid var(--border);">
                 Answer Key
+              </button>
+              <button class="tab-btn" onclick="setDocType('exitticket', this)"
+                style="border-radius:7px;padding:10px 6px;font-size:12px;text-align:center;border:1px solid var(--border);">
+                Exit Ticket
               </button>
               <button class="tab-btn" onclick="setDocType('lessonplan', this)"
                 style="border-radius:7px;padding:10px 6px;font-size:12px;text-align:center;border:1px solid var(--border);">
@@ -4932,6 +4998,249 @@ Generate a Lesson Plan that:
 
 - is ready for professional A4 page layout at 300 DPI.`,
 
+notes: `# OVERVIEW
+
+You are an expert in CCSS instructional design. Generate the **GUIDED
+STUDENT NOTES** for a {{GRADE}} {{SUBJECT}} lesson. The Lesson Guide for
+this lesson is provided to you as context.
+
+Guided Notes are the STUDENT's copy of the lesson: the same sections, in
+the same order, with the same examples and numbers as the Lesson Guide —
+but with key words, key numbers and key steps replaced by fill-in blanks.
+Students complete them while the teacher teaches from the Lesson Guide.
+
+The Guided Notes must:
+- Follow the Lesson Guide section by section, in the same order, using the
+  same headings, so a student can follow along while the teacher teaches.
+- Never introduce content, examples, numbers, terms or methods that are not
+  in the Lesson Guide. The Lesson Guide is the only source.
+- Be 100% in English.
+- Be ready to be passed to the image generation API.
+
+## OUTPUT IS LITERAL PAGE CONTENT ONLY (CRITICAL)
+
+Every word you write becomes what is physically printed on the page —
+there is no narration layer, no notes to a reader of the prompt. Before
+writing anything, ask: "will this exact text appear on the printed page?"
+If not, do not write it.
+
+The ONLY exceptions are the machine-readable markers \`[TITLE: ...]\`,
+\`[SUBTITLE: ...]\` and \`[IMAGE: ...]\`, which are instructions for the
+layout system and are never printed as text themselves.
+
+## LANGUAGE: 100% ENGLISH
+
+## BLANKS (THE CORE OF THIS DOCUMENT)
+
+Write every blank as exactly 10 underscores: \`__________\`
+
+What becomes a blank:
+- Key vocabulary words inside definitions ("A __________ compares two
+  quantities.").
+- Key numbers and results inside worked examples.
+- The key word of each rule, property or step of a method.
+
+Rules:
+- Every blank's answer is a word, number or short expression (1-4 words)
+  that appears VERBATIM in the Lesson Guide at the same point. Never blank
+  something the student cannot get from the lesson.
+- Never blank a whole sentence. Never put two blanks next to each other.
+- At most 2 blanks per sentence; the rest of the sentence stays intact so
+  the student keeps the context.
+- 15-30 blanks in total, spread across all sections — not concentrated in
+  one section.
+- Never use blank lines, dotted lines, answer boxes or checkboxes. The
+  inline \`__________\` blank is the ONLY fill-in device allowed.
+
+## DOCUMENT STRUCTURE
+
+### Page 1 opening
+
+\`\`\`
+--PAGE 1--
+
+[TITLE: Guided Notes]
+[SUBTITLE: <the lesson topic, exactly as in the Lesson Guide>]
+
+Learning Target: I can <...>
+\`\`\`
+
+The Learning Target is copied from the Lesson Guide (or from the lesson
+description provided) — it is the only line that is never blanked.
+
+### Body — one block per Lesson Guide section, in the same order
+
+1. **Key Vocabulary** — each term from the Lesson Guide with its definition,
+   the key word(s) blanked.
+2. **Concept / Rule / Method** — the explanation condensed to its essential
+   sentences and numbered steps, key words blanked.
+3. **Worked Examples ("We do")** — the SAME examples as the Lesson Guide,
+   same numbers. Keep the problem statement complete; blank the key
+   numbers and key step words of the solution, so students fill them in
+   while the teacher solves it.
+4. **Try It ("You do")** — 1-2 short problems that use the method exactly
+   as taught. Statement only, no solution, no blanks. The layout leaves
+   white space after each one for the student's work.
+5. **Summary** — 2-4 sentences that recap the lesson, key words blanked.
+
+Condense — Guided Notes are shorter than the Lesson Guide. Keep the
+sentences students need to understand the idea; drop narrative and
+motivation paragraphs.
+
+### Images
+
+Include an \`[IMAGE: ...]\` only when the Lesson Guide uses the same visual
+model at that point (e.g. a tape diagram, number line or graph). Describe
+it with the same values as in the Lesson Guide. Any value the student must
+find stays out of the image and appears as a blank in the text.
+
+### Final page — Answer Key for the teacher
+
+The LAST page is the teacher's answer key for the blanks:
+
+\`\`\`
+--PAGE N--
+
+[TITLE: Guided Notes — Answer Key]
+
+Key Vocabulary: 1. ratio · 2. ...
+Concept: 3. ...
+Worked Examples: ...
+Summary: ...
+\`\`\`
+
+- List every blank's answer, numbered in order of appearance (1, 2, 3...),
+  grouped under the same section names used in the notes.
+- Also give the answer to each Try It problem, with the key steps.
+- Nothing else on this page.
+
+## PAGE DISTRIBUTION
+
+Generate pages using \`--PAGE X--\`.
+
+- Each page ~170-230mm of content; never exceed 240mm.
+- Count each Try It problem as its text plus ~45mm of work space.
+- Leave blank space at the bottom of a page rather than compressing or
+  stretching content.
+
+## Continuity across pages
+
+On continuation pages: no title, no subtitle, no "continued" or similar.
+The section headings simply continue in order.
+
+## EXPECTED RESULT
+
+- Same sections, order, examples and numbers as the Lesson Guide
+- 15-30 inline blanks (\`__________\`), each answerable verbatim from the
+  Lesson Guide
+- Try It problems with white space for work
+- Last page: numbered answer key for every blank and Try It
+- 100% in English, ready for the image generation API and A4 printing`,
+
+exitticket: `# OVERVIEW
+
+You are an expert in CCSS instructional design and formative assessment.
+Generate the **EXIT TICKET** for a {{GRADE}} {{SUBJECT}} lesson. The
+Lesson Guide and the Worksheet for this lesson are provided as context.
+
+An Exit Ticket is a very short check (3-5 minutes) that students complete
+at the end of the lesson and hand in on the way out. It tells the teacher,
+the same day, whether the class reached the lesson's learning target and
+what to do next.
+
+## OUTPUT IS LITERAL PAGE CONTENT ONLY (CRITICAL)
+
+Every word you write becomes what is physically printed on the page —
+there is no narration layer, no notes to a reader of the prompt. Before
+writing anything, ask: "will this exact text appear on the printed page?"
+If not, do not write it.
+
+The ONLY exceptions are the machine-readable markers \`[TITLE: ...]\`,
+\`[SUBTITLE: ...]\` and \`[IMAGE: ...]\`, which are instructions for the
+layout system and are never printed as text themselves.
+
+## LANGUAGE: 100% ENGLISH
+
+## THE ITEMS (2 OR 3 — NEVER MORE)
+
+- **Item 1 — the learning target.** A short constructed-response item that
+  directly asks the student to do what the learning target says (solve,
+  explain, represent, compare...). It must be answerable in 1-2 minutes.
+- **Item 2 — the misconception check.** A multiple-choice item (A-D) whose
+  distractors include the most common misconception for this lesson (use
+  the misconception named in the lesson description when one is given).
+- **Item 3 (optional) — "Explain your thinking."** One sentence of
+  justification about item 1 or 2. Include it only when the learning
+  target asks students to explain or justify.
+
+Rules:
+- Use NEW numbers and NEW contexts — never copy an example from the
+  Lesson Guide or an item from the Worksheet.
+- Use only methods, representations and vocabulary taught in the Lesson
+  Guide, within the grade band. Friendly numbers: the item checks
+  understanding, not stamina.
+- Every item has exactly one correct answer (or a clearly bounded set of
+  correct answers for constructed response).
+- No answer lines, blanks, dotted lines, boxes or checkboxes. The layout
+  leaves white space after each item for the student's answer.
+- Include an \`[IMAGE: ...]\` only if an item cannot be answered without a
+  figure; describe it with exact values.
+
+## DOCUMENT STRUCTURE
+
+\`\`\`
+--PAGE 1--
+
+[TITLE: Exit Ticket]
+[SUBTITLE: <the lesson topic>]
+
+Name:
+
+Learning Target: I can <...>
+
+1. <item 1>
+
+2. <item 2>
+A. ...
+B. ...
+C. ...
+D. ...
+
+3. <item 3, if used>
+
+--PAGE 2--
+
+[TITLE: Exit Ticket — Answer Key]
+
+1. <correct answer, with the key steps>
+Scoring: 2 = correct answer with complete reasoning · 1 = correct strategy
+with a computational error, or correct answer with incomplete reasoning ·
+0 = incorrect strategy or no answer.
+
+2. <correct letter>. <one sentence per distractor naming the error it
+represents; name the misconception explicitly>
+
+3. <sample complete answer>
+
+Next steps:
+- Most students correct → move on to the next lesson.
+- Errors on item 2 → <a short, specific reteach move for this
+  misconception, using a representation from the Lesson Guide>.
+- Errors on item 1 → <a short small-group reteach move>.
+\`\`\`
+
+- Page 1 is the student ticket only: nothing from the answer key on it.
+- Page 1 must fit comfortably on one page (the items plus white space for
+  answers). If it does not fit, use 2 items instead of 3.
+- Page 2 is for the teacher only.
+
+## EXPECTED RESULT
+
+- Page 1: title, lesson topic, Name, learning target, 2-3 items
+- Page 2: answer key with the 2-1-0 rubric, misconception named, next steps
+- New numbers and contexts, aligned to the learning target and grade band
+- 100% in English, ready for the image generation API and A4 printing`,
+
 all: `You are an expert {{GRADE}} {{SUBJECT}} educator. Generate a complete lesson package.
 
 Output page blocks in this exact format:
@@ -5514,23 +5823,74 @@ function _refreshImgSpecsTextarea() {
 
 let contentDocType = 'all';
 let claudeAbortCtrl = null;
-const savedContent = { lesson: null, practice: null, answerkey: null, lessonplan: null };
+const savedContent = { lesson: null, notes: null, practice: null, answerkey: null, exitticket: null, lessonplan: null };
 let _genFailedStep = null; // which step failed (for resume)
 
 // ── Revisão de Conteúdo (ELA, grades 6-8) ──────────────────────────────────
-const reviewedContent = { lesson: null, practice: null, answerkey: null, lessonplan: null };
+const reviewedContent = { lesson: null, notes: null, practice: null, answerkey: null, exitticket: null, lessonplan: null };
 let _reviewBlockInfo = null;
+
+// Order of the "All" generation. Each step's context comes from the steps
+// before it: Guided Notes follow the Lesson Guide; the Exit Ticket sees the
+// Lesson Guide and the Worksheet (so it never repeats an item); the Lesson
+// Plan sees the Exit Ticket so its closure uses that exact ticket.
+const CONTENT_STEPS = [
+  { key: 'lesson',     label: 'Lesson' },
+  { key: 'notes',      label: 'Guided Notes' },
+  { key: 'practice',   label: 'Activities' },
+  { key: 'answerkey',  label: 'Answer Key' },
+  { key: 'exitticket', label: 'Exit Ticket' },
+  { key: 'lessonplan', label: 'Lesson Plan' },
+];
+
+function _contentStepInput(type, baseInput, ctx = savedContent) {
+  switch (type) {
+    case 'notes':      return buildClaudeUserPrompt(baseInput, ctx.lesson, null);
+    case 'practice':   return buildClaudeUserPrompt(baseInput, ctx.lesson, null);
+    case 'answerkey':  return buildClaudeUserPrompt(baseInput, null, ctx.practice);
+    case 'exitticket': return buildClaudeUserPrompt(baseInput, ctx.lesson, ctx.practice);
+    case 'lessonplan': return buildClaudeUserPrompt(baseInput, ctx.lesson, ctx.practice, ctx.exitticket);
+    default:           return buildClaudeUserPrompt(baseInput, null, null);
+  }
+}
+
+function _setContentBadge(id, text) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.textContent = text;
+  el.style.display = text ? '' : 'none';
+  el.className = 'pg-badge' + (text ? ' has' : '');
+}
+
+// Runs the "All" steps from startKey to the end, updating each output box.
+// _genFailedStep always names the step in progress, so a failure can resume.
+async function _runContentSteps(startKey, baseInput, discipline, grade, label) {
+  const startIdx = Math.max(0, CONTENT_STEPS.findIndex(s => s.key === startKey));
+  const total = CONTENT_STEPS.length - startIdx;
+  for (let i = startIdx; i < CONTENT_STEPS.length; i++) {
+    const { key, label: stepLabel } = CONTENT_STEPS[i];
+    _genFailedStep = key;
+    _startGenTimer(label, `Gerando ${stepLabel}… (${i - startIdx + 1}/${total})`);
+    const out = document.getElementById(`claude-output-${key}`);
+    const content = await callClaudeAPI(key, _contentStepInput(key, baseInput), _contentSpecFor(key, discipline, grade),
+      (partial) => { if (out) out.value = partial; });
+    const elapsed = _stopPhaseTime();
+    savedContent[key] = content;
+    if (out) out.value = content;
+    const pages = (content.match(/^--PAGE /gm) || []).length;
+    _setContentBadge(`all-badge-${key}`, pages ? `${pages} pág. · ${_fmtTime(elapsed)}` : _fmtTime(elapsed));
+    addGeneratedFile(key, content, { draft: true });
+    sbSaveContent(key, content);
+    updateContentTabs();
+  }
+  _genFailedStep = null;
+}
 
 function _showResumeBanner(failedStep) {
   const banner = document.getElementById('gen-resume-banner');
   const status = document.getElementById('gen-resume-status');
   if (!banner || !status) return;
-  const steps = [
-    { key: 'lesson',     label: 'Lesson' },
-    { key: 'practice',   label: 'Activities' },
-    { key: 'answerkey',  label: 'Answer Key' },
-    { key: 'lessonplan', label: 'Lesson Plan' },
-  ];
+  const steps = CONTENT_STEPS;
   const order = steps.map(s => s.key);
   const failIdx = order.indexOf(failedStep);
   const parts = steps.map((s, i) => {
@@ -5564,19 +5924,6 @@ async function resumeGeneration() {
   const btnStop = document.getElementById('btn-claude-stop');
   const prog    = document.getElementById('claude-prog-wrap');
   const label   = document.getElementById('claude-prog-label');
-  const outLesson    = document.getElementById('claude-output-lesson');
-  const outPractice  = document.getElementById('claude-output-practice');
-  const outAnswerKey = document.getElementById('claude-output-answerkey');
-  const outPlan      = document.getElementById('claude-output-lessonplan');
-
-  function _setBadge(id, text) {
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.textContent = text;
-    el.style.display = text ? '' : 'none';
-    el.className = 'pg-badge' + (text ? ' has' : '');
-  }
-
   btnGen.style.display  = 'none';
   btnStop.style.display = '';
   prog.style.display    = '';
@@ -5585,70 +5932,8 @@ async function resumeGeneration() {
   const startStep = _genFailedStep;
   _genFailedStep = null;
 
-  const steps = ['lesson', 'practice', 'answerkey', 'lessonplan'];
-  const startIdx = steps.indexOf(startStep);
-
   try {
-    const total = steps.length - startIdx;
-    let done = 0;
-
-    if (startIdx <= 0) {
-      done++;
-      _genFailedStep = 'lesson';
-      _startGenTimer(label, `Gerando Lesson… (${done}/${total})`);
-      const lessonContent = await callClaudeAPI('lesson', buildClaudeUserPrompt(baseInput, null, null), _contentSpecFor('lesson', _cDiscipline, _cGrade),
-        (p) => { if (outLesson) outLesson.value = p; });
-      const lTime = _stopPhaseTime();
-      savedContent.lesson = lessonContent;
-      if (outLesson) outLesson.value = lessonContent;
-      _setBadge('all-badge-lesson', `${(lessonContent.match(/^--PAGE /gm)||[]).length || ''} pág. · ${_fmtTime(lTime)}`.trim().replace(/^\s*·\s*/, ''));
-      addGeneratedFile('lesson', lessonContent, { draft: true });
-      updateContentTabs();
-    }
-
-    if (startIdx <= 1) {
-      done++;
-      _genFailedStep = 'practice';
-      _startGenTimer(label, `Gerando Activities… (${done}/${total})`);
-      const practiceContent = await callClaudeAPI('practice', buildClaudeUserPrompt(baseInput, savedContent.lesson, null), _contentSpecFor('practice', _cDiscipline, _cGrade),
-        (p) => { if (outPractice) outPractice.value = p; });
-      const pTime = _stopPhaseTime();
-      savedContent.practice = practiceContent;
-      if (outPractice) outPractice.value = practiceContent;
-      _setBadge('all-badge-practice', `${(practiceContent.match(/^--PAGE /gm)||[]).length || ''} pág. · ${_fmtTime(pTime)}`.trim().replace(/^\s*·\s*/, ''));
-      addGeneratedFile('practice', practiceContent, { draft: true });
-      updateContentTabs();
-    }
-
-    if (startIdx <= 2) {
-      done++;
-      _genFailedStep = 'answerkey';
-      _startGenTimer(label, `Gerando Answer Key… (${done}/${total})`);
-      const answerKeyContent = await callClaudeAPI('answerkey', buildClaudeUserPrompt(baseInput, null, savedContent.practice), _contentSpecFor('answerkey', _cDiscipline, _cGrade),
-        (p) => { if (outAnswerKey) outAnswerKey.value = p; });
-      const akTime = _stopPhaseTime();
-      savedContent.answerkey = answerKeyContent;
-      if (outAnswerKey) outAnswerKey.value = answerKeyContent;
-      _setBadge('all-badge-answerkey', `${(answerKeyContent.match(/^--PAGE /gm)||[]).length || ''} pág. · ${_fmtTime(akTime)}`.trim().replace(/^\s*·\s*/, ''));
-      addGeneratedFile('answerkey', answerKeyContent, { draft: true });
-      updateContentTabs();
-    }
-
-    if (startIdx <= 3) {
-      done++;
-      _genFailedStep = 'lessonplan';
-      _startGenTimer(label, `Gerando Lesson Plan… (${done}/${total})`);
-      const planContent = await callClaudeAPI('lessonplan', buildClaudeUserPrompt(baseInput, savedContent.lesson, savedContent.practice), _contentSpecFor('lessonplan', _cDiscipline, _cGrade),
-        (p) => { if (outPlan) outPlan.value = p; });
-      const plTime = _stopPhaseTime();
-      savedContent.lessonplan = planContent;
-      if (outPlan) outPlan.value = planContent;
-      _setBadge('all-badge-lessonplan', `${(planContent.match(/^--PAGE /gm)||[]).length || ''} pág. · ${_fmtTime(plTime)}`.trim().replace(/^\s*·\s*/, ''));
-      addGeneratedFile('lessonplan', planContent, { draft: true });
-      updateContentTabs();
-    }
-
-    _genFailedStep = null;
+    await _runContentSteps(startStep, baseInput, _cDiscipline, _cGrade, label);
     toast('Geração retomada com sucesso!', 'ok');
   } catch (e) {
     if (e.name !== 'AbortError') toast(e.message || 'Erro de conexão.', 'err');
@@ -5671,7 +5956,7 @@ function _buildContentFilename(type, { draft = false } = {}) {
   const name   = document.getElementById('content-lesson-name')?.value || '';
   const disciplina = document.getElementById('content-disciplina')?.value || '';
   const turma       = document.getElementById('content-turma')?.value || '';
-  const dtLabel = { lesson: _lessonDocLabel(disciplina, turma), practice: 'Worksheet', answerkey: 'Answer Key', lessonplan: 'Lesson Plan' };
+  const dtLabel = { lesson: _lessonDocLabel(disciplina, turma), notes: 'Guided Notes', practice: 'Worksheet', answerkey: 'Answer Key', exitticket: 'Exit Ticket', lessonplan: 'Lesson Plan' };
   const label = dtLabel[type] || type;
   const parts = [];
   parts.push(lesson ? `${label} ${_padLessonNum(lesson)}` : label);
@@ -5720,7 +6005,7 @@ function refreshReviewFiles() {
   if (!files.length) { section.style.display = 'none'; return; }
   section.style.display = '';
   const dtLabel = {
-    lesson: 'Lesson Guide', practice: 'Worksheet', answerkey: 'Answer Key', lessonplan: 'Lesson Plan',
+    lesson: 'Lesson Guide', notes: 'Guided Notes', practice: 'Worksheet', answerkey: 'Answer Key', exitticket: 'Exit Ticket', lessonplan: 'Lesson Plan',
   };
   list.innerHTML = '';
   files.slice().reverse().forEach(f => {
@@ -5749,7 +6034,7 @@ function refreshContentFiles() {
   _refreshConteudoFolderBadge();
   const dtLabel = {
     lesson: _lessonDocLabel(document.getElementById('content-disciplina')?.value, document.getElementById('content-turma')?.value),
-    practice: 'Worksheet', answerkey: 'Answer Key', lessonplan: 'Lesson Plan',
+    notes: 'Guided Notes', practice: 'Worksheet', answerkey: 'Answer Key', exitticket: 'Exit Ticket', lessonplan: 'Lesson Plan',
   };
   list.innerHTML = '';
   _sessionFiles.slice().reverse().forEach(f => {
@@ -5839,8 +6124,8 @@ function updateContentTabs() {
 }
 
 function _updateContextVisibility() {
-  const showLesson   = (contentDocType === 'practice'   || contentDocType === 'lessonplan');
-  const showPractice = (contentDocType === 'lessonplan' || contentDocType === 'answerkey');
+  const showLesson   = ['practice', 'lessonplan', 'notes', 'exitticket'].includes(contentDocType);
+  const showPractice = ['lessonplan', 'answerkey', 'exitticket'].includes(contentDocType);
   const wL = document.getElementById('ctx-lesson-wrap');
   const wP = document.getElementById('ctx-practice-wrap');
   if (wL) wL.style.display = showLesson   ? 'flex' : 'none';
@@ -5889,7 +6174,7 @@ function getClaudeApiKey() {
   return key?.value || null;
 }
 
-function buildClaudeUserPrompt(baseInput, lessonCtx, practiceCtx) {
+function buildClaudeUserPrompt(baseInput, lessonCtx, practiceCtx, exitTicketCtx) {
   const unit    = document.getElementById('content-unit')?.value    || document.getElementById('unit')?.value    || '';
   const lesson  = document.getElementById('content-lesson')?.value  || document.getElementById('lesson')?.value  || '';
   const ccss    = document.getElementById('content-ccss')?.value    || document.getElementById('ccss')?.value    || '';
@@ -5897,6 +6182,7 @@ function buildClaudeUserPrompt(baseInput, lessonCtx, practiceCtx) {
   if (baseInput)  prompt += `\n${baseInput}`;
   if (lessonCtx)  prompt += `\n\n---\nLESSON CONTENT (use as context):\n${lessonCtx}`;
   if (practiceCtx) prompt += `\n\n---\nPRACTICE ACTIVITIES CONTENT (use as context):\n${practiceCtx}`;
+  if (exitTicketCtx) prompt += `\n\n---\nEXIT TICKET CONTENT (use as context — the lesson's closure uses this exact Exit Ticket; do not write a different one):\n${exitTicketCtx}`;
   return prompt;
 }
 
@@ -6011,18 +6297,6 @@ async function generateContent() {
 
   // helpers for All mode separate boxes
   const allOut      = document.getElementById('claude-output-all');
-  const outLesson    = document.getElementById('claude-output-lesson');
-  const outPractice  = document.getElementById('claude-output-practice');
-  const outAnswerKey = document.getElementById('claude-output-answerkey');
-  const outPlan      = document.getElementById('claude-output-lessonplan');
-
-  function _setBadge(id, text) {
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.textContent = text;
-    el.style.display = text ? '' : 'none';
-    el.className = 'pg-badge' + (text ? ' has' : '');
-  }
 
   _genFailedStep = null;
   try {
@@ -6031,66 +6305,9 @@ async function generateContent() {
       if (card)   card.style.display   = 'none';
       if (allOut) allOut.style.display = 'flex';
 
-      // 1. Lesson
-      _genFailedStep = 'lesson';
-      _startGenTimer(label, 'Gerando Lesson… (1/4)');
-      const lessonContent = await callClaudeAPI('lesson', buildClaudeUserPrompt(baseInput, null, null), _contentSpecFor('lesson', _cDiscipline, _cGrade),
-        (partial) => { if (outLesson) outLesson.value = partial; });
-      const lTime = _stopPhaseTime();
-      savedContent.lesson = lessonContent;
-      if (outLesson) outLesson.value = lessonContent;
-      const lpages = (lessonContent.match(/^--PAGE /gm) || []).length;
-      _setBadge('all-badge-lesson', lpages ? `${lpages} pág. · ${_fmtTime(lTime)}` : _fmtTime(lTime));
-      addGeneratedFile('lesson', lessonContent, { draft: true });
-      updateContentTabs();
-
-      // 2. Activities
-      _genFailedStep = 'practice';
-      _startGenTimer(label, 'Gerando Activities… (2/4)');
-      const practiceContent = await callClaudeAPI('practice', buildClaudeUserPrompt(baseInput, lessonContent, null), _contentSpecFor('practice', _cDiscipline, _cGrade),
-        (partial) => { if (outPractice) outPractice.value = partial; });
-      const pTime = _stopPhaseTime();
-      savedContent.practice = practiceContent;
-      if (outPractice) outPractice.value = practiceContent;
-      const ppages = (practiceContent.match(/^--PAGE /gm) || []).length;
-      _setBadge('all-badge-practice', ppages ? `${ppages} pág. · ${_fmtTime(pTime)}` : _fmtTime(pTime));
-      addGeneratedFile('practice', practiceContent, { draft: true });
-      updateContentTabs();
-
-      // 3. Answer Key
-      _genFailedStep = 'answerkey';
-      _startGenTimer(label, 'Gerando Answer Key… (3/4)');
-      const answerKeyContent = await callClaudeAPI('answerkey', buildClaudeUserPrompt(baseInput, null, practiceContent), _contentSpecFor('answerkey', _cDiscipline, _cGrade),
-        (partial) => { if (outAnswerKey) outAnswerKey.value = partial; });
-      const akTime = _stopPhaseTime();
-      savedContent.answerkey = answerKeyContent;
-      if (outAnswerKey) outAnswerKey.value = answerKeyContent;
-      const akpages = (answerKeyContent.match(/^--PAGE /gm) || []).length;
-      _setBadge('all-badge-answerkey', akpages ? `${akpages} pág. · ${_fmtTime(akTime)}` : _fmtTime(akTime));
-      addGeneratedFile('answerkey', answerKeyContent, { draft: true });
-      updateContentTabs();
-
-      // 4. Lesson Plan
-      _genFailedStep = 'lessonplan';
-      _startGenTimer(label, 'Gerando Lesson Plan… (4/4)');
-      const planContent = await callClaudeAPI('lessonplan', buildClaudeUserPrompt(baseInput, lessonContent, practiceContent), _contentSpecFor('lessonplan', _cDiscipline, _cGrade),
-        (partial) => { if (outPlan) outPlan.value = partial; });
-      const plTime = _stopPhaseTime();
-      savedContent.lessonplan = planContent;
-      if (outPlan) outPlan.value = planContent;
-      const plpages = (planContent.match(/^--PAGE /gm) || []).length;
-      _setBadge('all-badge-lessonplan', plpages ? `${plpages} pág. · ${_fmtTime(plTime)}` : _fmtTime(plTime));
-      addGeneratedFile('lessonplan', planContent, { draft: true });
-      updateContentTabs();
-
-      _genFailedStep = null;
-      // Sync all 4 to Supabase
-      sbSaveContent('lesson',     lessonContent);
-      sbSaveContent('practice',   practiceContent);
-      sbSaveContent('answerkey',  answerKeyContent);
-      sbSaveContent('lessonplan', planContent);
+      await _runContentSteps('lesson', baseInput, _cDiscipline, _cGrade, label);
       _playNotification();
-      toast('Lesson + Activities + Answer Key + Lesson Plan gerados!', 'ok');
+      toast('Lesson, Guided Notes, Activities, Answer Key, Exit Ticket e Lesson Plan gerados!', 'ok');
 
     } else {
       // ── Geração individual ──────────────────────────────────────────────
@@ -6098,19 +6315,16 @@ async function generateContent() {
       _startGenTimer(label, 'Gerando com Claude…');
       const ctxLesson   = savedContent.lesson   || document.getElementById('ctx-lesson')?.value.trim()   || null;
       const ctxPractice = savedContent.practice || document.getElementById('ctx-practice')?.value.trim() || null;
-      const userInput    = buildClaudeUserPrompt(baseInput,
-        contentDocType === 'practice'   ? ctxLesson   : null,
-        (contentDocType === 'lessonplan' || contentDocType === 'answerkey') ? ctxPractice : null);
+      const userInput    = _contentStepInput(contentDocType, baseInput, {
+        lesson: ctxLesson, practice: ctxPractice, exitticket: savedContent.exitticket,
+      });
       const systemPrompt = document.getElementById('content-specs')?.value.trim() || _contentSpecFor(contentDocType, document.getElementById('content-disciplina')?.value, document.getElementById('content-turma')?.value);
 
       if (card) card.style.display = '';
       const content = await callClaudeAPI(contentDocType, userInput, systemPrompt,
         (partial) => { if (outputEl) outputEl.value = partial; });
 
-      if (contentDocType === 'lesson')     savedContent.lesson     = content;
-      if (contentDocType === 'practice')   savedContent.practice   = content;
-      if (contentDocType === 'answerkey')  savedContent.answerkey  = content;
-      if (contentDocType === 'lessonplan') savedContent.lessonplan = content;
+      if (contentDocType in savedContent) savedContent[contentDocType] = content;
       _stopGenTimer();
       updateContentTabs();
       if (outputEl) outputEl.value = content;
@@ -6160,8 +6374,10 @@ function copyClaudeOutput() {
 function copyAllOutputs() {
   const parts = [
     savedContent.lesson     ? `${'─'.repeat(60)}\nLESSON\n${'─'.repeat(60)}\n\n${savedContent.lesson}` : '',
+    savedContent.notes      ? `\n\n${'─'.repeat(60)}\nGUIDED NOTES\n${'─'.repeat(60)}\n\n${savedContent.notes}` : '',
     savedContent.practice   ? `\n\n${'─'.repeat(60)}\nACTIVITIES\n${'─'.repeat(60)}\n\n${savedContent.practice}` : '',
     savedContent.answerkey  ? `\n\n${'─'.repeat(60)}\nANSWER KEY\n${'─'.repeat(60)}\n\n${savedContent.answerkey}` : '',
+    savedContent.exitticket ? `\n\n${'─'.repeat(60)}\nEXIT TICKET\n${'─'.repeat(60)}\n\n${savedContent.exitticket}` : '',
     savedContent.lessonplan ? `\n\n${'─'.repeat(60)}\nLESSON PLAN\n${'─'.repeat(60)}\n\n${savedContent.lessonplan}` : '',
   ].filter(Boolean).join('');
   if (!parts) { toast('Nenhum conteúdo para copiar.', 'warn'); return; }
@@ -6187,16 +6403,16 @@ function _autoFillGerarFields() {
 }
 
 function sendToGerarSingle(type) {
-  const srcMap = { lesson: 'claude-output-lesson', practice: 'claude-output-practice', answerkey: 'claude-output-answerkey', lessonplan: 'claude-output-lessonplan' };
+  const srcMap = { lesson: 'claude-output-lesson', notes: 'claude-output-notes', practice: 'claude-output-practice', answerkey: 'claude-output-answerkey', exitticket: 'claude-output-exitticket', lessonplan: 'claude-output-lessonplan' };
   const content = document.getElementById(srcMap[type])?.value || savedContent[type];
   if (!content) { toast('Conteúdo vazio.', 'warn'); return; }
-  const dstMap = { lesson: 'prompt-lesson', practice: 'prompt-practice', answerkey: 'prompt-answerkey', lessonplan: 'prompt-lessonplan' };
+  const dstMap = { lesson: 'prompt-lesson', notes: 'prompt-notes', practice: 'prompt-practice', answerkey: 'prompt-answerkey', exitticket: 'prompt-exitticket', lessonplan: 'prompt-lessonplan' };
   document.getElementById(dstMap[type]).value = content;
   onAllPromptInput(type);
   _autoFillGerarFields();
   const gerarBtn = document.querySelector('.nav-item[onclick*="\'gerar\'"]');
   setPage('gerar', gerarBtn);
-  const typeLabel = { lesson: 'Lesson', practice: 'Activities', answerkey: 'Answer Key', lessonplan: 'Lesson Plan' };
+  const typeLabel = { lesson: 'Lesson', notes: 'Guided Notes', practice: 'Activities', answerkey: 'Answer Key', exitticket: 'Exit Ticket', lessonplan: 'Lesson Plan' };
   toast(`${typeLabel[type] || type} exportado para Gerar Imagens!`, 'ok');
 }
 
@@ -6211,13 +6427,15 @@ function sendToGerar() {
   if (contentDocType === 'all') {
     // Exporta os 4 conteúdos separados para seus inputs
     if (savedContent.lesson)     { document.getElementById('prompt-lesson').value     = savedContent.lesson;     onAllPromptInput('lesson'); }
+    if (savedContent.notes)      { document.getElementById('prompt-notes').value      = savedContent.notes;      onAllPromptInput('notes'); }
+    if (savedContent.exitticket) { document.getElementById('prompt-exitticket').value = savedContent.exitticket; onAllPromptInput('exitticket'); }
     if (savedContent.practice)   { document.getElementById('prompt-practice').value   = savedContent.practice;   onAllPromptInput('practice'); }
     if (savedContent.answerkey)  { document.getElementById('prompt-answerkey').value  = savedContent.answerkey;  onAllPromptInput('answerkey'); }
     if (savedContent.lessonplan) { document.getElementById('prompt-lessonplan').value = savedContent.lessonplan; onAllPromptInput('lessonplan'); }
   } else {
     const content = document.getElementById('claude-output')?.value;
     if (!content) { toast('Nenhum conteúdo para transferir.', 'warn'); return; }
-    const dstMap = { lesson: 'prompt-lesson', practice: 'prompt-practice', answerkey: 'prompt-answerkey', lessonplan: 'prompt-lessonplan' };
+    const dstMap = { lesson: 'prompt-lesson', notes: 'prompt-notes', practice: 'prompt-practice', answerkey: 'prompt-answerkey', exitticket: 'prompt-exitticket', lessonplan: 'prompt-lessonplan' };
     const dst = dstMap[contentDocType];
     if (dst) { document.getElementById(dst).value = content; onAllPromptInput(contentDocType); }
   }
@@ -6243,7 +6461,7 @@ function _updateExportButtonLabels() {
 // as context (cross-file coherence needs that) but is told to output only
 // the corrected text of a single TARGET FILE, keeping every response short
 // enough to never be cut off.
-const REVIEW_TYPE_LABELS = { lesson: 'Lesson Guide', practice: 'Worksheet', answerkey: 'Answer Key', lessonplan: 'Lesson Plan' };
+const REVIEW_TYPE_LABELS = { lesson: 'Lesson Guide', notes: 'Guided Notes', practice: 'Worksheet', answerkey: 'Answer Key', exitticket: 'Exit Ticket', lessonplan: 'Lesson Plan' };
 
 function buildReviewUserPrompt(lessonSpec, targetLabel) {
   return `LESSON_SPEC:\n${lessonSpec}\n\nTARGET FILE TO OUTPUT: ${targetLabel}\n\n===== LESSON GUIDE =====\n${savedContent.lesson}\n\n===== WORKSHEET =====\n${savedContent.practice}\n\n===== ANSWER KEY =====\n${savedContent.answerkey}\n\n===== LESSON PLAN =====\n${savedContent.lessonplan}`;
@@ -6335,7 +6553,7 @@ async function runContentReview() {
 
   claudeAbortCtrl = new AbortController();
 
-  const types = ['lesson', 'practice', 'answerkey', 'lessonplan'];
+  const types = ['lesson', 'practice', 'answerkey', 'lessonplan']; // Supervisor reviews these 4 only
   let correctedCount = 0;
 
   try {
@@ -6385,6 +6603,9 @@ function sendReviewedToGerar() {
   document.getElementById('prompt-practice').value   = reviewedContent.practice;   onAllPromptInput('practice');
   document.getElementById('prompt-answerkey').value  = reviewedContent.answerkey;  onAllPromptInput('answerkey');
   document.getElementById('prompt-lessonplan').value = reviewedContent.lessonplan; onAllPromptInput('lessonplan');
+  // Guided Notes and Exit Ticket are not part of the Supervisor review — export the generated versions
+  if (savedContent.notes)      { document.getElementById('prompt-notes').value      = savedContent.notes;      onAllPromptInput('notes'); }
+  if (savedContent.exitticket) { document.getElementById('prompt-exitticket').value = savedContent.exitticket; onAllPromptInput('exitticket'); }
   _autoFillGerarFields();
   const gerarBtn = document.querySelector('.nav-item[onclick*="\'gerar\'"]');
   setPage('gerar', gerarBtn);
@@ -6394,13 +6615,13 @@ function sendReviewedToGerar() {
 function sendReviewedToGerarSingle(type) {
   const content = reviewedContent[type];
   if (!content) { toast('Conteúdo vazio.', 'warn'); return; }
-  const dstMap = { lesson: 'prompt-lesson', practice: 'prompt-practice', answerkey: 'prompt-answerkey', lessonplan: 'prompt-lessonplan' };
+  const dstMap = { lesson: 'prompt-lesson', notes: 'prompt-notes', practice: 'prompt-practice', answerkey: 'prompt-answerkey', exitticket: 'prompt-exitticket', lessonplan: 'prompt-lessonplan' };
   document.getElementById(dstMap[type]).value = content;
   onAllPromptInput(type);
   _autoFillGerarFields();
   const gerarBtn = document.querySelector('.nav-item[onclick*="\'gerar\'"]');
   setPage('gerar', gerarBtn);
-  const typeLabel = { lesson: 'Lesson', practice: 'Activities', answerkey: 'Answer Key', lessonplan: 'Lesson Plan' };
+  const typeLabel = { lesson: 'Lesson', notes: 'Guided Notes', practice: 'Activities', answerkey: 'Answer Key', exitticket: 'Exit Ticket', lessonplan: 'Lesson Plan' };
   toast(`${typeLabel[type] || type} revisado exportado para Gerar Imagens!`, 'ok');
 }
 
@@ -6870,7 +7091,7 @@ function setDashType(type, el) {
   if (el) el.classList.add('active');
   // Update breadcrumb only if not inside a folder
   if (!dashFolderFilter) {
-    const labels = { all: 'Todos os arquivos', lesson: 'Lesson', practice: 'Practice Activities', answerkey: 'Answer Key', lessonplan: 'Lesson Plan' };
+    const labels = { all: 'Todos os arquivos', lesson: 'Lesson', notes: 'Guided Notes', practice: 'Practice Activities', answerkey: 'Answer Key', exitticket: 'Exit Ticket', lessonplan: 'Lesson Plan' };
     const bc = document.getElementById('dash-breadcrumb-label');
     if (bc) bc.textContent = labels[type] || 'Todos os arquivos';
   }
@@ -7106,7 +7327,7 @@ function openTxtInConteudo(key) {
   }
   const btn = document.querySelector('.nav-item[onclick*="conteudo"]');
   setPage('conteudo', btn);
-  const fieldMap = { lesson: 'claude-output-lesson', practice: 'claude-output-practice', answerkey: 'claude-output-answerkey', lessonplan: 'claude-output-lessonplan' };
+  const fieldMap = { lesson: 'claude-output-lesson', notes: 'claude-output-notes', practice: 'claude-output-practice', answerkey: 'claude-output-answerkey', exitticket: 'claude-output-exitticket', lessonplan: 'claude-output-lessonplan' };
   const fieldId = fieldMap[docType];
   if (fieldId) {
     // All-mode: show the combined output block
@@ -7176,7 +7397,7 @@ function _renderPreview() {
   nextBtn.disabled = _previewIdx === _previewItems.length - 1;
   counterEl.textContent = `${_previewIdx + 1} / ${_previewItems.length}`;
 
-  const typeLabel = { lesson: 'Lesson', practice: 'Practice', answerkey: 'Answer Key', lessonplan: 'Lesson Plan' };
+  const typeLabel = { lesson: 'Lesson', notes: 'Guided Notes', practice: 'Practice', answerkey: 'Answer Key', exitticket: 'Exit Ticket', lessonplan: 'Lesson Plan' };
 
   if (txtEntry) {
     // In-memory TXT file — content may still be loading (fetched from Storage
@@ -7540,7 +7761,7 @@ function refreshDashboard() {
     return dashSort === 'recent' ? tb - ta : ta - tb;
   });
 
-  const typeLabel = { lesson:'Lesson', practice:'Practice', answerkey:'Answer Key', lessonplan:'Plan' };
+  const typeLabel = { lesson:'Lesson', notes:'Notes', practice:'Practice', answerkey:'Answer Key', exitticket:'Exit Ticket', lessonplan:'Plan' };
   grid.innerHTML = '';
 
   // ── Folder cards — rendered BEFORE empty check so an empty folder still shows subfolders ──
@@ -7721,14 +7942,16 @@ function _getOrCreateTypeGroups(grid, saved) {
   // Create group structure (similar to setupTypeGroupsForGen)
   const TYPE_META = {
     lesson:     { label: '📖 Lesson',              color: '#89c13b' },
+    notes:      { label: '📝 Guided Notes',        color: '#14b8a6' },
     practice:   { label: '✏️ Practice Activities', color: '#0251af' },
     answerkey:  { label: '🔑 Answer Key',          color: '#9b59b6' },
+    exitticket: { label: '🎟️ Exit Ticket',         color: '#e11d48' },
     lessonplan: { label: '📋 Lesson Plan',         color: '#ff6b35' },
   };
   const container = document.createElement('div');
   container.className = 'type-groups-container';
   const groupGrids = {};
-  ['lesson','practice','answerkey','lessonplan'].forEach(type => {
+  ['lesson','notes','practice','answerkey','exitticket','lessonplan'].forEach(type => {
     if (!types.includes(type)) return;
     const count = saved.filter(r => r.docType === type).length;
     const { label, color } = TYPE_META[type];
@@ -8132,7 +8355,7 @@ let _combinarModalSel = new Set(); // keys selected in add-modal
 // Assembly order: complete one document type fully (in page order) before
 // moving to the next, instead of interleaving pages across types by number
 // — so the 3 types never look mixed together while previewing/exporting.
-const _COMBINAR_TYPE_ORDER = { lesson: 0, practice: 1, answerkey: 2, lessonplan: 3 };
+const _COMBINAR_TYPE_ORDER = { lesson: 0, notes: 1, practice: 2, answerkey: 3, exitticket: 4, lessonplan: 5 };
 
 function _combinarSort(a, b) {
   // Primary: document type group (Lesson → Worksheet → Lesson Plan → other)
@@ -8310,7 +8533,7 @@ function renderCombinarList() {
     list.appendChild(banner);
   }
 
-  const typeShort = { lesson: 'L', practice: 'PA', answerkey: 'AK', lessonplan: 'LP' };
+  const typeShort = { lesson: 'L', notes: 'GN', practice: 'PA', answerkey: 'AK', exitticket: 'ET', lessonplan: 'LP' };
   combinarItems.forEach((item, i) => {
     const isSel = combinarSelected.has(i);
     const div = document.createElement('div');
@@ -8438,7 +8661,7 @@ function _buildCombinarFilenameForType(type) {
               || document.getElementById('content-disciplina')?.value?.trim() || '';
   const turma       = document.getElementById('turma')?.value?.trim()
               || document.getElementById('content-turma')?.value?.trim() || '';
-  const dtLabel = { lesson: _lessonDocLabel(disciplina, turma), practice: 'Worksheet', answerkey: 'Answer Key', lessonplan: 'Lesson Plan' };
+  const dtLabel = { lesson: _lessonDocLabel(disciplina, turma), notes: 'Guided Notes', practice: 'Worksheet', answerkey: 'Answer Key', exitticket: 'Exit Ticket', lessonplan: 'Lesson Plan' };
 
   // Se o tipo passado não tem label, tenta inferir a partir dos próprios itens
   let effectiveType = type;
@@ -10471,6 +10694,45 @@ OVERALL DESIGN GOAL
 The final document should resemble the answer-key section of a professionally published middle school educational workbook — clean, modern, highly readable, and academically appropriate. It should feel like it belongs to the same editorial collection as the accompanying Worksheet, Student Lesson Guide, and Teacher Lesson Plan.`
 };
 
+// Guided Notes and Exit Ticket are student handouts laid out like the
+// Worksheet, so their image-generation layout spec is the Worksheet spec
+// (Math or ELA 6-8) with a document-specific override block on top —
+// one source of truth for typography, margins and safe area.
+const DERIVED_LAYOUT_OVERRIDES = {
+  notes: `# DOCUMENT: GUIDED NOTES (READ FIRST — OVERRIDES CONFLICTING RULES BELOW)
+
+This document is GUIDED NOTES: the student's note-taking handout that follows the Lesson Guide. It is laid out like the Worksheet described below, with these differences, which take priority over any conflicting rule below:
+
+- Title: wherever the rules below refer to the document title ("Practice Activities" or the worksheet title), apply them to the [TITLE: ...] / [SUBTITLE: ...] text given in the content instead. Page 1 only.
+- FILL-IN BLANKS ARE REQUIRED. Every \`__________\` in the content is a fill-in blank: draw it inline, on the text baseline, as a visible underline about 35mm wide, inside its sentence. Never remove, shorten, merge or fill in a blank. This is the ONLY exception to the "no response spaces" rule below.
+- After each "Try It" problem leave about 45mm of empty white space for the student's work — no lines, no boxes.
+- No other answer lines, dotted lines, boxes or checkboxes anywhere.
+- Section headings (Key Vocabulary, Worked Examples, Try It, Summary...) are styled like the section titles below.
+- The page titled "Guided Notes — Answer Key" is a teacher page: a compact numbered list in the same typography, no decoration.
+
+`,
+  exitticket: `# DOCUMENT: EXIT TICKET (READ FIRST — OVERRIDES CONFLICTING RULES BELOW)
+
+This document is an EXIT TICKET: a short end-of-lesson check (2-3 items) that the student completes and hands in. It is laid out like the Worksheet described below, with these differences, which take priority over any conflicting rule below:
+
+- Title: wherever the rules below refer to the document title ("Practice Activities" or the worksheet title), apply them to the [TITLE: ...] / [SUBTITLE: ...] text given in the content instead.
+- "Name:" is printed as a short label at the top; leave white space after it — no line.
+- After each constructed-response item leave about 45mm of empty white space for the answer; after a multiple-choice item leave about 15mm. No lines, no boxes, no checkboxes.
+- Page 1 holds the whole student ticket and nothing else; let empty space remain at the bottom of the page.
+- The page titled "Exit Ticket — Answer Key" is a teacher page: answers, scoring and next steps in the same typography, no decoration and no answer spaces.
+
+`,
+};
+const DERIVED_DOC_TITLES = { notes: 'Guided Notes', exitticket: 'Exit Ticket' };
+
+function _derivedLayoutSpec(type, base) {
+  const title = DERIVED_DOC_TITLES[type];
+  const body = base
+    .replace(/Practice Activities/g, title) // in the Worksheet layout this phrase is always the document title
+    .replace(/multi-page worksheet/g, `multi-page ${title} document`);
+  return DERIVED_LAYOUT_OVERRIDES[type] + body;
+}
+
 // Resolves which layout/design spec to use for image generation. SPECS is
 // shared across every discipline/grade combination (Mathematics and ELA
 // alike) for all three doc types — the only per-discipline difference is
@@ -10483,15 +10745,18 @@ function _getSpecsFor(type, discipline, grade) {
   const isEla = (discipline || '').trim() === 'English Language Arts';
   const gradeNum = parseInt(grade, 10) || 0;
   const isElaMS = isEla && gradeNum >= 6 && gradeNum <= 8;
-  const key = type === 'practice' && isElaMS ? 'practice_ela_ms'
+  const isDerived = type === 'notes' || type === 'exitticket';
+  const key = (type === 'practice' || isDerived) && isElaMS ? 'practice_ela_ms'
+    : isDerived ? 'practice'
     : type === 'answerkey' && isElaMS ? 'answerkey_ela_ms'
     : type;
   let raw = SPECS[key];
+  if (isDerived) raw = _derivedLayoutSpec(type, raw);
   if (type !== 'lessonplan' && _isMathMS(discipline, grade)) {
     raw += MATH_MS_VISUAL_STYLE.replace(/\{\{GRADE\}\}/g, (grade || '').trim());
   }
   if (!raw.includes('{{FONT_LINE}}')) return raw;
-  const fontLine = !isEla ? '' : (type === 'practice' || type === 'answerkey') ? '- Font: Merriweather, serif' : 'Font: Merriweather, serif';
+  const fontLine = !isEla ? '' : (type === 'practice' || type === 'answerkey' || isDerived) ? '- Font: Merriweather, serif' : 'Font: Merriweather, serif';
   return raw.replace('{{FONT_LINE}}', fontLine);
 }
 
@@ -10989,7 +11254,7 @@ function onAllPromptInput(type) {
 
 function updateAllBadge() {
   let total = 0;
-  ['lesson','practice','answerkey','lessonplan'].forEach(t => {
+  ['lesson','notes','practice','answerkey','exitticket','lessonplan'].forEach(t => {
     total += parsePages(document.getElementById(`prompt-${t}`)?.value || '').length;
   });
   const badge = document.getElementById('pg-badge');
@@ -11185,8 +11450,8 @@ async function startGeneration() {
 
   let pages = [];
   if (docType === 'all') {
-    const typeLabels = { lesson: 'Lesson', practice: 'Practice', answerkey: 'Answer Key', lessonplan: 'Plan' };
-    for (const type of ['lesson', 'practice', 'answerkey', 'lessonplan']) {
+    const typeLabels = { lesson: 'Lesson', notes: 'Notes', practice: 'Practice', answerkey: 'Answer Key', exitticket: 'Exit Ticket', lessonplan: 'Plan' };
+    for (const type of ['lesson', 'notes', 'practice', 'answerkey', 'exitticket', 'lessonplan']) {
       const raw = parsePages(document.getElementById(`prompt-${type}`)?.value || '');
       raw.forEach(p => pages.push({
         ...p,
@@ -11313,8 +11578,8 @@ async function handleEvent(ev) {
       // Aplica header/footer programático
       try {
         const pageDocType = ev.docType || docType;
-        const { header, footer, isElaLesson, isElaWorksheet, isElaAnswerKey, isElaLessonPlan, unit, lesson, title } = _overlayTextsForType(pageDocType);
-        displayUrl = await applyHeaderFooter(displayUrl, header, footer, pageDocType, { isElaLesson, isElaWorksheet, isElaAnswerKey, isElaLessonPlan, unit, lesson, title });
+        const { header, footer, isElaLesson, isElaWorksheet, isElaAnswerKey, isElaLessonPlan, elaLabelWord, unit, lesson, title } = _overlayTextsForType(pageDocType);
+        displayUrl = await applyHeaderFooter(displayUrl, header, footer, pageDocType, { isElaLesson, isElaWorksheet, isElaAnswerKey, isElaLessonPlan, elaLabelWord, unit, lesson, title });
       } catch (e) { console.warn('Overlay header/footer falhou:', e); }
       // Stable key for this image — reused in refazer/retry so we update, not duplicate
       const sbKey = `img_${currentGen}_p${ev.pageNum || ev.index}_${Date.now()}`;
@@ -11417,8 +11682,10 @@ function updateProg() {
 function setupTypeGroupsForGen(grid, pages) {
   const TYPE_META = {
     lesson:     { label: '📖 Lesson',              color: '#89c13b' },
+    notes:      { label: '📝 Guided Notes',        color: '#14b8a6' },
     practice:   { label: '✏️ Practice Activities', color: '#0251af' },
     answerkey:  { label: '🔑 Answer Key',          color: '#9b59b6' },
+    exitticket: { label: '🎟️ Exit Ticket',         color: '#e11d48' },
     lessonplan: { label: '📋 Lesson Plan',         color: '#ff6b35' },
   };
 
@@ -11427,7 +11694,7 @@ function setupTypeGroupsForGen(grid, pages) {
 
   const groupGrids = {}; // type → grid element (referência direta)
 
-  ['lesson', 'practice', 'answerkey', 'lessonplan'].forEach(type => {
+  ['lesson', 'notes', 'practice', 'answerkey', 'exitticket', 'lessonplan'].forEach(type => {
     const count = pages.filter(p => p.docType === type).length;
     if (count === 0) return;
     const { label, color } = TYPE_META[type];
@@ -11800,6 +12067,10 @@ async function downloadAll() {
       base = `[Activities${lessonNum ? ' ' + lessonNum : ''}] - Page ${r.pageNum || '?'}`;
     } else if (dt === 'lessonplan') {
       base = `[Lesson Plan${lessonNum ? ' ' + lessonNum : ''}] - Page ${r.pageNum || '?'}`;
+    } else if (dt === 'notes') {
+      base = `[Guided Notes${lessonNum ? ' ' + lessonNum : ''}] - Page ${r.pageNum || '?'}`;
+    } else if (dt === 'exitticket') {
+      base = `[Exit Ticket${lessonNum ? ' ' + lessonNum : ''}] - Page ${r.pageNum || '?'}`;
     } else {
       base = (r.filename || key).replace(/\.[^.]+$/, '');
     }
@@ -12104,8 +12375,8 @@ async function confirmRefazer() {
               catch (e) { console.warn('Overlay refazer fetch falhou:', e); }
             }
             try {
-              const { header, footer, isElaLesson, isElaWorksheet, isElaAnswerKey, isElaLessonPlan, unit, lesson, title } = _overlayTextsForType(pageDocType);
-              dataUrl = await applyHeaderFooter(dataUrl, header, footer, pageDocType, { isElaLesson, isElaWorksheet, isElaAnswerKey, isElaLessonPlan, unit, lesson, title });
+              const { header, footer, isElaLesson, isElaWorksheet, isElaAnswerKey, isElaLessonPlan, elaLabelWord, unit, lesson, title } = _overlayTextsForType(pageDocType);
+              dataUrl = await applyHeaderFooter(dataUrl, header, footer, pageDocType, { isElaLesson, isElaWorksheet, isElaAnswerKey, isElaLessonPlan, elaLabelWord, unit, lesson, title });
             } catch (e) { console.warn('Overlay refazer falhou:', e); }
             const filename = `page_${String(pageNum).padStart(2,'0')}_refazer.png`;
             const existingKey = results[domKey]?.sbKey;
@@ -12192,8 +12463,8 @@ async function retryPage(domKey) {
             }
             try {
               const pageDocType = ev.docType || pd.docType || docType;
-              const { header, footer, isElaLesson, isElaWorksheet, isElaAnswerKey, isElaLessonPlan, unit, lesson, title } = _overlayTextsForType(pageDocType);
-              dataUrl = await applyHeaderFooter(dataUrl, header, footer, pageDocType, { isElaLesson, isElaWorksheet, isElaAnswerKey, isElaLessonPlan, unit, lesson, title });
+              const { header, footer, isElaLesson, isElaWorksheet, isElaAnswerKey, isElaLessonPlan, elaLabelWord, unit, lesson, title } = _overlayTextsForType(pageDocType);
+              dataUrl = await applyHeaderFooter(dataUrl, header, footer, pageDocType, { isElaLesson, isElaWorksheet, isElaAnswerKey, isElaLessonPlan, elaLabelWord, unit, lesson, title });
             } catch (e) { console.warn('Overlay retry:', e); }
             const filename = `page_${String(pd.num).padStart(2,'0')}_retry.png`;
             // Reuse existing sbKey or generate a new one for error cards (never had a save)
@@ -13250,7 +13521,7 @@ async function applyHeaderFooter(dataUrl, headerText, footerText, type, opts = {
         ctx.fillRect(0, 0, W, my(headerZoneMM)); // white header zone bg
         _drawElaWorksheetHeader(ctx, mx, my, mpt, {
           lesson: opts.lesson || '', title: opts.title || headerText,
-          labelWord: opts.isElaAnswerKey ? 'ANSWER KEY' : 'WORKSHEET',
+          labelWord: opts.elaLabelWord || (opts.isElaAnswerKey ? 'ANSWER KEY' : 'WORKSHEET'),
         });
 
         ctx.fillStyle = '#ffffff'; ctx.fillRect(0, H - my(footerZoneMM), W, my(footerZoneMM));
@@ -13276,9 +13547,9 @@ async function applyHeaderFooter(dataUrl, headerText, footerText, type, opts = {
         }, footerZoneMM);
 
       } else {
-        // ── Lesson (azul) / Practice (lilás) / Answer Key (lilás, mesma cor
-        // da Practice) — idêntico ao Lesson Plan, só muda a cor ──
-        const barColor = (type === 'practice' || type === 'answerkey') ? '#9b59b6' : '#0251af';
+        // ── Lesson + Guided Notes (azul) / Practice, Answer Key e Exit
+        // Ticket (lilás) — idêntico ao Lesson Plan, só muda a cor ──
+        const barColor = (type === 'practice' || type === 'answerkey' || type === 'exitticket') ? '#9b59b6' : '#0251af';
 
         const cTop = my(20), cH = H - my(20) - my(15);
         ctx.drawImage(img, 0, cTop, W, cH);
@@ -13350,17 +13621,24 @@ function _overlayTextsForType(type) {
   const isElaWorksheet  = type === 'practice'   && isElaMS;
   const isElaAnswerKey  = type === 'answerkey'  && isElaMS;
   const isElaLessonPlan = type === 'lessonplan' && isElaMS;
+  const isElaNotes      = type === 'notes'      && isElaMS;
+  const isElaExit       = type === 'exitticket' && isElaMS;
+  const elaLabelWord    = isElaNotes ? 'GUIDED NOTES' : isElaExit ? 'EXIT TICKET' : '';
   const header = isElaLessonPlan  ? `Lesson Plan ${lesson}`
+    : isElaNotes                  ? `Guided Notes ${lesson}`
+    : isElaExit                   ? `Exit Ticket ${lesson}`
+    : type === 'notes'            ? `Unit ${unit} | Guided Notes ${lesson}`
+    : type === 'exitticket'       ? `Unit ${unit} | Exit Ticket ${lesson}`
     : type === 'lessonplan'       ? `Unit ${unit} | Lesson Plan ${lesson}`
     : isElaLesson                 ? `Lesson Guide ${lesson}`
     : isElaWorksheet              ? `Worksheet ${lesson}`
     : type === 'answerkey'        ? `Answer Key ${lesson}`
     : `Unit ${unit} | Lesson ${lesson}`;
-  const footer = (isElaLesson || isElaWorksheet || isElaAnswerKey || isElaLessonPlan)
+  const footer = (isElaLesson || isElaWorksheet || isElaAnswerKey || isElaLessonPlan || elaLabelWord)
     ? `${disciplina.toUpperCase()} / CCSS ${ccss} / ${turma.replace(/Grade$/i, 'GRADE')}`
     : `${disciplina} - ${turma} | ${ccss}`;
   const title = lessonName || header;
-  return { header, footer, isElaLesson, isElaWorksheet, isElaAnswerKey, isElaLessonPlan, unit, lesson, title };
+  return { header, footer, isElaLesson, isElaWorksheet: isElaWorksheet || !!elaLabelWord, isElaAnswerKey, isElaLessonPlan, elaLabelWord, unit, lesson, title };
 }
 function _overlayTexts() { return _overlayTextsForType(docType); }
 
@@ -13404,6 +13682,8 @@ function buildFilename(docTypeOverride, ext) {
                : dt === 'practice'    ? 'Worksheet'
                : dt === 'answerkey'   ? 'Answer Key'
                : dt === 'lessonplan'  ? 'Lesson Plan'
+               : dt === 'notes'       ? 'Guided Notes'
+               : dt === 'exitticket'  ? 'Exit Ticket'
                : '';
   const parts = [];
   if (dtLabel) parts.push(lesson ? `${dtLabel} ${_padLessonNum(lesson)}` : dtLabel);
@@ -13417,11 +13697,14 @@ function buildFilename(docTypeOverride, ext) {
 function savePromptAsTxt(type) {
   const idMap = {
     lesson: 'prompt-lesson', practice: 'prompt-practice', answerkey: 'prompt-answerkey', lessonplan: 'prompt-lessonplan', single: 'prompt',
+    notes: 'prompt-notes', exitticket: 'prompt-exitticket',
+    'all-notes': 'claude-output-notes', 'all-exitticket': 'claude-output-exitticket',
     'all-lesson': 'claude-output-lesson', 'all-practice': 'claude-output-practice', 'all-answerkey': 'claude-output-answerkey', 'all-lessonplan': 'claude-output-lessonplan',
     'review-lesson': 'review-output-lesson', 'review-practice': 'review-output-practice', 'review-answerkey': 'review-output-answerkey', 'review-lessonplan': 'review-output-lessonplan',
   };
   const dtMap = {
     lesson: 'lesson', practice: 'practice', answerkey: 'answerkey', lessonplan: 'lessonplan', single: docType,
+    notes: 'notes', exitticket: 'exitticket', 'all-notes': 'notes', 'all-exitticket': 'exitticket',
     'all-lesson': 'lesson', 'all-practice': 'practice', 'all-answerkey': 'answerkey', 'all-lessonplan': 'lessonplan',
     'review-lesson': 'lesson', 'review-practice': 'practice', 'review-answerkey': 'answerkey', 'review-lessonplan': 'lessonplan',
   };
@@ -13435,7 +13718,7 @@ function savePromptAsTxt(type) {
   const disciplina = (useContentFields ? document.getElementById('content-disciplina') : document.getElementById('disciplina'))?.value || '';
   const turma       = (useContentFields ? document.getElementById('content-turma') : document.getElementById('turma'))?.value || '';
   const dt       = dtMap[type];
-  const dtLabel  = dt === 'lesson' ? _lessonDocLabel(disciplina, turma) : dt === 'practice' ? 'Worksheet' : dt === 'answerkey' ? 'Answer Key' : 'Lesson Plan';
+  const dtLabel  = dt === 'lesson' ? _lessonDocLabel(disciplina, turma) : dt === 'practice' ? 'Worksheet' : dt === 'answerkey' ? 'Answer Key' : dt === 'notes' ? 'Guided Notes' : dt === 'exitticket' ? 'Exit Ticket' : 'Lesson Plan';
   const parts    = [];
   parts.push(lesson ? `${dtLabel} ${_padLessonNum(lesson)}` : dtLabel);
   if (name) parts.push(`- ${name}`);
@@ -13563,6 +13846,8 @@ function saveSettings() {
       promptPractice:      document.getElementById('prompt-practice')?.value ?? '',
       promptAnswerkey:     document.getElementById('prompt-answerkey')?.value ?? '',
       promptLessonplan:    document.getElementById('prompt-lessonplan')?.value ?? '',
+      promptNotes:         document.getElementById('prompt-notes')?.value ?? '',
+      promptExitticket:    document.getElementById('prompt-exitticket')?.value ?? '',
     }));
   } catch (_) {}
 }
@@ -13599,6 +13884,8 @@ function loadSettings() {
     set('prompt-practice', s.promptPractice);
     set('prompt-answerkey', s.promptAnswerkey);
     set('prompt-lessonplan', s.promptLessonplan);
+    set('prompt-notes', s.promptNotes);
+    set('prompt-exitticket', s.promptExitticket);
 
     if (s.provider) {
       const tabEl = document.getElementById(`tab-${s.provider}`);
@@ -13610,7 +13897,7 @@ function loadSettings() {
     }
 
     onPromptInput();
-    ['lesson','practice','answerkey','lessonplan'].forEach(t => onAllPromptInput(t));
+    ['lesson','notes','practice','answerkey','exitticket','lessonplan'].forEach(t => onAllPromptInput(t));
     updateTopbarChips();
     _updateExportButtonLabels();
   } catch (_) {}
