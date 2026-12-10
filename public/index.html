@@ -1714,7 +1714,7 @@
             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
               <button class="btn btn-primary" id="btn-claude-gen" onclick="generateContent()">✦ Gerar com Claude</button>
               <button class="btn btn-danger" id="btn-claude-stop" style="display:none;" onclick="stopClaudeGeneration()">⏹ Parar</button>
-              <button class="btn btn-ghost" id="btn-claude-clear" onclick="clearGeneratedWork()" title="Apaga o conteúdo gerado, a revisão e o custo desta aula">🗑 Limpar</button>
+              <button class="btn btn-ghost" id="btn-claude-clear" onclick="clearGeneratedWork()" title="Limpa a descrição da aula, o conteúdo gerado, a revisão, os arquivos listados e o custo, como uma página nova">🗑 Limpar</button>
               <span id="conteudo-folder-badge" style="display:none;font-size:12px;color:var(--primary);background:var(--surface2);padding:4px 10px;border-radius:20px;"></span>
               <span id="lesson-cost-badge" title="Custo real reportado pela API, somado desde o início desta aula" style="display:none;font-size:12px;color:var(--muted);background:var(--surface2);padding:4px 10px;border-radius:20px;"></span>
               <div class="prog-wrap" id="claude-prog-wrap" style="display:none;">
@@ -14579,9 +14579,12 @@ function clearReviewWork() {
 }
 
 function clearGeneratedWork() {
-  if (!confirm('Apagar todo o conteúdo gerado desta aula, a revisão e o custo? Os arquivos já salvos no histórico continuam lá.')) return;
+  if (!confirm('Limpar a descrição da aula, todo o conteúdo gerado, a revisão, a lista de arquivos e o custo? Os arquivos já salvos no histórico (Dashboard) continuam lá.')) return;
   _WORK_TYPES.forEach(t => { savedContent[t] = null; reviewedContent[t] = null; });
-  _WORK_FIELDS.filter(id => id !== 'claude-input').forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+  [..._WORK_FIELDS, 'review-lesson-spec'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+  _sessionFiles.length = 0; // the lists of files generated in this session (Conteúdo and Revisão pages)
+  refreshContentFiles();
+  refreshReviewFiles();
   _WORK_TYPES.forEach(t => _setContentBadge(`all-badge-${t}`, ''));
   const allOut = document.getElementById('claude-output-all');
   const card = document.getElementById('claude-output-card');
