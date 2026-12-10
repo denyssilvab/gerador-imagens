@@ -2065,6 +2065,7 @@
             </div>
           </div>
           <div style="display:flex;justify-content:flex-end;gap:8px;">
+            <button class="btn btn-ghost" id="btn-review-download-all" onclick="downloadAllReviewedFiles()" disabled>⬇ Baixar todos (ZIP)</button>
             <button class="btn btn-primary" id="btn-review-export-all" onclick="sendReviewedToGerar()" disabled>→ Exportar tudo para Gerar Imagens</button>
           </div>
         </div>
@@ -6434,11 +6435,24 @@ async function downloadAllContentFiles() {
     const prev = latest.get(f.filename);
     if (!prev || f.ts >= prev.ts) latest.set(f.filename, f);
   });
-  const btn = document.getElementById('btn-download-all-content');
+  await _downloadFilesAsZip([...latest.values()], 'btn-download-all-content');
+}
+
+// Review page: the final version of every reviewed doc (corrected or unchanged),
+// under its final name (no " [1.]" draft suffix).
+async function downloadAllReviewedFiles() {
+  const files = _reviewTypes.filter(t => reviewedContent[t])
+    .map(t => ({ filename: _buildContentFilename(t), content: reviewedContent[t] }));
+  if (!files.length) { toast('Nenhum arquivo revisado ainda.', 'warn'); return; }
+  await _downloadFilesAsZip(files, 'btn-review-download-all');
+}
+
+async function _downloadFilesAsZip(files, btnId) {
+  const btn = document.getElementById(btnId);
   if (btn) btn.disabled = true;
   try {
     const zip = new JSZip();
-    for (const f of latest.values()) {
+    for (const f of files) {
       if (!f.content && f.srcUrl) await _hydrateTxtContent(f);
       zip.file(f.filename, f.content || '');
     }
@@ -6455,7 +6469,7 @@ async function downloadAllContentFiles() {
     a.download = zipName;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    toast(`${latest.size} arquivo(s) baixado(s) em ZIP.`, 'ok');
+    toast(`${files.length} arquivo(s) baixado(s) em ZIP.`, 'ok');
   } catch (e) {
     toast(e.message || 'Erro ao gerar o ZIP.', 'err');
   } finally {
@@ -7011,6 +7025,8 @@ function _renderReviewBoxes() {
       }
     }
   });
+  const btnZip = document.getElementById('btn-review-download-all');
+  if (btnZip) btnZip.disabled = !_reviewTypes.every(t => reviewedContent[t]);
   const btnAll = document.getElementById('btn-review-export-all');
   if (btnAll) btnAll.disabled = !_reviewTypes.every(t => reviewedContent[t]);
 }
