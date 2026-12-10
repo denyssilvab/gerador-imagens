@@ -1513,9 +1513,9 @@
         <div class="dash-toolbar">
           <div class="dash-type-tabs">
             <button class="dash-type-tab active" onclick="setDashType('all',this)">Todos</button>
-            <button class="dash-type-tab" onclick="setDashType('lesson',this)">Lesson</button>
+            <button class="dash-type-tab" onclick="setDashType('lesson',this)">Lesson Guide</button>
             <button class="dash-type-tab" onclick="setDashType('notes',this)">Guided Notes</button>
-            <button class="dash-type-tab" onclick="setDashType('practice',this)">Practice</button>
+            <button class="dash-type-tab" onclick="setDashType('practice',this)">Worksheet</button>
             <button class="dash-type-tab" onclick="setDashType('answerkey',this)">Answer Key</button>
             <button class="dash-type-tab" onclick="setDashType('exitticket',this)">Exit Ticket</button>
             <button class="dash-type-tab" onclick="setDashType('lessonplan',this)">Lesson Plan</button>
@@ -1755,7 +1755,7 @@
         <div id="claude-output-all" style="display:none;flex-direction:column;gap:16px;">
           <div class="card">
             <div class="card-head">
-              <h2 style="color:#89c13b;">📖 Lesson</h2>
+              <h2 style="color:#89c13b;">📖 Lesson Guide</h2>
               <div style="display:flex;gap:8px;">
                 <span class="pg-badge" id="all-badge-lesson"></span>
                 <button class="btn btn-ghost btn-sm" onclick="savePromptAsTxt('all-lesson')">💾 TXT</button>
@@ -1763,7 +1763,7 @@
               </div>
             </div>
             <div class="card-body">
-              <textarea id="claude-output-lesson" rows="14" style="font-family:monospace;font-size:12px;resize:vertical;" placeholder="Lesson gerada aparecerá aqui…"></textarea>
+              <textarea id="claude-output-lesson" rows="14" style="font-family:monospace;font-size:12px;resize:vertical;" placeholder="Lesson Guide gerado aparecerá aqui…"></textarea>
             </div>
           </div>
           <div class="card">
@@ -1781,7 +1781,7 @@
           </div>
           <div class="card">
             <div class="card-head">
-              <h2 style="color:#0251af;">✏️ Practice Activities</h2>
+              <h2 style="color:#0251af;">✏️ Worksheet</h2>
               <div style="display:flex;gap:8px;">
                 <span class="pg-badge" id="all-badge-practice"></span>
                 <button class="btn btn-ghost btn-sm" onclick="savePromptAsTxt('all-practice')">💾 TXT</button>
@@ -1789,7 +1789,7 @@
               </div>
             </div>
             <div class="card-body">
-              <textarea id="claude-output-practice" rows="14" style="font-family:monospace;font-size:12px;resize:vertical;" placeholder="Practice Activities gerada aparecerá aqui…"></textarea>
+              <textarea id="claude-output-practice" rows="14" style="font-family:monospace;font-size:12px;resize:vertical;" placeholder="Worksheet gerado aparecerá aqui…"></textarea>
             </div>
           </div>
           <div class="card">
@@ -1892,9 +1892,9 @@
           <div class="card-body" style="padding:8px;display:flex;flex-direction:column;gap:6px;">
             <div class="claude-doc-tabs tabs" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;border:none;overflow:visible;width:100%;border-radius:0;">
               <button id="cdtab-all"        class="tab-btn active" onclick="setContentDocType('all',this)"        style="border-radius:7px;padding:10px 6px;font-size:12px;text-align:center;border:1px solid var(--border);">All</button>
-              <button id="cdtab-lesson"     class="tab-btn"        onclick="setContentDocType('lesson',this)"     style="border-radius:7px;padding:10px 6px;font-size:12px;text-align:center;border:1px solid var(--border);">Lesson</button>
+              <button id="cdtab-lesson"     class="tab-btn"        onclick="setContentDocType('lesson',this)"     style="border-radius:7px;padding:10px 6px;font-size:12px;text-align:center;border:1px solid var(--border);">Lesson Guide</button>
               <button id="cdtab-notes" class="tab-btn" onclick="setContentDocType('notes',this)" style="border-radius:7px;padding:10px 6px;font-size:12px;text-align:center;border:1px solid var(--border);">Guided Notes</button>
-              <button id="cdtab-practice"   class="tab-btn"        onclick="setContentDocType('practice',this)"   style="border-radius:7px;padding:10px 6px;font-size:12px;text-align:center;border:1px solid var(--border);">Activities</button>
+              <button id="cdtab-practice"   class="tab-btn"        onclick="setContentDocType('practice',this)"   style="border-radius:7px;padding:10px 6px;font-size:12px;text-align:center;border:1px solid var(--border);">Worksheet</button>
               <button id="cdtab-answerkey"  class="tab-btn"        onclick="setContentDocType('answerkey',this)"  style="border-radius:7px;padding:10px 6px;font-size:12px;text-align:center;border:1px solid var(--border);">Answer Key</button>
               <button id="cdtab-exitticket" class="tab-btn" onclick="setContentDocType('exitticket',this)" style="border-radius:7px;padding:10px 6px;font-size:12px;text-align:center;border:1px solid var(--border);">Exit Ticket</button>
               <button id="cdtab-lessonplan" class="tab-btn"        onclick="setContentDocType('lessonplan',this)" style="border-radius:7px;padding:10px 6px;font-size:12px;text-align:center;border:1px solid var(--border);">Lesson Plan</button>
@@ -2083,7 +2083,7 @@
       <div id="all-prompts-wrap" style="display:flex;flex-direction:column;gap:16px;">
         <div style="border:1px solid var(--border);border-radius:8px;overflow:hidden;">
           <div style="background:var(--surface2);padding:8px 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px;">
-            <span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#89c13b;">📖 Lesson</span>
+            <span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#89c13b;">📖 Lesson Guide</span>
             <span class="pg-badge" id="pg-badge-lesson">0 páginas</span>
           </div>
           <div style="padding:10px;">
@@ -2109,7 +2109,7 @@
         </div>
         <div style="border:1px solid var(--border);border-radius:8px;overflow:hidden;">
           <div style="background:var(--surface2);padding:8px 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px;">
-            <span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#0251af;">✏️ Practice Activities</span>
+            <span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#0251af;">✏️ Worksheet</span>
             <span class="pg-badge" id="pg-badge-practice">0 páginas</span>
           </div>
           <div style="padding:10px;">
@@ -2227,7 +2227,7 @@
               </button>
               <button class="tab-btn" onclick="setDocType('lesson', this)"
                 style="border-radius:7px;padding:10px 6px;font-size:12px;text-align:center;border:1px solid var(--border);">
-                Lesson
+                Lesson Guide
               </button>
               <button class="tab-btn" onclick="setDocType('notes', this)"
                 style="border-radius:7px;padding:10px 6px;font-size:12px;text-align:center;border:1px solid var(--border);">
@@ -2235,7 +2235,7 @@
               </button>
               <button class="tab-btn" onclick="setDocType('practice', this)"
                 style="border-radius:7px;padding:10px 6px;font-size:12px;text-align:center;border:1px solid var(--border);">
-                Practice
+                Worksheet
               </button>
               <button class="tab-btn" onclick="setDocType('answerkey', this)"
                 style="border-radius:7px;padding:10px 6px;font-size:12px;text-align:center;border:1px solid var(--border);">
@@ -5835,9 +5835,9 @@ let _reviewBlockInfo = null;
 // Lesson Guide and the Worksheet (so it never repeats an item); the Lesson
 // Plan sees the Exit Ticket so its closure uses that exact ticket.
 const CONTENT_STEPS = [
-  { key: 'lesson',     label: 'Lesson' },
+  { key: 'lesson',     label: 'Lesson Guide' },
   { key: 'notes',      label: 'Guided Notes' },
-  { key: 'practice',   label: 'Activities' },
+  { key: 'practice',   label: 'Worksheet' },
   { key: 'answerkey',  label: 'Answer Key' },
   { key: 'exitticket', label: 'Exit Ticket' },
   { key: 'lessonplan', label: 'Lesson Plan' },
@@ -6307,7 +6307,7 @@ async function generateContent() {
 
       await _runContentSteps('lesson', baseInput, _cDiscipline, _cGrade, label);
       _playNotification();
-      toast('Lesson, Guided Notes, Activities, Answer Key, Exit Ticket e Lesson Plan gerados!', 'ok');
+      toast('Lesson Guide, Guided Notes, Worksheet, Answer Key, Exit Ticket e Lesson Plan gerados!', 'ok');
 
     } else {
       // ── Geração individual ──────────────────────────────────────────────
@@ -6412,7 +6412,7 @@ function sendToGerarSingle(type) {
   _autoFillGerarFields();
   const gerarBtn = document.querySelector('.nav-item[onclick*="\'gerar\'"]');
   setPage('gerar', gerarBtn);
-  const typeLabel = { lesson: 'Lesson', notes: 'Guided Notes', practice: 'Activities', answerkey: 'Answer Key', exitticket: 'Exit Ticket', lessonplan: 'Lesson Plan' };
+  const typeLabel = { lesson: 'Lesson Guide', notes: 'Guided Notes', practice: 'Worksheet', answerkey: 'Answer Key', exitticket: 'Exit Ticket', lessonplan: 'Lesson Plan' };
   toast(`${typeLabel[type] || type} exportado para Gerar Imagens!`, 'ok');
 }
 
@@ -6621,7 +6621,7 @@ function sendReviewedToGerarSingle(type) {
   _autoFillGerarFields();
   const gerarBtn = document.querySelector('.nav-item[onclick*="\'gerar\'"]');
   setPage('gerar', gerarBtn);
-  const typeLabel = { lesson: 'Lesson', notes: 'Guided Notes', practice: 'Activities', answerkey: 'Answer Key', exitticket: 'Exit Ticket', lessonplan: 'Lesson Plan' };
+  const typeLabel = { lesson: 'Lesson Guide', notes: 'Guided Notes', practice: 'Worksheet', answerkey: 'Answer Key', exitticket: 'Exit Ticket', lessonplan: 'Lesson Plan' };
   toast(`${typeLabel[type] || type} revisado exportado para Gerar Imagens!`, 'ok');
 }
 
@@ -7091,7 +7091,7 @@ function setDashType(type, el) {
   if (el) el.classList.add('active');
   // Update breadcrumb only if not inside a folder
   if (!dashFolderFilter) {
-    const labels = { all: 'Todos os arquivos', lesson: 'Lesson', notes: 'Guided Notes', practice: 'Practice Activities', answerkey: 'Answer Key', exitticket: 'Exit Ticket', lessonplan: 'Lesson Plan' };
+    const labels = { all: 'Todos os arquivos', lesson: 'Lesson Guide', notes: 'Guided Notes', practice: 'Worksheet', answerkey: 'Answer Key', exitticket: 'Exit Ticket', lessonplan: 'Lesson Plan' };
     const bc = document.getElementById('dash-breadcrumb-label');
     if (bc) bc.textContent = labels[type] || 'Todos os arquivos';
   }
@@ -7397,7 +7397,7 @@ function _renderPreview() {
   nextBtn.disabled = _previewIdx === _previewItems.length - 1;
   counterEl.textContent = `${_previewIdx + 1} / ${_previewItems.length}`;
 
-  const typeLabel = { lesson: 'Lesson', notes: 'Guided Notes', practice: 'Practice', answerkey: 'Answer Key', exitticket: 'Exit Ticket', lessonplan: 'Lesson Plan' };
+  const typeLabel = { lesson: 'Lesson Guide', notes: 'Guided Notes', practice: 'Worksheet', answerkey: 'Answer Key', exitticket: 'Exit Ticket', lessonplan: 'Lesson Plan' };
 
   if (txtEntry) {
     // In-memory TXT file — content may still be loading (fetched from Storage
@@ -7761,7 +7761,7 @@ function refreshDashboard() {
     return dashSort === 'recent' ? tb - ta : ta - tb;
   });
 
-  const typeLabel = { lesson:'Lesson', notes:'Notes', practice:'Practice', answerkey:'Answer Key', exitticket:'Exit Ticket', lessonplan:'Plan' };
+  const typeLabel = { lesson:'Lesson Guide', notes:'Guided Notes', practice:'Worksheet', answerkey:'Answer Key', exitticket:'Exit Ticket', lessonplan:'Plan' };
   grid.innerHTML = '';
 
   // ── Folder cards — rendered BEFORE empty check so an empty folder still shows subfolders ──
@@ -7941,9 +7941,9 @@ function _getOrCreateTypeGroups(grid, saved) {
 
   // Create group structure (similar to setupTypeGroupsForGen)
   const TYPE_META = {
-    lesson:     { label: '📖 Lesson',              color: '#89c13b' },
+    lesson:     { label: '📖 Lesson Guide',        color: '#89c13b' },
     notes:      { label: '📝 Guided Notes',        color: '#14b8a6' },
-    practice:   { label: '✏️ Practice Activities', color: '#0251af' },
+    practice:   { label: '✏️ Worksheet',           color: '#0251af' },
     answerkey:  { label: '🔑 Answer Key',          color: '#9b59b6' },
     exitticket: { label: '🎟️ Exit Ticket',         color: '#e11d48' },
     lessonplan: { label: '📋 Lesson Plan',         color: '#ff6b35' },
@@ -11450,7 +11450,7 @@ async function startGeneration() {
 
   let pages = [];
   if (docType === 'all') {
-    const typeLabels = { lesson: 'Lesson', notes: 'Notes', practice: 'Practice', answerkey: 'Answer Key', exitticket: 'Exit Ticket', lessonplan: 'Plan' };
+    const typeLabels = { lesson: 'Lesson Guide', notes: 'Guided Notes', practice: 'Worksheet', answerkey: 'Answer Key', exitticket: 'Exit Ticket', lessonplan: 'Lesson Plan' };
     for (const type of ['lesson', 'notes', 'practice', 'answerkey', 'exitticket', 'lessonplan']) {
       const raw = parsePages(document.getElementById(`prompt-${type}`)?.value || '');
       raw.forEach(p => pages.push({
@@ -11681,9 +11681,9 @@ function updateProg() {
 // ── Grupos por tipo (modo All) ─────────────────────────────────────────────
 function setupTypeGroupsForGen(grid, pages) {
   const TYPE_META = {
-    lesson:     { label: '📖 Lesson',              color: '#89c13b' },
+    lesson:     { label: '📖 Lesson Guide',        color: '#89c13b' },
     notes:      { label: '📝 Guided Notes',        color: '#14b8a6' },
-    practice:   { label: '✏️ Practice Activities', color: '#0251af' },
+    practice:   { label: '✏️ Worksheet',           color: '#0251af' },
     answerkey:  { label: '🔑 Answer Key',          color: '#9b59b6' },
     exitticket: { label: '🎟️ Exit Ticket',         color: '#e11d48' },
     lessonplan: { label: '📋 Lesson Plan',         color: '#ff6b35' },
@@ -12062,9 +12062,9 @@ async function downloadAll() {
     const ext = (r.filename || 'page.png').split('.').pop() || 'png';
     let base;
     if (dt === 'lesson') {
-      base = `[Lesson${lessonNum ? ' ' + lessonNum : ''}] - Page ${r.pageNum || '?'}`;
+      base = `[Lesson Guide${lessonNum ? ' ' + lessonNum : ''}] - Page ${r.pageNum || '?'}`;
     } else if (dt === 'practice') {
-      base = `[Activities${lessonNum ? ' ' + lessonNum : ''}] - Page ${r.pageNum || '?'}`;
+      base = `[Worksheet${lessonNum ? ' ' + lessonNum : ''}] - Page ${r.pageNum || '?'}`;
     } else if (dt === 'lessonplan') {
       base = `[Lesson Plan${lessonNum ? ' ' + lessonNum : ''}] - Page ${r.pageNum || '?'}`;
     } else if (dt === 'notes') {
@@ -13662,7 +13662,7 @@ function _isElaMS(discipline, grade) {
 function _lessonDocLabel(discipline, grade) {
   const gradeNum = parseInt(grade, 10) || 0;
   const isElaMS = (discipline || '').trim() === 'English Language Arts' && gradeNum >= 6 && gradeNum <= 8;
-  return isElaMS ? 'Lesson Guide' : 'Lesson Notes';
+  return 'Lesson Guide';
 }
 
 function buildFilename(docTypeOverride, ext) {
