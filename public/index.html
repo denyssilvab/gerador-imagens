@@ -2887,6 +2887,8 @@ only ever output the corrected text of the target file. The other three
 files are context for your review only; never output them, even partially,
 even if they also needed corrections — those are handled by separate requests.
 
+The input may also list, after the files, "CORRECTIONS ALREADY MADE TO OTHER FILES" in this review. Those corrections are final: make the target file consistent with them and never undo or contradict them.
+
 ${REVIEW_EDITS_FORMAT}
 
 If a BLOCK condition is met anywhere in the combo — even in a file other than the target — output exactly this and nothing else (do NOT output any file):
@@ -3013,7 +3015,9 @@ REVIEW DIMENSIONS (check all, in this order)
 9. Exit Ticket (only if present)
 
 • 2–3 items, short; item 1 assesses the learning target directly; one item targets the named misconception; numbers differ from the Worksheet's.
-• Its teacher answer key is correct and uses the 2-1-0 rubric.
+• Its teacher answer key is correct and uses the 2-1-0 rubric. It has no placeholder or leftover lines (e.g., "3. Not used.") — delete them.
+• The misconception item states exactly the spec's misconception, with the right quantities — not two errors mixed together (e.g., "5 : 15 beagles to poodles, so 5/15 of the dogs are beagles", never "…are poodles").
+• Its numbers and contexts are not used anywhere else in the lesson (Guide, Notes, Worksheet).
 
 10. Lesson Plan completeness
 
@@ -3027,7 +3031,9 @@ REVIEW DIMENSIONS (check all, in this order)
 
 • Same learning target, same representations, same method, same terms in every file. Identify every recurring term and propagate ONE canonical name per concept across all files.
 • Vocabulary tested matches vocabulary taught: the Worksheet and Exit Ticket only test terms the Lesson Guide defines.
-• References between files are true (e.g., the Lesson Plan's "Worksheet item 4" exists and is what the plan says).
+• References between files are true (e.g., the Lesson Plan's "Worksheet item 4" exists and is what the plan says). Every number the Lesson Plan quotes from another file (answers, item numbers, page numbers) matches that file after its corrections.
+• Contexts describe students of this product's grade (a Grade 6 worksheet does not talk about "a third-grade class").
+• A figure must actually show what the text says it shows: if the text says "every dog box lines up with 2 cat boxes", the description must make each dog box exactly as wide as 2 cat boxes (or group the cats in pairs) — equal-size boxes aligned on the left do not show that.
 
 ==================================================
 FORMAT PRESERVATION
@@ -3057,6 +3063,8 @@ Each request names ONE file to output, via a line
 at the end of the input, after all the files. You still read and evaluate all files together — cross-file coherence and block conditions depend on the whole combo — but you only output the corrected text of the target file. Make your corrections to the target file consistent with the corrections the other files will need (e.g., if a Worksheet number is wrong, the Answer Key must be fixed to the same corrected number).
 
 Never output the other files, even partially.
+
+The input may also list, after the files, "CORRECTIONS ALREADY MADE TO OTHER FILES" in this review. Those corrections are final: make the target file consistent with them (e.g., if the Exit Ticket's numbers changed, the Lesson Plan must quote the new numbers), and never undo or contradict them.
 
 ${REVIEW_EDITS_FORMAT}
 
@@ -6056,7 +6064,9 @@ The user input usually contains the lesson's specification block. Follow every f
 9. Grade-band discipline ({{GRADE}}): no content, method, notation, or vocabulary from a later grade. Earlier-grade content appears only as a tool.
 10. Number design: numbers are chosen on purpose so answers are clean, unless the lesson is about estimation or rounding. Money is given to the cent. Every item states its rounding rule when rounding is needed. Contexts are realistic for {{GRADE}} students; no gambling, betting, weapons, dieting/weight-loss, or alcohol contexts.
 11. Figures: every graph, number line, diagram, net, or geometric figure is described from exact data (coordinates/measurements), fully labeled, and matches the numbers in the text. A figure not drawn to scale says "Not drawn to scale."
-12. If the lesson spec marks it as the unit's synthesis/application lesson (the last lesson of the unit), build it as a performance task with a rubric, not a review sheet.
+12. Scaling with clean numbers: doubling, halving or any simplification uses numbers that give whole-number results at every step (halve 4 : 8, never 5 : 10). A figure that claims a correspondence ("each dog lines up with 2 cats") is drawn so it really shows it (each dog box as wide as 2 cat boxes, or the cats grouped in pairs).
+13. Fresh Exit Ticket: the Exit Ticket's numbers and contexts appear nowhere else in the lesson (Lesson Guide, Guided Notes, Worksheet, Lesson Plan quick checks), so it measures transfer, not recall. Contexts describe students of {{GRADE}}, not of other grades.
+14. If the lesson spec marks it as the unit's synthesis/application lesson (the last lesson of the unit), build it as a performance task with a rubric, not a review sheet.
 
 These requirements never override the document's own format rules above (e.g. the Worksheet still has NO answer lines or blanks; the Exit Ticket keeps its length limit).`;
 
@@ -7045,6 +7055,29 @@ function closeReviewBlockModal() {
   document.getElementById('review-block-modal')?.classList.remove('open');
 }
 
+// Lines changed between a draft and its reviewed version, as a compact note
+// for the next review calls ("CORRECTIONS ALREADY MADE TO OTHER FILES"), so a
+// later file (e.g. the Lesson Plan) follows numbers an earlier call changed.
+function _reviewChangeNote(types) {
+  const blocks = [];
+  for (const t of types) {
+    const before = savedContent[t], after = reviewedContent[t];
+    if (!before || !after || before === after) continue;
+    const a = before.split('\n').map(l => l.trim()).filter(Boolean);
+    const b = after.split('\n').map(l => l.trim()).filter(Boolean);
+    const aSet = new Set(a), bSet = new Set(b);
+    const clip = (l) => l.length > 300 ? l.slice(0, 300) + '…' : l;
+    const lines = [
+      ...a.filter(l => !bSet.has(l)).map(l => `- was: ${clip(l)}`),
+      ...b.filter(l => !aSet.has(l)).map(l => `+ now: ${clip(l)}`),
+    ].slice(0, 40);
+    if (lines.length) blocks.push(`[${REVIEW_TYPE_LABELS[t].toUpperCase()}]\n${lines.join('\n')}`);
+  }
+  return blocks.length
+    ? `CORRECTIONS ALREADY MADE TO OTHER FILES (final — keep the target file consistent with them):\n${blocks.join('\n\n')}\n\n`
+    : '';
+}
+
 // resume: keep the files already reviewed and continue from the first one
 // missing (after an error or a stop) instead of paying for them again.
 async function runContentReview({ resume = false } = {}) {
@@ -7080,7 +7113,7 @@ async function runContentReview({ resume = false } = {}) {
 
       const raw = await callClaudeAPI('review', buildReviewUserPrompt(lessonSpec, types), reviewPrompt,
         (partial) => { _setReviewLoading(true, `Revisando ${label}… (${i + 1}/${types.length}) — ${partial.length} caracteres`); },
-        { userSuffix: `TARGET FILE TO OUTPUT: ${label}` });
+        { userSuffix: `${_reviewChangeNote(types.filter(t => t !== type))}TARGET FILE TO OUTPUT: ${label}` });
 
       let parsed = _parseReviewOutput(raw, type);
       if (parsed.status === 'BLOCKED') {
@@ -7100,7 +7133,7 @@ async function runContentReview({ resume = false } = {}) {
           _setReviewLoading(true, `Revisando ${label}… (${i + 1}/${types.length}) — pedindo arquivo completo`);
           const rawFull = await callClaudeAPI('review', buildReviewUserPrompt(lessonSpec, types), reviewPrompt,
             (partial) => { _setReviewLoading(true, `Revisando ${label}… (${i + 1}/${types.length}) — arquivo completo, ${partial.length} caracteres`); },
-            { userSuffix: `TARGET FILE TO OUTPUT: ${label}\nOUTPUT MODE: FULL` });
+            { userSuffix: `${_reviewChangeNote(types.filter(t => t !== type))}TARGET FILE TO OUTPUT: ${label}\nOUTPUT MODE: FULL` });
           parsed = _parseReviewOutput(rawFull, type);
           if (parsed.status === 'BLOCKED') {
             openReviewBlockModal(parsed);
