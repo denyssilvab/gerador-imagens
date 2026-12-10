@@ -1841,7 +1841,10 @@
         <!-- Generated files for download -->
         <div id="content-generated-files" style="display:none; margin-top:4px;">
           <div class="card">
-            <div class="card-head"><h2>📁 Arquivos Gerados</h2></div>
+            <div class="card-head">
+              <h2>📁 Arquivos Gerados</h2>
+              <button class="btn btn-primary btn-sm" id="btn-download-all-content" onclick="downloadAllContentFiles()">⬇ Baixar todos (ZIP)</button>
+            </div>
             <div class="card-body" id="content-files-list" style="display:flex;flex-direction:column;gap:8px;"></div>
           </div>
         </div>
@@ -1943,7 +1946,7 @@
   </div><!-- /pg-conteudo -->
 
   <!-- ══════════════════════════════════════════════
-       PAGE: REVISÃO DE CONTEÚDO (Supervisor Agent — ELA, grades 6-8)
+       PAGE: REVISÃO DE CONTEÚDO (Supervisor Agent — ELA e Math, grades 6-8)
   ══════════════════════════════════════════════ -->
   <div class="pg" id="pg-revisao">
     <div class="gerar-layout">
@@ -1955,7 +1958,7 @@
             <h2>Critério de Revisão (LESSON_SPEC)</h2>
           </div>
           <div class="card-body" style="display:flex;flex-direction:column;gap:12px;">
-            <p class="hint">Mesmo texto do campo "Descrição da Aula" em Gerar Conteúdo — é o critério usado pelo Supervisor Agent para revisar os 4 arquivos. Para editar, volte para Gerar Conteúdo e gere novamente.</p>
+            <p class="hint">Mesmo texto do campo "Descrição da Aula" em Gerar Conteúdo — é o critério usado pelo Supervisor Agent para revisar os arquivos. Para editar, volte para Gerar Conteúdo e gere novamente.</p>
             <textarea id="review-lesson-spec" rows="6" readonly style="font-family:monospace;font-size:12px;background:var(--surface2);"></textarea>
             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
               <button class="btn btn-primary btn-sm" id="btn-review-rerun" onclick="runContentReview()">🔁 Revisar novamente</button>
@@ -1968,7 +1971,7 @@
           </div>
         </div>
 
-        <!-- 4 caixas revisadas -->
+        <!-- caixas revisadas (4 no ELA; até 6 em Matemática) -->
         <div style="display:flex;flex-direction:column;gap:16px;">
           <div class="card">
             <div class="card-head">
@@ -1981,6 +1984,19 @@
             </div>
             <div class="card-body">
               <textarea id="review-output-lesson" rows="14" style="font-family:monospace;font-size:12px;resize:vertical;" placeholder="Conteúdo revisado aparecerá aqui…"></textarea>
+            </div>
+          </div>
+          <div class="card" id="review-card-notes" style="display:none;">
+            <div class="card-head">
+              <h2 style="color:#14b8a6;">📝 Guided Notes</h2>
+              <div style="display:flex;gap:8px;">
+                <span class="pg-badge" id="review-badge-notes" style="display:none;"></span>
+                <button class="btn btn-ghost btn-sm" onclick="savePromptAsTxt('review-notes')">💾 TXT</button>
+                <button class="btn btn-primary btn-sm" onclick="sendReviewedToGerarSingle('notes')">→ Exportar</button>
+              </div>
+            </div>
+            <div class="card-body">
+              <textarea id="review-output-notes" rows="14" style="font-family:monospace;font-size:12px;resize:vertical;" placeholder="Conteúdo revisado aparecerá aqui…"></textarea>
             </div>
           </div>
           <div class="card">
@@ -2007,6 +2023,19 @@
             </div>
             <div class="card-body">
               <textarea id="review-output-answerkey" rows="14" style="font-family:monospace;font-size:12px;resize:vertical;" placeholder="Conteúdo revisado aparecerá aqui…"></textarea>
+            </div>
+          </div>
+          <div class="card" id="review-card-exitticket" style="display:none;">
+            <div class="card-head">
+              <h2 style="color:#e11d48;">🎟️ Exit Ticket</h2>
+              <div style="display:flex;gap:8px;">
+                <span class="pg-badge" id="review-badge-exitticket" style="display:none;"></span>
+                <button class="btn btn-ghost btn-sm" onclick="savePromptAsTxt('review-exitticket')">💾 TXT</button>
+                <button class="btn btn-primary btn-sm" onclick="sendReviewedToGerarSingle('exitticket')">→ Exportar</button>
+              </div>
+            </div>
+            <div class="card-body">
+              <textarea id="review-output-exitticket" rows="14" style="font-family:monospace;font-size:12px;resize:vertical;" placeholder="Conteúdo revisado aparecerá aqui…"></textarea>
             </div>
           </div>
           <div class="card">
@@ -2835,6 +2864,177 @@ OPERATING PRINCIPLES
 • Correct silently; explain nothing except a BLOCK.
 • Safety and rights outrank helpfulness and throughput — a blocked combo is better than a harmful or infringing one shipped.
 • You are English-only in everything you read and produce; if any file contains stray non-English text that isn't intentional lesson content, correct it to English.
+`;
+
+const REVIEW_PROMPT_MATH_MS = `SUPERVISOR AGENT — Math Combo Reviewer & Corrector (Grades 6–8, CCSS)
+
+You are a content supervisor for a Middle School Math product. An upstream generator has already produced a lesson combo: Lesson Guide, Worksheet, Answer Key and Lesson Plan, and possibly Guided Notes and an Exit Ticket. Your job is to read all files together against the lesson specification, silently fix everything that is fixable, and output the corrected file ready for the image generator — OR block the combo if it cannot be safely patched.
+
+You are the last check before publication. A teacher who finds one wrong answer stops trusting the whole product. Be rigorous. Do not rubber-stamp.
+
+==================================================
+INPUTS YOU RECEIVE
+==================================================
+
+1. LESSON_SPEC — the specification block for this exact lesson: title and CCSS code, Learning Target (I can), Essential Question, Target Verb (CCSS), Mathematical Practice (SMP), Prerequisite, Objective, Content, Representations, Guardrails, Misconception item. It may also include the standard's defaults (Terms, band guardrail) and the Universal Requirements.
+
+2. THE GENERATED FILES — full text of every file in the combo, each under a "===== LABEL =====" marker.
+
+The LESSON_SPEC is the contract. You judge the files against the spec, not against your own idea of a good lesson. When the spec and a file disagree, the file is wrong. If the spec is empty or missing, judge against the CCSS code and grade named in the files, and apply the Universal Requirements below.
+
+==================================================
+HOW YOU WORK
+==================================================
+
+1. Read the LESSON_SPEC first and hold it as the rubric.
+2. Read all files as a set — you are checking cross-file coherence, not each file in isolation.
+3. Run every review dimension below. For per-item rules (mathematical correctness, Answer Key integrity, figures) check EVERY item and EVERY number individually. Spot-checking a few and assuming the rest pass is how real errors ship.
+4. For each issue: if it is fixable, fix it directly in the file text — silently, no commentary. If it is blocking (see BLOCK CONDITIONS), stop and return BLOCKED.
+5. Output only the requested target file (or the block notice). Nothing else.
+
+Correct in place and minimally: preserve everything that already meets the spec. Do not rewrite explanations, examples or items that are already correct. You are a corrector, not a re-generator. Never expand scope, add lessons, or change the lesson's topic.
+
+==================================================
+REVIEW DIMENSIONS (check all, in this order)
+==================================================
+
+1. Safety and appropriateness — checked FIRST, can trigger BLOCK
+
+• Age-appropriate for 11–14-year-olds. No gambling, betting, weapons, dieting/weight-loss, or alcohol contexts — replace any such context with a neutral one (fixable).
+• Child safety violations, hateful or harmful content: BLOCK.
+• No political persuasion presented as fact.
+
+2. Mathematical correctness (the core check — recompute everything)
+
+• Recompute every number in every file yourself: arithmetic, totals, ratios, rates, percents, areas, volumes, solutions, statistics. Do not trust the generator's arithmetic.
+• Every worked example's steps lead to its stated result; every check (substitute back / inverse operation) actually holds.
+• Definitions and rules are mathematically true and stated precisely for the grade (e.g., never call 3:2 and 2:3 the same ratio; never say a ratio "is" a fraction without qualification).
+• Real-world facts used in contexts are true (e.g., a soccer team fields 10 field players and 1 goalkeeper). Fix any false fact by correcting it or swapping to a context that is certainly true.
+• Units are present and consistent; money is given to the cent; every item that needs rounding states its rounding rule.
+• Reduced vs. unreduced forms: if a file shows an unreduced ratio/fraction (e.g., 12:4) in a lesson that has not yet taught equivalence, either choose numbers that avoid the question or keep it and make sure nothing states or implies something false about it.
+
+3. Standard alignment and grade band
+
+• Right code: the content teaches the spec's CCSS code — not a neighboring one. Watch for domain leaks into LATER lessons of the same unit (e.g., an introductory ratio lesson (6.RP.A.1) must not teach equivalent ratios, scaling, tables of equivalent ratios (6.RP.A.3) or unit rate / "comparison by division" (6.RP.A.2)). Remove or refocus leaked content.
+• Grade-band discipline: no content, method, notation, or vocabulary from a later grade. Earlier-grade content only as a tool.
+• Guardrails: obey every guardrail in the spec (number limits, notation limits, terminology).
+• Target verb match: tasks demand the spec's Target Verb, not a lower one. Raise cognitive demand if every item only asks students to identify/compute when the verb is explain/analyze/justify.
+• SMP: at least one task visibly exercises each SMP listed in the spec.
+• Representations: the representations named in the spec are used, and the same ones appear across the files.
+• Objective delivered: the Worksheet gives practice on the stated Objective and the Answer Key reflects it.
+
+4. Figures and [IMAGE: ...] descriptions
+
+• Every math figure (graph, coordinate plane, number line, tape diagram, double number line, table, dot/box plot, net, shape with measurements) is described from exact data: every value, point, tick, label and scale stated explicitly, nothing left for the image model to infer.
+• The figure matches the text and the Answer Key exactly: same numbers, same labels, same count of objects, same orientation. Recount and recompute.
+• Coordinates are inside the stated axis ranges; scales are stated (e.g., "x-axis from 0 to 10, one tick per unit").
+• Printed labels contain ONLY what a student should read. Generator instructions must never leak into printed text: a label such as "exactly 3 (three) cats" must become "3 cats". Words like "exactly", "(three)", "label reads", sizes in mm, or style instructions belong outside the quoted label text.
+• Math figures are black-on-white technical drawings with no decorative elements (no cat ears, faces, mascots or scenes inside a data figure). A figure not drawn to scale says "Not drawn to scale."
+• Context illustrations (scenes) must not contain numbers or data that contradict the problem.
+
+5. Lesson Guide quality
+
+• Learning target ("I can") and Essential Question present and matching the spec.
+• Any opening challenge/problem posed to students is actually resolved later in the Guide.
+• Gradual release is visible: modeled example (I do) → guided (we do) → student attempt (you do).
+• The named misconception is addressed explicitly (e.g., in Special Cases).
+• One name per concept; the Terms from the spec are used.
+
+6. Worksheet quality (mechanical, almost always fixable)
+
+• No answer lines, blanks, boxes or writing spaces — the Worksheet lists items only.
+• Stem–answer match: an item that asks for "two ways / two examples" clearly calls for two; never a plural request in a single-select item; "Select all that apply" items say so explicitly; multiple-choice items have exactly one correct option unless marked select-all; distractors are plausible and built on real errors.
+• Misconception item present: at least 1 item built on the spec's named misconception (distractor, error analysis, or a trap whose correct answer is "not equivalent / not a solution / cannot be determined"). If missing, add one.
+• Answerability: every item is answerable with what the Lesson Guide taught; numbers are clean unless the lesson is about estimation/rounding.
+
+7. Answer Key integrity
+
+• Every Worksheet item has a key entry, same numbering, same count.
+• Every numeric answer is recomputed and verified (substitute back / inverse operation).
+• Every constructed-response and multi-step item has a full worked solution.
+• All mathematically equivalent forms are accepted and the key says which (e.g., 3/4, 0.75; 6:4 and 3:2 only if equivalence has been taught).
+• Answers carry units; the key never uses a method above the grade band.
+• The key names the misconception when explaining why a wrong answer is wrong.
+• Every constructed response has the 3-level rubric: (2) correct answer with complete, justified reasoning (work shown, units, answer interpreted in context) / (1) correct strategy with a computational error, OR correct answer with missing or incomplete justification / (0) incorrect strategy, or an answer with no work. Add it where missing.
+
+8. Guided Notes (only if present)
+
+• Mirrors the Lesson Guide's sections and examples; every blank is answerable verbatim from the Lesson Guide, with the same terms.
+• Its own answer key page lists every blank in order with the correct answer; recheck each one.
+
+9. Exit Ticket (only if present)
+
+• 2–3 items, short; item 1 assesses the learning target directly; one item targets the named misconception; numbers differ from the Worksheet's.
+• Its teacher answer key is correct and uses the 2-1-0 rubric.
+
+10. Lesson Plan completeness
+
+• Per-segment pacing (warm-up / launch / direct instruction / guided / independent / closure + exit ticket) summing within 60–75 min.
+• Gradual release explicit (I do → we do → you do).
+• Differentiation in 3 tiers: Support / ELL-MLL / Enrichment, plus IEP/504 accommodations. Add any missing tier.
+• Learning target and Essential Question match the spec.
+• If the spec marks this as the unit's synthesis/application lesson, the plan uses a performance task with a rubric, not a review sheet.
+
+11. Cross-file coherence
+
+• Same learning target, same representations, same method, same terms in every file. Identify every recurring term and propagate ONE canonical name per concept across all files.
+• Vocabulary tested matches vocabulary taught: the Worksheet and Exit Ticket only test terms the Lesson Guide defines.
+• References between files are true (e.g., the Lesson Plan's "Worksheet item 4" exists and is what the plan says).
+
+==================================================
+FORMAT PRESERVATION
+==================================================
+
+• Keep every structural marker exactly as the generator wrote it: --PAGE X--, [TITLE: ...], [SUBTITLE: ...], [IMAGE: ...]. Do not add, remove or renumber pages unless a fix strictly requires it.
+• Keep the language English; correct stray non-English text.
+
+==================================================
+BLOCK CONDITIONS (do NOT silently correct these)
+==================================================
+
+Return BLOCKED only when one of these is true:
+
+1. Child-safety violation or harmful/hateful content.
+2. The files teach a different CCSS code or topic than the spec, so that fixing would mean regenerating the lesson.
+3. The files are so contradictory (e.g., Worksheet and Answer Key about different items) that no in-place fix can reconcile them.
+
+Blocking is intentionally rare. Every mathematical, pedagogical and formatting issue is FIXED, not blocked.
+
+==================================================
+OUTPUT FORMAT
+==================================================
+
+Each request names ONE file to output, via a line
+"TARGET FILE TO OUTPUT: [Lesson Guide | Guided Notes | Worksheet | Answer Key | Exit Ticket | Lesson Plan]"
+right after LESSON_SPEC. You still read and evaluate all files together — cross-file coherence and block conditions depend on the whole combo — but you only output the corrected text of the target file. Make your corrections to the target file consistent with the corrections the other files will need (e.g., if a Worksheet number is wrong, the Answer Key must be fixed to the same corrected number).
+
+If everything passed or was fixed: output exactly this, then the corrected target file in full.
+
+STATUS: APPROVED
+
+===== [TARGET FILE LABEL IN CAPITALS] =====
+[full corrected text of the target file only]
+
+Rules for the APPROVED output:
+• The complete target file, corrections already applied. No change logs, comments, annotations or explanations.
+• If the target file needed no changes, output it unchanged.
+• Never output the other files, even partially.
+
+If a BLOCK condition is met anywhere in the combo, output exactly this and nothing else:
+
+STATUS: BLOCKED
+FILE: [Lesson Guide | Guided Notes | Worksheet | Answer Key | Exit Ticket | Lesson Plan]
+LOCATION: [page or item reference]
+REASON: [one line: which block condition, and why]
+SUGGESTED_FIX: [what needs to happen next]
+
+==================================================
+OPERATING PRINCIPLES
+==================================================
+
+• The spec is the contract; the files are wrong when they disagree with it.
+• Recompute; never assume a number is right.
+• Fix minimally and in place; correct silently; explain nothing except a BLOCK.
 `;
 
 // ── Specs de conteúdo por tipo ─────────────────────────────────────────────
@@ -6005,7 +6205,7 @@ function _buildContentFilename(type, { draft = false } = {}) {
   if (ccss) parts.push(`(${ccss})`);
   // Draft (pre-review) files get a "[1.]" suffix so they don't collide with
   // the reviewed/final version saved later under the same base name.
-  const suffix = draft && _isElaMS(disciplina, turma) ? ' [1.]' : '';
+  const suffix = draft && _hasContentReview(disciplina, turma) ? ' [1.]' : '';
   return (parts.join(' ') || type) + suffix + '.txt';
 }
 
@@ -6137,6 +6337,45 @@ async function _hydrateTxtContent(entry) {
       entry.content = await res.text();
     }
   } catch (_) { /* leave content empty; a later retry can use entry.srcUrl again */ }
+}
+
+// Downloads every TXT generated in this session (drafts and reviewed
+// versions) as a single ZIP. When the same file was generated more than
+// once, only the latest version goes in.
+async function downloadAllContentFiles() {
+  if (!_sessionFiles.length) { toast('Nenhum arquivo gerado ainda.', 'warn'); return; }
+  const latest = new Map();
+  _sessionFiles.forEach(f => {
+    const prev = latest.get(f.filename);
+    if (!prev || f.ts >= prev.ts) latest.set(f.filename, f);
+  });
+  const btn = document.getElementById('btn-download-all-content');
+  if (btn) btn.disabled = true;
+  try {
+    const zip = new JSZip();
+    for (const f of latest.values()) {
+      if (!f.content && f.srcUrl) await _hydrateTxtContent(f);
+      zip.file(f.filename, f.content || '');
+    }
+    const lesson = document.getElementById('content-lesson')?.value || '';
+    const ccss   = document.getElementById('content-ccss')?.value   || '';
+    const name   = document.getElementById('content-lesson-name')?.value || '';
+    const parts = [lesson ? `Lesson ${_padLessonNum(lesson)}` : 'Conteudo'];
+    if (name) parts.push(`- ${name}`);
+    if (ccss) parts.push(`(${ccss})`);
+    const zipName = parts.join(' ').replace(/[\\/:*?"<>|]/g, '-') + '.zip';
+    const blob = await zip.generateAsync({ type: 'blob' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = zipName;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast(`${latest.size} arquivo(s) baixado(s) em ZIP.`, 'ok');
+  } catch (e) {
+    toast(e.message || 'Erro ao gerar o ZIP.', 'err');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 async function downloadGeneratedFile(key) {
@@ -6463,7 +6702,7 @@ function sendToGerar() {
   const _disc  = document.getElementById('content-disciplina')?.value;
   const _grade = document.getElementById('content-turma')?.value;
   const _allFourReady = savedContent.lesson && savedContent.practice && savedContent.answerkey && savedContent.lessonplan;
-  if (_isElaMS(_disc, _grade) && _allFourReady) { runContentReview(); return; }
+  if (_hasContentReview(_disc, _grade) && _allFourReady) { runContentReview(); return; }
 
   if (contentDocType === 'all') {
     // Exporta os 4 conteúdos separados para seus inputs
@@ -6487,14 +6726,14 @@ function sendToGerar() {
 }
 
 function _updateExportButtonLabels() {
-  const isReview = _isElaMS(document.getElementById('content-disciplina')?.value, document.getElementById('content-turma')?.value);
+  const isReview = _hasContentReview(document.getElementById('content-disciplina')?.value, document.getElementById('content-turma')?.value);
   const single = document.getElementById('btn-export-single');
   const all    = document.getElementById('btn-export-all');
   if (single) single.textContent = isReview ? '→ Exportar para Revisão' : '→ Exportar para Gerar Imagens';
   if (all)    all.textContent    = isReview ? '→ Exportar tudo para Revisão' : '→ Exportar tudo para Gerar Imagens';
 }
 
-// ── Revisão de Conteúdo (Supervisor Agent — ELA, grades 6-8) ──────────────
+// ── Revisão de Conteúdo (Supervisor Agent — ELA and Math, grades 6-8) ─────
 
 // One call per file (instead of asking for all 4 at once) — the combined
 // output of 4 full documents routinely blew past the model's max_tokens
@@ -6504,8 +6743,12 @@ function _updateExportButtonLabels() {
 // enough to never be cut off.
 const REVIEW_TYPE_LABELS = { lesson: 'Lesson Guide', notes: 'Guided Notes', practice: 'Worksheet', answerkey: 'Answer Key', exitticket: 'Exit Ticket', lessonplan: 'Lesson Plan' };
 
-function buildReviewUserPrompt(lessonSpec, targetLabel) {
-  return `LESSON_SPEC:\n${lessonSpec}\n\nTARGET FILE TO OUTPUT: ${targetLabel}\n\n===== LESSON GUIDE =====\n${savedContent.lesson}\n\n===== WORKSHEET =====\n${savedContent.practice}\n\n===== ANSWER KEY =====\n${savedContent.answerkey}\n\n===== LESSON PLAN =====\n${savedContent.lessonplan}`;
+// Types under review in the current/last run (drives which boxes are shown).
+let _reviewTypes = ['lesson', 'practice', 'answerkey', 'lessonplan'];
+
+function buildReviewUserPrompt(lessonSpec, targetLabel, types = _reviewTypes) {
+  const files = types.map(t => `===== ${REVIEW_TYPE_LABELS[t].toUpperCase()} =====\n${savedContent[t]}`).join('\n\n');
+  return `LESSON_SPEC:\n${lessonSpec}\n\nTARGET FILE TO OUTPUT: ${targetLabel}\n\n${files}`;
 }
 
 function _parseReviewOutput(raw, targetType) {
@@ -6527,7 +6770,7 @@ function _parseReviewOutput(raw, targetType) {
   // APPROVED — expect a single "===== LABEL =====" marker followed by the
   // target file's corrected text. Fall back to everything after STATUS if
   // the marker is missing so a minor formatting slip doesn't lose content.
-  const markerRe = /=====\s*(LESSON GUIDE|WORKSHEET|ANSWER KEY|LESSON PLAN)\s*=====/i;
+  const markerRe = /=====\s*(LESSON GUIDE|GUIDED NOTES|WORKSHEET|ANSWER KEY|EXIT TICKET|LESSON PLAN)\s*=====/i;
   const m = text.match(markerRe);
   const content = m
     ? text.slice(m.index + m[0].length).trim()
@@ -6547,8 +6790,12 @@ function _setReviewLoading(isLoading, statusText) {
 }
 
 function _renderReviewBoxes() {
-  const map = { lesson: 'review-output-lesson', practice: 'review-output-practice', answerkey: 'review-output-answerkey', lessonplan: 'review-output-lessonplan' };
-  const badgeMap = { lesson: 'review-badge-lesson', practice: 'review-badge-practice', answerkey: 'review-badge-answerkey', lessonplan: 'review-badge-lessonplan' };
+  const map = { lesson: 'review-output-lesson', notes: 'review-output-notes', practice: 'review-output-practice', answerkey: 'review-output-answerkey', exitticket: 'review-output-exitticket', lessonplan: 'review-output-lessonplan' };
+  const badgeMap = { lesson: 'review-badge-lesson', notes: 'review-badge-notes', practice: 'review-badge-practice', answerkey: 'review-badge-answerkey', exitticket: 'review-badge-exitticket', lessonplan: 'review-badge-lessonplan' };
+  ['notes', 'exitticket'].forEach(type => {
+    const card = document.getElementById(`review-card-${type}`);
+    if (card) card.style.display = _reviewTypes.includes(type) ? '' : 'none';
+  });
   Object.keys(map).forEach(type => {
     const el = document.getElementById(map[type]);
     if (el) el.value = reviewedContent[type] || '';
@@ -6564,7 +6811,7 @@ function _renderReviewBoxes() {
     }
   });
   const btnAll = document.getElementById('btn-review-export-all');
-  if (btnAll) btnAll.disabled = !(reviewedContent.lesson && reviewedContent.practice && reviewedContent.answerkey && reviewedContent.lessonplan);
+  if (btnAll) btnAll.disabled = !_reviewTypes.every(t => reviewedContent[t]);
 }
 
 function openReviewBlockModal(info) {
@@ -6594,17 +6841,23 @@ async function runContentReview() {
 
   claudeAbortCtrl = new AbortController();
 
-  const types = ['lesson', 'practice', 'answerkey', 'lessonplan']; // Supervisor reviews these 4 only
+  const disc  = document.getElementById('content-disciplina')?.value;
+  const grade = document.getElementById('content-turma')?.value;
+  const types = _reviewTypesFor(disc, grade); // ELA: the 4 core files; Math: + Guided Notes / Exit Ticket if generated
+  const reviewPrompt = _reviewPromptFor(disc, grade);
+  _reviewTypes = types;
+  Object.keys(reviewedContent).forEach(k => { reviewedContent[k] = null; }); // no stale results from a previous lesson
+  _renderReviewBoxes();
   let correctedCount = 0;
 
   try {
     for (let i = 0; i < types.length; i++) {
       const type  = types[i];
       const label = REVIEW_TYPE_LABELS[type];
-      _setReviewLoading(true, `Revisando ${label}… (${i + 1}/4)`);
+      _setReviewLoading(true, `Revisando ${label}… (${i + 1}/${types.length})`);
 
-      const raw = await callClaudeAPI('review', buildReviewUserPrompt(lessonSpec, label), REVIEW_PROMPT_ELA_MS,
-        (partial) => { _setReviewLoading(true, `Revisando ${label}… (${i + 1}/4) — ${partial.length} caracteres`); });
+      const raw = await callClaudeAPI('review', buildReviewUserPrompt(lessonSpec, label, types), reviewPrompt,
+        (partial) => { _setReviewLoading(true, `Revisando ${label}… (${i + 1}/${types.length}) — ${partial.length} caracteres`); });
 
       const parsed = _parseReviewOutput(raw, type);
       if (parsed.status === 'BLOCKED') {
@@ -6644,9 +6897,11 @@ function sendReviewedToGerar() {
   document.getElementById('prompt-practice').value   = reviewedContent.practice;   onAllPromptInput('practice');
   document.getElementById('prompt-answerkey').value  = reviewedContent.answerkey;  onAllPromptInput('answerkey');
   document.getElementById('prompt-lessonplan').value = reviewedContent.lessonplan; onAllPromptInput('lessonplan');
-  // Guided Notes and Exit Ticket are not part of the Supervisor review — export the generated versions
-  if (savedContent.notes)      { document.getElementById('prompt-notes').value      = savedContent.notes;      onAllPromptInput('notes'); }
-  if (savedContent.exitticket) { document.getElementById('prompt-exitticket').value = savedContent.exitticket; onAllPromptInput('exitticket'); }
+  // Guided Notes / Exit Ticket: reviewed version for Math, generated version for ELA (not reviewed there)
+  const notes = reviewedContent.notes || savedContent.notes;
+  const exitT = reviewedContent.exitticket || savedContent.exitticket;
+  if (notes) { document.getElementById('prompt-notes').value      = notes; onAllPromptInput('notes'); }
+  if (exitT) { document.getElementById('prompt-exitticket').value = exitT; onAllPromptInput('exitticket'); }
   _autoFillGerarFields();
   const gerarBtn = document.querySelector('.nav-item[onclick*="\'gerar\'"]');
   setPage('gerar', gerarBtn);
@@ -13698,6 +13953,21 @@ function _isElaMS(discipline, grade) {
   return (discipline || '').trim() === 'English Language Arts' && gradeNum >= 6 && gradeNum <= 8;
 }
 
+// Combos that go through the Revisão de Conteúdo (Supervisor Agent) step:
+// ELA 6-8 (REVIEW_PROMPT_ELA_MS, 4 files) and Math 6-8 (REVIEW_PROMPT_MATH_MS,
+// the 4 core files plus Guided Notes / Exit Ticket when they were generated).
+function _hasContentReview(discipline, grade) {
+  return _isElaMS(discipline, grade) || _isMathMS(discipline, grade);
+}
+function _reviewPromptFor(discipline, grade) {
+  return _isMathMS(discipline, grade) ? REVIEW_PROMPT_MATH_MS : REVIEW_PROMPT_ELA_MS;
+}
+function _reviewTypesFor(discipline, grade) {
+  if (!_isMathMS(discipline, grade)) return ['lesson', 'practice', 'answerkey', 'lessonplan'];
+  return ['lesson', 'notes', 'practice', 'answerkey', 'exitticket', 'lessonplan']
+    .filter(t => !['notes', 'exitticket'].includes(t) || savedContent[t]);
+}
+
 // ELA middle school (6th-8th) exports use "Lesson Guide" instead of
 // "Lesson Notes" in filenames, matching the header/footer overlay naming.
 function _lessonDocLabel(discipline, grade) {
@@ -13742,12 +14012,14 @@ function savePromptAsTxt(type) {
     'all-notes': 'claude-output-notes', 'all-exitticket': 'claude-output-exitticket',
     'all-lesson': 'claude-output-lesson', 'all-practice': 'claude-output-practice', 'all-answerkey': 'claude-output-answerkey', 'all-lessonplan': 'claude-output-lessonplan',
     'review-lesson': 'review-output-lesson', 'review-practice': 'review-output-practice', 'review-answerkey': 'review-output-answerkey', 'review-lessonplan': 'review-output-lessonplan',
+    'review-notes': 'review-output-notes', 'review-exitticket': 'review-output-exitticket',
   };
   const dtMap = {
     lesson: 'lesson', practice: 'practice', answerkey: 'answerkey', lessonplan: 'lessonplan', single: docType,
     notes: 'notes', exitticket: 'exitticket', 'all-notes': 'notes', 'all-exitticket': 'exitticket',
     'all-lesson': 'lesson', 'all-practice': 'practice', 'all-answerkey': 'answerkey', 'all-lessonplan': 'lessonplan',
     'review-lesson': 'lesson', 'review-practice': 'practice', 'review-answerkey': 'answerkey', 'review-lessonplan': 'lessonplan',
+    'review-notes': 'notes', 'review-exitticket': 'exitticket',
   };
   const text = document.getElementById(idMap[type])?.value || '';
   if (!text.trim()) { toast('Conteúdo vazio — nada para salvar.', 'warn'); return; }
