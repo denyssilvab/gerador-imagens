@@ -382,7 +382,7 @@
     .s-skip { background: rgba(107,116,143,.15); color: var(--muted); }
 
     .icard-preview {
-      aspect-ratio: 1055 / 1491;
+      aspect-ratio: 1088 / 1408;
       background: #090c14;
       display: flex;
       align-items: center;
@@ -1195,7 +1195,7 @@
       display: flex; flex-direction: column; align-items: center; gap: 16px; background: #1a1a2e;
     }
     .combinar-pdf-page {
-      width: 100%; max-width: 480px; aspect-ratio: 210/297;
+      width: 100%; max-width: 480px; aspect-ratio: 8.5/11;
       background: white; box-shadow: 0 4px 20px rgba(0,0,0,.5); border-radius: 2px; overflow: hidden; flex-shrink: 0;
       position: relative; cursor: grab; user-select: none;
       border: 2px solid transparent; transition: opacity .15s, border-color .15s;
@@ -2403,7 +2403,8 @@
                 <div class="fg">
                   <label>Resolução</label>
                   <select id="resolution-openai" style="font-size:12px;padding:6px 8px;">
-                    <option value="1056x1488" selected>A4 ⭐</option>
+                    <option value="1088x1408" selected>US Letter ⭐</option>
+                    <option value="1056x1488">A4</option>
                     <option value="1024x1536">Portrait</option>
                     <option value="1024x1024">Square</option>
                     <option value="1536x1024">Land.</option>
@@ -2444,7 +2445,8 @@
                 <div class="fg">
                   <label>Proporção</label>
                   <select id="resolution-replicate" style="font-size:12px;padding:6px 8px;">
-                    <option value="2:3" selected>2:3 ⭐</option>
+                    <option value="3:4" selected>3:4 (Letter) ⭐</option>
+                    <option value="2:3">2:3</option>
                     <option value="1:1">1:1</option>
                     <option value="3:2">3:2</option>
                     <option value="9:16">9:16</option>
@@ -3201,7 +3203,7 @@ The generated lesson must:
 - Create content suitable for a 45-50 minute lesson.
 - Be usable as the foundation for practice activities, slides, and
   lesson plans.
-- Respect A4 page distribution and visual balance.
+- Respect US Letter page distribution and visual balance.
 - Specify professional visual elements only when they improve
   understanding.
 
@@ -3328,7 +3330,7 @@ Generate pages using:
 
 \`--PAGE X--\`
 
-Content must respect A4 proportions.
+Content must respect US Letter proportions.
 
 Reference distribution:
 
@@ -3515,7 +3517,7 @@ A LESSON that:
 - An American teacher understands in 15 minutes
 - Script for 45-50 minute lesson
 - Base for Worksheet, Slides, Lesson Plan
-- Ready for A4 printing at 300 DPI
+- Ready for US Letter printing at 300 DPI
 
 ---
 
@@ -4035,7 +4037,7 @@ A document that:
 - Difficulty progression
 - 100% American context
 - Ready to pass to the image generation API
-- Ready for A4 printing at 300 DPI
+- Ready for US Letter printing at 300 DPI
 - Complements the corresponding LESSON`,
 
 // Dedicated Answer Key content meta prompt (Math). A standalone document —
@@ -4130,7 +4132,7 @@ A document that:
 - No fillable answer spaces
 - Each page ~180-240mm of content
 - Ready to pass to the image generation API
-- Ready for A4 printing at 300 DPI`,
+- Ready for US Letter printing at 300 DPI`,
 
 lessonplan: `# You are a CCSS (Common Core State Standards) instructional expert and need to create a complete Lesson Plan based on the provided Student Lesson Guide and Worksheet.
 
@@ -5317,7 +5319,7 @@ Before completing the Lesson Plan, verify that:
 
 - the Lesson Plan remains within the 18-page limit while ideally fitting between 12 and 15 pages;
 
-- the completed Lesson Plan is ready for professional A4 page layout at 300 DPI.
+- the completed Lesson Plan is ready for professional US Letter page layout at 300 DPI.
 
 ==================================================
 EXPECTED RESULT
@@ -5345,7 +5347,7 @@ Generate a Lesson Plan that:
 
 - resembles the Teacher Edition of a professionally published American middle school curriculum;
 
-- is ready for professional A4 page layout at 300 DPI.`,
+- is ready for professional US Letter page layout at 300 DPI.`,
 
 notes: `# OVERVIEW
 
@@ -5512,7 +5514,7 @@ The section headings simply continue in order.
   Lesson Guide
 - Try It problems with white space for work
 - Last page: numbered answer key for every blank and Try It
-- 100% in English, ready for the image generation API and A4 printing`,
+- 100% in English, ready for the image generation API and US Letter printing`,
 
 exitticket: `# OVERVIEW
 
@@ -5625,7 +5627,7 @@ Next steps:
 - Page 1: title, lesson topic, Name, learning target, 2-3 items
 - Page 2: answer key with the 2-1-0 rubric, misconception named, next steps
 - New numbers and contexts, aligned to the learning target and grade band
-- 100% in English, ready for the image generation API and A4 printing`,
+- 100% in English, ready for the image generation API and US Letter printing`,
 
 all: `You are an expert {{GRADE}} {{SUBJECT}} educator. Generate a complete lesson package.
 
@@ -6038,7 +6040,7 @@ Generate a worksheet that:
 - contains no response spaces;
 - maintains logical difficulty progression;
 - is ready for image generation;
-- is ready for professional A4 page layout at 300 DPI;
+- is ready for professional US Letter page layout at 300 DPI;
 - begins immediately with instructional content;
 - does not generate internal worksheet titles because document identification is provided externally;
 - behaves as one continuous worksheet across every page.`,
@@ -6123,7 +6125,7 @@ Generate an Answer Key that:
 - never reproduces the worksheet's activity text, passages, or options;
 - is entirely in English;
 - is ready for image generation;
-- is ready for professional A4 page layout at 300 DPI;
+- is ready for professional US Letter page layout at 300 DPI;
 - has no title, heading, or label anywhere — starts directly with item 1;
 - behaves as one continuous document across every page.`,
 };
@@ -9837,8 +9839,7 @@ async function _buildPdfBytes(items, progElId) {
     const pdfImg = imgData.fmt === 'jpeg'
       ? await pdfDoc.embedJpg(imgData.bytes)
       : await pdfDoc.embedPng(imgData.bytes);
-    const page = pdfDoc.addPage([595.28, 841.89]);
-    page.drawImage(pdfImg, { x: 0, y: 0, width: 595.28, height: 841.89 });
+    _addLetterPage(pdfDoc, pdfImg);
   }
   return pdfDoc.save({ useObjectStreams: false });
 }
@@ -9964,7 +9965,7 @@ function syncCfg(field) {
 // ── Specs por tipo ─────────────────────────────────────────────────────────
 
 const SPECS = {
-lesson: `# FORMAT: A4 (210mm × 297mm), 300 DPI
+lesson: `# FORMAT: US Letter (8.5 in × 11 in), 300 DPI
 
 CRITICAL — Header and footer are added programmatically after
 generation. DO NOT draw headers, footers, page borders or side lines of
@@ -10472,7 +10473,7 @@ Do NOT add:
 
 The title appears only on page 1.`,
 
-practice: `# FORMAT: A4 (210mm × 297mm), 300 DPI
+practice: `# FORMAT: US Letter (8.5 in × 11 in), 300 DPI
 
 ## CRITICAL
 - Header and footer are added programmatically after generation.
@@ -10520,9 +10521,9 @@ If the page content is limited, meaning it's not enough to fill the entire page,
 - It is forbidden to increase the font size of the title beyond the stipulated size.
 
 ### EXAMPLE:
-- Page with 240 mm of content → Fills the page naturally.
-- Page with 180 mm of content → Leaves 67 mm blank at the end of the page, after the content (correct, do not fill).
-- Page with 120 mm of content → Leaves 127 mm blank at the end of the page, after the content (correct, do not fill).
+- Page with 225 mm of content → Fills the page naturally.
+- Page with 180 mm of content → Leaves 45 mm blank at the end of the page, after the content (correct, do not fill).
+- Page with 120 mm of content → Leaves 105 mm blank at the end of the page, after the content (correct, do not fill).
 
 ## CRITICAL: NO RESPONSE SPACES
 
@@ -10769,7 +10770,7 @@ Then on PAGE 2:
 // section — see the CONTENT_SPECS.answerkey meta prompt for why this split
 // exists (the combined document was causing the model to duplicate
 // questions instead of writing answers).
-answerkey: `# FORMAT: A4 (210mm × 297mm), 300 DPI
+answerkey: `# FORMAT: US Letter (8.5 in × 11 in), 300 DPI
 
 ## CRITICAL
 - Header and footer are added programmatically after generation.
@@ -10856,7 +10857,7 @@ Example:
 - Do NOT add unit, lesson number, or CCSS code anywhere
 - Do NOT collapse back to a single column`,
 
-lessonplan: `# FORMAT: A4 (210 mm × 297 mm), 300 DPI
+lessonplan: `# FORMAT: US Letter (8.5 in × 11 in), 300 DPI
 
 ==================================================
 SOURCE FIDELITY (ABSOLUTE — HIGHEST PRIORITY)
@@ -11089,7 +11090,7 @@ Before finalizing, verify that:
 EXPECTED RESULT
 ==================================================
 
-Generate a Lesson Plan layout that renders the source faithfully — adding and inventing nothing — respecting its --PAGE X-- markers as exact page boundaries, using restrained typography and Editorial Purple headings instead of boxes or decoration, rendering only the callouts the source marks, and leaving trailing white space where a source page is short. Fully prepared for professional A4 printing at 300 DPI.
+Generate a Lesson Plan layout that renders the source faithfully — adding and inventing nothing — respecting its --PAGE X-- markers as exact page boundaries, using restrained typography and Editorial Purple headings instead of boxes or decoration, rendering only the callouts the source marks, and leaving trailing white space where a source page is short. Fully prepared for professional US Letter printing at 300 DPI.
 
 ==================================================
 END OF LAYOUT RULES
@@ -11097,7 +11098,7 @@ END OF LAYOUT RULES
 
 // Dedicated Worksheet layout spec for ELA, middle school (6th-8th) only.
 // Math and all other grade bands keep using SPECS.practice above.
-practice_ela_ms: `# FORMAT: A4 (210mm × 297mm), 300 DPI
+practice_ela_ms: `# FORMAT: US Letter (8.5 in × 11 in), 300 DPI
 
 ==================================================
 DOCUMENT STRUCTURE
@@ -11743,7 +11744,7 @@ Instead, it should reflect the quality, consistency, and visual language of a pr
 // practice_ela_ms (same publication family) but is its own standalone
 // document — see CONTENT_SPECS.answerkey_ela_ms for why this is split
 // out from the worksheet rather than trailing pages of it.
-answerkey_ela_ms: `# FORMAT: A4 (210mm × 297mm), 300 DPI
+answerkey_ela_ms: `# FORMAT: US Letter (8.5 in × 11 in), 300 DPI
 
 ==================================================
 DOCUMENT STRUCTURE
@@ -14233,6 +14234,17 @@ function sendUpscaledToCombinar() {
   toast(`${added} imagem${added !== 1 ? 'ns' : ''} enviada${added !== 1 ? 's' : ''} para Combinar!`, 'ok');
 }
 
+// PDF page in US Letter (8.5 × 11 in = 612 × 792 pt). A Letter image fills
+// it; an older A4 image is fitted whole and centered, never stretched.
+function _addLetterPage(pdfDoc, pdfImg) {
+  const PW = 612, PH = 792;
+  const page = pdfDoc.addPage([PW, PH]);
+  const k = Math.min(PW / pdfImg.width, PH / pdfImg.height);
+  let w = pdfImg.width * k, h = pdfImg.height * k;
+  if (Math.abs(w - PW) < 8 && Math.abs(h - PH) < 8) { w = PW; h = PH; }
+  page.drawImage(pdfImg, { x: (PW - w) / 2, y: (PH - h) / 2, width: w, height: h });
+}
+
 // Detecta PNG/JPEG pelos magic bytes; converte WebP/outros via canvas → PNG
 function imgBytesForPdf(url) {
   if (url.startsWith('data:')) {
@@ -14596,7 +14608,7 @@ async function applyHeaderFooter(dataUrl, headerText, footerText, type, opts = {
       const ctx = cv.getContext('2d');
 
       const mx = mm => W * mm / 210;
-      const my = mm => H * mm / 297;
+      const my = mm => W * mm / 210; // same scale as mx: header/footer keep their shape on Letter or A4 pages
       const mpt = p => W * p / 595.28;
       const lw = mpt(2);
 
@@ -14957,8 +14969,7 @@ async function _buildPDF(keys, version) {
       const pdfImg = imgData.fmt === 'jpeg'
         ? await pdfDoc.embedJpg(imgData.bytes)
         : await pdfDoc.embedPng(imgData.bytes);
-      const page = pdfDoc.addPage([595.28, 841.89]);
-      page.drawImage(pdfImg, { x: 0, y: 0, width: 595.28, height: 841.89 });
+      _addLetterPage(pdfDoc, pdfImg);
     }
 
     document.getElementById('pdf-prog').textContent = 'Finalizando e baixando…';
@@ -15046,9 +15057,10 @@ function loadSettings() {
     if (s.textEffort != null && document.querySelector(`#claude-effort option[value="${CSS.escape(s.textEffort)}"]`)) set('claude-effort', s.textEffort);
     onModelChange();
     onTextModelChange();
-    set('resolution-openai', s.resolutionOpenai);
+    // US Letter became the default page size — move saved A4/2:3 settings to it.
+    set('resolution-openai', s.resolutionOpenai === '1056x1488' ? '1088x1408' : s.resolutionOpenai);
     set('model-replicate', s.modelReplicate);
-    set('resolution-replicate', s.resolutionReplicate);
+    set('resolution-replicate', s.resolutionReplicate === '2:3' ? '3:4' : s.resolutionReplicate);
     set('prompt', s.prompt);
     set('prompt-lesson', s.promptLesson);
     set('prompt-practice', s.promptPractice);
