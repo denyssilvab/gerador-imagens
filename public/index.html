@@ -3074,7 +3074,7 @@ REVIEW DIMENSIONS (check all, in this order)
 • Printed labels contain ONLY what a student should read. Generator instructions must never leak into the quoted label text: a label written as "exactly 3 (three) cats" must become "3 cats". Words like "exactly", "(three)", "label reads", sizes in mm, or style instructions belong outside the quotes.
 • Counts OUTSIDE the quotes are instructions to the image model, not printed text — keep them, and add them where missing. "Top row labeled "Flour": exactly 3 (three) squares" is correct and must NOT be shortened to "3 squares": the spelled-out "exactly N (word)" form is what keeps the image model from drawing the wrong number of objects.
 • In a Worksheet or Exit Ticket figure, the value the student must find is never labeled (a double number line for "find the cost of 1 notebook" labels $0 and $20, not $5). The description says only what to draw — no contradictory or self-correcting sentences ("The only unlabeled position is … shown as labeled above").
-• Math figures are black-on-white technical drawings with no decorative elements (no cat ears, faces, mascots or scenes inside a data figure). A figure not drawn to scale says "Not drawn to scale."
+• Math figures are black-on-white technical drawings with no decorative elements (no cat ears, faces, mascots or scenes inside a data figure). Exception: objects the text names by color (red tokens, blue tiles) are described in those colors, each group labeled with its name and count — black or empty circles standing in for "red"/"blue" are a defect. A figure not drawn to scale says "Not drawn to scale."
 • Context illustrations (scenes) must not contain numbers or data that contradict the problem.
 
 5. Lesson Guide quality
@@ -3345,7 +3345,7 @@ Light page: 150-180mm content
 
 Normal page: 180-220mm content
 
-Dense page: 220-240mm maximum
+Dense page: 205-225mm maximum
 
 Never exceed 250mm. (Exception: characters in image descriptions tagged
 with [IMAGE] do not count toward the page body character count, as they
@@ -3399,7 +3399,7 @@ If content exceeds limits, divide into additional pages.
 
 **Location:** PAGE 3-4 (can occupy 1-2 pages)
 
-**Distribution:** 200-230mm per page
+**Distribution:** 185-215mm per page
 - Title: "The Standard Method" OR "Writing Expressions Step by Step"
 - Structured steps (3-5 steps = 1 page; 6+ = 2 pages)
 - Mandatory BOX for 4+ steps
@@ -3516,7 +3516,7 @@ imply an approximate amount ("basket", "pile", "handful") — use "row of" /
 A LESSON that:
 - Divided into pages with --PAGE X--
 - 100% IN ENGLISH
-- Balanced content (150-220mm per page, maximum 240mm)
+- Balanced content (140-205mm per page, maximum 225mm)
 - Each page with 15-20mm visual breathing room
 - Boxes only in 4 specific cases
 - Detailed images when used (80-100mm, not thumbnails)
@@ -3823,7 +3823,7 @@ Lesson Topic: Subject here
 Considerations:
 
 - Not every open-ended question needs subquestions. It can be just a simple statement.
-- Distribution of questions per page: (~180-240mm of content)
+- Distribution of questions per page: (~165-225mm of content)
 - Questions numbered 1, 2, 3, etc.
 - Multiple choice options in a), b), c), d)
 
@@ -4040,7 +4040,7 @@ A document that:
 - Mixes multiple formats
 - Specifies [IMAGE: ...] ONLY when essential
 - No space for answers
-- Each page ~180-240mm of content
+- Each page ~165-225mm of content
 - Difficulty progression
 - 100% American context
 - Ready to pass to the image generation API
@@ -4102,7 +4102,7 @@ is the single most important failure mode to avoid here.
 
 Considerations:
 
-- Distribute answers across pages naturally (~180-240mm of content per page); leave blank space rather than compressing or stretching content to fill a page.
+- Distribute answers across pages naturally (~165-225mm of content per page); leave blank space rather than compressing or stretching content to fill a page.
 - Answers may vary in length — a one-line answer and a multi-step worked solution can both appear naturally.
 - Multiple choice answers should state the correct letter AND briefly explain why the other options are wrong when that adds instructional value.
 
@@ -4137,7 +4137,7 @@ A document that:
 - No title, heading, or label of any kind — starts directly with item 1
 - 100% in English
 - No fillable answer spaces
-- Each page ~180-240mm of content
+- Each page ~165-225mm of content
 - Ready to pass to the image generation API
 - Ready for US Letter printing at 300 DPI`,
 
@@ -5504,7 +5504,7 @@ Summary: ...
 
 Generate pages using \`--PAGE X--\`.
 
-- Each page ~170-230mm of content; never exceed 240mm.
+- Each page ~160-215mm of content; never exceed 225mm.
 - Count each Try It problem as its text plus ~45mm of work space.
 - Leave blank space at the bottom of a page rather than compressing or
   stretching content.
@@ -5888,7 +5888,7 @@ Never restart numbering because of a page break.
 
 Distribute questions naturally across pages.
 
-Target approximately 180-240 mm of printable content per page.
+Target approximately 165-225 mm of printable content per page.
 
 If page content occupies less than approximately 120 mm,
 
@@ -6114,7 +6114,7 @@ Never write "Answer Key", "Answer Key (continued)", "Answers", "Page 2", "Part 2
 
 ## PAGE DISTRIBUTION
 
-Distribute answers naturally across pages. Target approximately 180-240 mm of printable content per page. If page content occupies less than approximately 120 mm, leave the remaining space blank — do not create unnecessary elaboration merely to fill the page. Do not compress content to avoid page breaks.
+Distribute answers naturally across pages. Target approximately 165-225 mm of printable content per page. If page content occupies less than approximately 120 mm, leave the remaining space blank — do not create unnecessary elaboration merely to fill the page. Do not compress content to avoid page breaks.
 
 ---
 
@@ -6216,7 +6216,7 @@ The user input usually contains the lesson's specification block. Follow every f
 8. Answer Key integrity: every numeric answer is computed and verified (substitute back, or check with the inverse operation); every constructed-response and multi-step item has a full worked solution; all mathematically equivalent forms are accepted and the key says which (e.g., 3/4, 0.75); answers carry units; the key never uses a method above the grade band. Every item has exactly one reading: if the key has to discuss another way to read the question ("in all" could mean 2 + 4 batches), rewrite the item so only one reading is possible.
 9. Grade-band discipline ({{GRADE}}): no content, method, notation, or vocabulary from a later grade. Earlier-grade content appears only as a tool.
 10. Number design: numbers are chosen on purpose so answers are clean, unless the lesson is about estimation or rounding. Money is given to the cent. Every item states its rounding rule when rounding is needed. Contexts are realistic for {{GRADE}} students; no gambling, betting, weapons, dieting/weight-loss, or alcohol contexts.
-11. Figures: every graph, number line, diagram, net, or geometric figure is described from exact data (coordinates/measurements), fully labeled, and matches the numbers in the text. A figure not drawn to scale says "Not drawn to scale." An [IMAGE] description says only what to draw — never name an element and then say it is not used.
+11. Figures: every graph, number line, diagram, net, or geometric figure is described from exact data (coordinates/measurements), fully labeled, and matches the numbers in the text. When the text names objects by color (red tokens, blue tiles), the [IMAGE] description draws them in those colors ("exactly 4 (four) red filled circles"), each group labeled with its name and count; never black or empty circles standing in for a named color. A figure not drawn to scale says "Not drawn to scale." An [IMAGE] description says only what to draw — never name an element and then say it is not used.
 12. Scaling with clean numbers: doubling, halving or any simplification uses numbers that give whole-number results at every step (halve 4 : 8, never 5 : 10). A figure that claims a correspondence ("each dog lines up with 2 cats") is drawn so it really shows it (each dog box as wide as 2 cat boxes, or the cats grouped in pairs).
 13. Fresh Exit Ticket: the Exit Ticket's numbers and contexts appear nowhere else in the lesson (Lesson Guide, Guided Notes, Worksheet, Lesson Plan quick checks), so it measures transfer, not recall. Contexts describe students of {{GRADE}}, not of other grades.
 14. Fresh practice: no Worksheet item reuses both the context and the numbers of a Lesson Guide or Guided Notes example, special case, Challenge or Try It; the misconception item uses a new context and new numbers, not the worked error-analysis example (if the Guide's common error is a class vote, the misconception item is not a vote). A Try It never repeats the opening Challenge. Student-facing files never cite standard codes ("5.NF.B.3") — state the idea instead. Rates and quantities are realistic (walking about 3 mph, cycling 10–15 mph, a garden hose 5–10 gallons per minute, a car 25–35 miles per gallon, a muffin about 1/4 cup of flour). A Worksheet item that gives the same unit rate or answer as a Guide example in the same kind of context, or reuses the person of the Guide's error example, is a copy too. Worksheet and Exit Ticket items practice only what the spec's Content lists — no task from a later lesson (such as comparing two stores by unit price in a unit-rate concept lesson). In a Worksheet or Exit Ticket figure, the value the student must find is never labeled. In Guided Notes, a blank's answer is not printed in the same step.
@@ -10086,7 +10086,7 @@ All page content must stay inside the defined safe area.
 Content boundaries:
 
 Vertical:
-y=20mm to y=278mm
+y=20mm to y=260mm
 
 Horizontal:
 x=35mm to x=190mm
@@ -10657,7 +10657,7 @@ Never crop important visual information only to force it into available space.
 
 ## CONTENT DISTRIBUTION
 
-Total useful page height: ~247mm (from 25mm top to 272mm bottom)
+Total useful page height: ~230mm (from 25mm top to 255mm bottom)
 
 ### Content calculations:
 - Very short question (1-2 lines): ~30-40mm
@@ -10824,7 +10824,7 @@ Answer Keys rarely need illustrations — only include one when a worked solutio
 
 ## CONTENT DISTRIBUTION
 
-Total useful page height: ~247mm (from 25mm top to 272mm bottom)
+Total useful page height: ~230mm (from 25mm top to 255mm bottom)
 
 Distribute answers naturally across pages. A one-line answer and a multi-step worked solution can both appear naturally on the same page.
 
@@ -12507,8 +12507,8 @@ function buildPromptForType(page, type) {
   const tagText    = type === 'lessonplan' ? `Unit ${unit} | Lesson Plan` : `Unit ${unit} | Lesson ${lesson}`;
   const footerText = `${disciplina} - ${turma} | ${ccss}`;
   const [zone, maxY, leftX] = type === 'lessonplan'
-    ? ['x=35mm–x=190mm horizontally, y=25mm–y=278mm vertically', '278', '35']
-    : ['x=25mm–x=190mm horizontally, y=25mm–y=275mm vertically', '275', '25'];
+    ? ['x=35mm–x=190mm horizontally, y=25mm–y=260mm vertically', '260', '35']
+    : ['x=25mm–x=190mm horizontally, y=25mm–y=258mm vertically', '258', '25'];
   return [specs, '', _ccssRefLine(ccss), '', page.content].join('\n');
 }
 
@@ -14809,7 +14809,7 @@ async function applyHeaderFooter(dataUrl, headerText, footerText, type, opts = {
 
       if (type === 'lessonplan' && !opts.isElaLessonPlan) {
         // ── Escala a imagem da IA para caber EXATAMENTE na zona de conteúdo ──
-        // Header: 20mm | Footer: 15mm → conteúdo: 262mm dos 297mm totais
+        // Header: 20mm | Footer: 15mm (escala da largura) → o resto da altura é conteúdo
         const cTop = my(20), cH = H - my(20) - my(15);
         ctx.drawImage(img, 0, cTop, W, cH);
 
