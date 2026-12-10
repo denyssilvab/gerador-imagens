@@ -2800,7 +2800,7 @@ HOW TO AUDIT — go through EVERY item and EVERY number; do not spot-check.
 1. Math: recompute every calculation, ratio, rate, fraction and figure value in every file.
 2. Answer Key: one entry per Worksheet item, same numbering; each answer recomputed and matching the item as written now (numbers, names, units, option letters). Same for the Guided Notes answer key (one answer per blank, in order) and the Exit Ticket key.
 3. Realistic: every quantity is true to life (walking about 3 mph, running 5–8 mph, cycling 10–15 mph, a car 25–35 miles per gallon, a garden hose 5–10 gallons per minute, a muffin about 1/4 cup of flour, everyday prices of today, team sizes).
-4. Fresh practice: no Worksheet or Exit Ticket item copies a Lesson Guide / Guided Notes example, special case, Challenge or Try It — same kind of context with the same rate or answer, the same numbers and answer, or the person of the Guide's error example all count. A shared everyday theme (money, fruit, cycling, laps) with different numbers and a different answer is NOT a copy — never report a copy "in spirit". The Exit Ticket's numbers and contexts appear nowhere else (including the Lesson Plan warm-up and quick check). A Try It never repeats the Challenge.
+4. Fresh practice: no Worksheet or Exit Ticket item copies a Lesson Guide / Guided Notes example, special case, Challenge or Try It — same kind of context with the same rate or answer, the same numbers and answer, or the person of the Guide's error example all count. An item is a copy ONLY if (a) it uses the same given numbers, or (b) it is the same kind of context with the same answer or rate (a hose at 5 gallons per minute again), or (c) it reuses the person of the Guide's error example. Different numbers AND a different answer is never a copy, even in the same kind of context (a hose at 7 gallons per minute after one at 5 is fine). Never report a copy "in spirit" or a "near copy". The Exit Ticket's numbers and contexts appear nowhere else (including the Lesson Plan warm-up and quick check). A Try It never repeats the Challenge.
 5. Scope: items practice only what the spec's Content lists and stay within the grade band and the spec's guardrails.
 6. Figures: every [IMAGE] matches the text; in Worksheet / Exit Ticket / Guided Notes figures the value the student must find is not labeled; no contradictory sentence in a description.
 7. Guided Notes: no blank's answer appears after it in the same section (a "Result" line, a sentence, a table, an image label, a parallel line), and no neighboring word hints it.
@@ -7368,7 +7368,12 @@ function _parseAuditOutput(raw) {
     let b;
     while ((b = blockRe.exec(body))) (edits[type] ||= []).push({ find: b[1], replace: b[2] });
   });
-  const real = issues.filter(i => !/\(no (edit|change)s?\)|\bno defect\b|\bno edit\b/i.test(i));
+  // Drop lines that say there is nothing to fix ("| (not an issue)", "no defect", "is fine").
+  const real = issues.filter(i => {
+    const fix = i.split('|').pop().trim();
+    if (/^\(?\s*(not an? (issue|defect|problem)|no (edit|change|defect|issue|fix)(es|s)?( needed)?|none|n\/a|nothing( to fix)?)\s*\)?\.?$/i.test(fix)) return false;
+    return !/\bnot an? (issue|defect)\b|\bno defect\b|\(no edit\)/i.test(i);
+  });
   let status = st === 'PASS' ? 'pass' : st === 'FIX' ? 'fix' : (real.length || Object.keys(edits).length ? 'fix' : 'unknown');
   if (status === 'fix' && !real.length && !Object.keys(edits).length) status = 'pass';
   return { status, issues: real, edits };
