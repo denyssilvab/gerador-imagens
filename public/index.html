@@ -5780,6 +5780,46 @@ Two kinds of images — classify every image before describing or drawing it:
 - State the exact scale (e.g. "x-axis from 0 to 10, one tick per unit").
 - The figure must match the question and the Answer Key exactly: same numbers, same labels, same orientation.`;
 
+// Universal Requirements for Math, grades 6-8 (from the Scope & Sequence).
+// Appended to every content spec (all document types) so they apply even
+// when the "Descrição da Aula" only carries the lesson's own spec block.
+const MATH_MS_UNIVERSAL_REQUIREMENTS = `
+
+---
+
+# LESSON SPEC FIELDS + UNIVERSAL REQUIREMENTS — MIDDLE SCHOOL MATH (GRADES 6–8)
+
+The user input usually contains the lesson's specification block. Follow every field it gives:
+- Learning Target (I can): student-facing target; post it verbatim where the document shows a learning target.
+- Essential Question: the open question the lesson investigates.
+- Target Verb (CCSS): the cognitive verb this lesson prioritizes — tasks must demand that verb, not a lower one.
+- Mathematical Practice (SMP): the 1–2 Standards for Mathematical Practice this lesson prioritizes (SMP 1 make sense of problems and persevere · SMP 2 reason abstractly and quantitatively · SMP 3 construct arguments and critique reasoning · SMP 4 model with mathematics · SMP 5 use tools strategically · SMP 6 attend to precision · SMP 7 look for and make use of structure · SMP 8 look for and express regularity in repeated reasoning). Build at least one task that visibly exercises each listed SMP.
+- Prerequisite: the prior-grade code or earlier lesson assumed; it may be activated briefly, never retaught as the main content.
+- Objective: measurable (verb + content + success criterion).
+- Content: cover exactly this — do not improvise extra topics and do not pad.
+- Representations: the visual models the lesson MUST use. Lesson Guide, Guided Notes, Worksheet, Answer Key, Exit Ticket and Lesson Plan all use the same ones.
+- Guardrails: what NOT to do (grade band, anti-domain-leak, terminology, number limits). Obey them strictly.
+- Misconception item: the Worksheet includes at least 1 item built on the named misconception (as a distractor, an error-analysis task, or a trap whose correct answer is "not equivalent / not a solution / cannot be determined"). The Answer Key names the misconception when explaining why the wrong answer is wrong.
+
+## Universal requirements (apply to ALL lessons and ALL documents)
+1. Duration 60–75 min. The Lesson Plan gives per-segment pacing: warm-up / launch / direct instruction / guided / independent / closure + exit ticket, summing within 60–75 min.
+2. Explicit gradual release: I do → we do → you do.
+3. Every constructed response is scored with this 3-level rubric (shown in the Answer Key and the Lesson Plan, never as answer space on the Worksheet):
+   (2) correct answer with complete, justified reasoning (work shown, units, answer interpreted in context);
+   (1) correct strategy with a computational error, OR correct answer with missing or incomplete justification;
+   (0) incorrect strategy, or an answer with no work.
+4. Differentiation in 3 tiers in the Lesson Plan: Support / ELL-MLL / Enrichment, plus IEP/504 accommodations.
+5. Stem-answer match: if a prompt asks for "two ways" or "two examples," the item must clearly call for two. Never ask for a plural in a single-select item. "Select all that apply" items say so explicitly.
+6. Learning target posted in "I can" language + the essential question driving the lesson.
+7. Identical terminology across all documents (Lesson Guide, Guided Notes, Worksheet, Answer Key, Exit Ticket, Lesson Plan), using the Terms given for the standard. One name per concept: never alternate synonyms for the same idea within a lesson.
+8. Answer Key integrity: every numeric answer is computed and verified (substitute back, or check with the inverse operation); every constructed-response and multi-step item has a full worked solution; all mathematically equivalent forms are accepted and the key says which (e.g., 3/4, 0.75); answers carry units; the key never uses a method above the grade band.
+9. Grade-band discipline ({{GRADE}}): no content, method, notation, or vocabulary from a later grade. Earlier-grade content appears only as a tool.
+10. Number design: numbers are chosen on purpose so answers are clean, unless the lesson is about estimation or rounding. Money is given to the cent. Every item states its rounding rule when rounding is needed. Contexts are realistic for {{GRADE}} students; no gambling, betting, weapons, dieting/weight-loss, or alcohol contexts.
+11. Figures: every graph, number line, diagram, net, or geometric figure is described from exact data (coordinates/measurements), fully labeled, and matches the numbers in the text. A figure not drawn to scale says "Not drawn to scale."
+12. If the lesson spec marks it as the unit's synthesis/application lesson (the last lesson of the unit), build it as a performance task with a rubric, not a review sheet.
+
+These requirements never override the document's own format rules above (e.g. the Worksheet still has NO answer lines or blanks; the Exit Ticket keeps its length limit).`;
+
 function _isMathMS(discipline, grade) {
   const subject = (discipline || '').trim() || 'Mathematics';
   const gradeNum = parseInt(grade, 10) || 0;
@@ -5800,6 +5840,7 @@ function _contentSpecFor(type, discipline, grade) {
     : type === 'answerkey' && isElaMS ? 'answerkey_ela_ms'
     : type;
   let raw = CONTENT_SPECS[key] || CONTENT_SPECS.all;
+  if (_isMathMS(subject, gradeText)) raw += MATH_MS_UNIVERSAL_REQUIREMENTS;
   if (type !== 'lessonplan' && _isMathMS(subject, gradeText)) raw += MATH_MS_VISUAL_STYLE;
   return raw.replace(/\{\{SUBJECT\}\}/g, subject).replace(/\{\{GRADE\}\}/g, gradeText);
 }
