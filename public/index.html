@@ -1715,6 +1715,7 @@
               <button class="btn btn-primary" id="btn-claude-gen" onclick="generateContent()">✦ Gerar com Claude</button>
               <button class="btn btn-danger" id="btn-claude-stop" style="display:none;" onclick="stopClaudeGeneration()">⏹ Parar</button>
               <span id="conteudo-folder-badge" style="display:none;font-size:12px;color:var(--primary);background:var(--surface2);padding:4px 10px;border-radius:20px;"></span>
+              <span id="lesson-cost-badge" title="Custo real reportado pela API, somado desde o início desta aula" style="display:none;font-size:12px;color:var(--muted);background:var(--surface2);padding:4px 10px;border-radius:20px;"></span>
               <div class="prog-wrap" id="claude-prog-wrap" style="display:none;">
                 <div class="prog-track"><div class="prog-fill" id="claude-prog-fill" style="width:100%;animation:shimmer 1.5s ease infinite;"></div></div>
                 <div class="prog-label" id="claude-prog-label">Gerando com Claude…</div>
@@ -1865,7 +1866,7 @@
               </div>
               <div class="fg">
                 <label>Lesson</label>
-                <input id="content-lesson" type="number" min="1" value="32" placeholder="32" style="padding:6px 8px;font-size:12px;" />
+                <input id="content-lesson" type="number" min="1" value="32" placeholder="32" style="padding:6px 8px;font-size:12px;" onchange="_resetLessonCost()" />
               </div>
             </div>
             <div class="fg">
@@ -1963,6 +1964,7 @@
             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
               <button class="btn btn-primary btn-sm" id="btn-review-rerun" onclick="runContentReview()">🔁 Revisar novamente</button>
               <button class="btn btn-danger btn-sm" id="btn-review-stop" style="display:none;" onclick="stopClaudeGeneration()">⏹ Parar</button>
+              <span id="review-cost-badge" title="Custo real reportado pela API, somado desde o início desta aula" style="display:none;font-size:12px;color:var(--muted);background:var(--surface2);padding:4px 10px;border-radius:20px;"></span>
               <div class="prog-wrap" id="review-prog-wrap" style="display:none;">
                 <div class="prog-track"><div class="prog-fill" style="width:100%;animation:shimmer 1.5s ease infinite;"></div></div>
                 <div class="prog-label" id="review-prog-label">Revisando com IA…</div>
@@ -2823,7 +2825,7 @@ OUTPUT FORMAT
 
 Each request tells you which ONE of the four files to output, via a line
 "TARGET FILE TO OUTPUT: [Lesson Guide | Worksheet | Answer Key | Lesson Plan]"
-in the input, right after LESSON_SPEC. You still read and evaluate all four
+at the end of the input, after all four files. You still read and evaluate all four
 files together, exactly as described above — cross-file coherence and block
 conditions depend on the whole combo, not just the target file — but you
 only ever output the corrected text of the target file. The other three
@@ -3006,7 +3008,7 @@ OUTPUT FORMAT
 
 Each request names ONE file to output, via a line
 "TARGET FILE TO OUTPUT: [Lesson Guide | Guided Notes | Worksheet | Answer Key | Exit Ticket | Lesson Plan]"
-right after LESSON_SPEC. You still read and evaluate all files together — cross-file coherence and block conditions depend on the whole combo — but you only output the corrected text of the target file. Make your corrections to the target file consistent with the corrections the other files will need (e.g., if a Worksheet number is wrong, the Answer Key must be fixed to the same corrected number).
+at the end of the input, after all the files. You still read and evaluate all files together — cross-file coherence and block conditions depend on the whole combo — but you only output the corrected text of the target file. Make your corrections to the target file consistent with the corrections the other files will need (e.g., if a Worksheet number is wrong, the Answer Key must be fixed to the same corrected number).
 
 If everything passed or was fixed: output exactly this, then the corrected target file in full.
 
@@ -6467,7 +6469,7 @@ function buildClaudeUserPrompt(baseInput, lessonCtx, practiceCtx, exitTicketCtx)
 }
 
 // Chama a API Claude e retorna o texto gerado (ou lança erro)
-async function callClaudeAPI(docType, userInput, systemPrompt, onChunk) {
+async function callClaudeAPI(docType, userInput, systemPrompt, onChunk, { userSuffix } = {}) {
   const apiKey = getClaudeApiKey();
   const model  = document.getElementById('claude-model')?.value || 'claude-sonnet-5-5';
 
@@ -6475,7 +6477,7 @@ async function callClaudeAPI(docType, userInput, systemPrompt, onChunk) {
     method: 'POST',
     signal: claudeAbortCtrl.signal,
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ apiKey, model, docType, userInput, systemPrompt }),
+    body: JSON.stringify({ apiKey, model, docType, userInput, systemPrompt, userSuffix }),
   });
 
   const contentType = res.headers.get('content-type') || '';
@@ -6508,6 +6510,7 @@ async function callClaudeAPI(docType, userInput, systemPrompt, onChunk) {
       try {
         const parsed = JSON.parse(raw);
         if (parsed.error) throw new Error(parsed.error);
+        if (parsed.usage) _recordLessonUsage(docType, model, parsed.usage);
         if (parsed.text) {
           content += parsed.text;
           if (onChunk) onChunk(content);
@@ -6519,6 +6522,57 @@ async function callClaudeAPI(docType, userInput, systemPrompt, onChunk) {
   }
 
   return content;
+}
+
+// ── Custo por aula ─────────────────────────────────────────────────────────
+// Real token usage reported by the API for every text call, summed per
+// lesson (generation vs. Supervisor review). Reset when a new full ("All")
+// generation starts or the lesson number changes. Prices in USD per 1M
+// tokens; cache writes (5-min TTL) bill at 1.25x input.
+const TEXT_MODEL_PRICES = {
+  'claude-fable-5-2':  { input: 8,   output: 40,  cacheRead: 0.20 },
+  'claude-opus-5-5':   { input: 4,   output: 20,  cacheRead: 0.20 },
+  'claude-sonnet-5-5': { input: 2,   output: 10,  cacheRead: 0.10 },
+  'claude-haiku-5-5':  { input: 0.10, output: 0.50, cacheRead: 0.01 },
+};
+const _lessonCost = { gen: 0, review: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, calls: 0, priced: true };
+
+function _callCostUSD(model, u) {
+  const p = TEXT_MODEL_PRICES[model];
+  if (!p) return null; // DeepSeek etc.: tokens only
+  return (u.input * p.input + u.cacheWrite * p.input * 1.25 + u.cacheRead * p.cacheRead + u.output * p.output) / 1e6;
+}
+
+function _recordLessonUsage(docType, model, u) {
+  const cost = _callCostUSD(model, u);
+  _lessonCost.calls++;
+  _lessonCost.input += u.input; _lessonCost.output += u.output;
+  _lessonCost.cacheRead += u.cacheRead; _lessonCost.cacheWrite += u.cacheWrite;
+  if (cost == null) _lessonCost.priced = false;
+  else if (docType === 'review') _lessonCost.review += cost;
+  else _lessonCost.gen += cost;
+  console.info(`[custo] ${docType} · ${model} · in ${u.input} · cache-w ${u.cacheWrite} · cache-r ${u.cacheRead} · out ${u.output}` + (cost != null ? ` · $${cost.toFixed(4)}` : ''));
+  _renderLessonCost();
+}
+
+function _resetLessonCost() {
+  Object.assign(_lessonCost, { gen: 0, review: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, calls: 0, priced: true });
+  _renderLessonCost();
+}
+
+function _renderLessonCost() {
+  const k = (n) => n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
+  const total = _lessonCost.gen + _lessonCost.review;
+  const money = _lessonCost.priced
+    ? `$${total.toFixed(2)} (geração $${_lessonCost.gen.toFixed(2)} · revisão $${_lessonCost.review.toFixed(2)})`
+    : 'custo não calculado para este modelo';
+  const text = `💲 Custo desta aula: ${money} · ${k(_lessonCost.input + _lessonCost.cacheRead + _lessonCost.cacheWrite)} tokens de entrada (${k(_lessonCost.cacheRead)} do cache) · ${k(_lessonCost.output)} de saída`;
+  ['lesson-cost-badge', 'review-cost-badge'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = text;
+    el.style.display = _lessonCost.calls ? '' : 'none';
+  });
 }
 
 // ── Content generation timer ───────────────────────────────────────────────
@@ -6579,6 +6633,7 @@ async function generateContent() {
   const allOut      = document.getElementById('claude-output-all');
 
   _genFailedStep = null;
+  if (contentDocType === 'all') _resetLessonCost(); // new full lesson → new cost count
   try {
     if (contentDocType === 'all') {
       // ── Geração sequencial: caixas separadas ──────────────────────────
@@ -6746,9 +6801,11 @@ const REVIEW_TYPE_LABELS = { lesson: 'Lesson Guide', notes: 'Guided Notes', prac
 // Types under review in the current/last run (drives which boxes are shown).
 let _reviewTypes = ['lesson', 'practice', 'answerkey', 'lessonplan'];
 
-function buildReviewUserPrompt(lessonSpec, targetLabel, types = _reviewTypes) {
+// Stable part (spec + every file) is identical across the per-file review
+// calls, so it is sent first and cached; only the TARGET line changes.
+function buildReviewUserPrompt(lessonSpec, types = _reviewTypes) {
   const files = types.map(t => `===== ${REVIEW_TYPE_LABELS[t].toUpperCase()} =====\n${savedContent[t]}`).join('\n\n');
-  return `LESSON_SPEC:\n${lessonSpec}\n\nTARGET FILE TO OUTPUT: ${targetLabel}\n\n${files}`;
+  return `LESSON_SPEC:\n${lessonSpec}\n\n${files}`;
 }
 
 function _parseReviewOutput(raw, targetType) {
@@ -6856,8 +6913,9 @@ async function runContentReview() {
       const label = REVIEW_TYPE_LABELS[type];
       _setReviewLoading(true, `Revisando ${label}… (${i + 1}/${types.length})`);
 
-      const raw = await callClaudeAPI('review', buildReviewUserPrompt(lessonSpec, label, types), reviewPrompt,
-        (partial) => { _setReviewLoading(true, `Revisando ${label}… (${i + 1}/${types.length}) — ${partial.length} caracteres`); });
+      const raw = await callClaudeAPI('review', buildReviewUserPrompt(lessonSpec, types), reviewPrompt,
+        (partial) => { _setReviewLoading(true, `Revisando ${label}… (${i + 1}/${types.length}) — ${partial.length} caracteres`); },
+        { userSuffix: `TARGET FILE TO OUTPUT: ${label}` });
 
       const parsed = _parseReviewOutput(raw, type);
       if (parsed.status === 'BLOCKED') {

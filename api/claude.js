@@ -18,6 +18,7 @@ export default async function handler(req) {
     userInput,
     unit, lesson, ccss,
     systemPrompt: customSystemPrompt,
+    userSuffix,
   } = body;
 
   if (!apiKey)         return json({ error: 'API key obrigatória.' }, 400);
@@ -27,8 +28,20 @@ export default async function handler(req) {
   const userPrompt   = buildUserPrompt(docType, userInput, unit, lesson, ccss);
 
   if (String(model).startsWith('deepseek')) {
-    return deepseekStream(apiKey, model, systemPrompt, userPrompt, req.signal);
+    const dsPrompt = userSuffix ? `${userPrompt}\n\n${userSuffix}` : userPrompt;
+    return deepseekStream(apiKey, model, systemPrompt, dsPrompt, req.signal);
   }
+
+  // userSuffix = the part of the user message that changes between otherwise
+  // identical calls (e.g. the Supervisor review's "TARGET FILE TO OUTPUT").
+  // The stable part before it is cached, so repeated calls over the same
+  // files read it at ~5% of the input price instead of paying full price.
+  const userContent = userSuffix
+    ? [
+        { type: 'text', text: userPrompt, cache_control: { type: 'ephemeral' } },
+        { type: 'text', text: userSuffix },
+      ]
+    : userPrompt;
 
   // ── Chama Anthropic com streaming ──────────────────────────────────────
   // Claude 5.x: thinking is always on (adaptive) and counts toward max_tokens, so
@@ -38,7 +51,7 @@ export default async function handler(req) {
     model,
     max_tokens: 64000,
     system: systemPrompt,
-    messages: [{ role: 'user', content: userPrompt }],
+    messages: [{ role: 'user', content: userContent }],
     stream: true,
   };
   if (model === 'claude-opus-5-5' || model === 'claude-fable-5-2') {
@@ -80,6 +93,7 @@ export default async function handler(req) {
       let buffer = '';
       let lastPing = 0;
       let stopReason = null;
+      const usage = { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
       const send = (obj) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(obj)}\n\n`));
 
       try {
@@ -97,6 +111,12 @@ export default async function handler(req) {
             if (!raw || raw === '[DONE]') continue;
             try {
               const parsed = JSON.parse(raw);
+              if (parsed.type === 'message_start' && parsed.message?.usage) {
+                Object.assign(usage, parsed.message.usage);
+              }
+              if (parsed.type === 'message_delta' && parsed.usage) {
+                Object.assign(usage, parsed.usage); // cumulative output_tokens (includes thinking)
+              }
               if (parsed.type === 'content_block_delta' && parsed.delta?.type === 'text_delta') {
                 send({ text: parsed.delta.text });
               } else if (parsed.type === 'message_delta' && parsed.delta?.stop_reason) {
@@ -111,6 +131,12 @@ export default async function handler(req) {
             } catch {}
           }
         }
+        send({ usage: {
+          input: usage.input_tokens || 0,
+          output: usage.output_tokens || 0,
+          cacheWrite: usage.cache_creation_input_tokens || 0,
+          cacheRead: usage.cache_read_input_tokens || 0,
+        } });
         if (stopReason === 'refusal') {
           send({ error: 'O Claude recusou este pedido (filtro de segurança). Tente reformular ou usar outro modelo.' });
         } else if (stopReason === 'max_tokens') {
@@ -158,7 +184,7 @@ async function deepseekStream(apiKey, model, systemPrompt, userPrompt, signal) {
       'Authorization': `Bearer ${apiKey}`,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ model, messages, stream: true, max_tokens: 64000 }),
+    body: JSON.stringify({ model, messages, stream: true, max_tokens: 64000, stream_options: { include_usage: true } }),
   });
 
   if (!dsRes.ok) {
@@ -194,6 +220,15 @@ async function deepseekStream(apiKey, model, systemPrompt, userPrompt, signal) {
             let parsed;
             try { parsed = JSON.parse(raw); } catch { continue; }
             if (parsed.error) throw new Error(parsed.error.message || 'Erro DeepSeek');
+            if (parsed.usage) {
+              const u = parsed.usage;
+              send({ usage: {
+                input: u.prompt_cache_miss_tokens ?? u.prompt_tokens ?? 0,
+                output: u.completion_tokens || 0,
+                cacheWrite: 0,
+                cacheRead: u.prompt_cache_hit_tokens || 0,
+              } });
+            }
             const delta = parsed.choices?.[0]?.delta || {};
             if (delta.content) {
               send({ text: delta.content });
