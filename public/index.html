@@ -2218,6 +2218,7 @@
         <button class="btn btn-danger" id="btn-stop" onclick="stopGeneration()" style="display:none;">
           ⏹ Parar Geração
         </button>
+        <button class="btn btn-ghost" id="btn-prompts-clear" onclick="clearImagePrompts()" title="Limpa os textos das páginas (prompts). As imagens geradas não são apagadas">🗑 Limpar</button>
         <span id="gerar-folder-badge" style="display:none;font-size:12px;color:var(--primary);background:var(--surface2);padding:4px 10px;border-radius:20px;"></span>
         <div class="prog-wrap" id="prog-wrap" style="display:none;">
           <div class="prog-track"><div class="prog-fill" id="prog-fill"></div></div>
@@ -14597,6 +14598,16 @@ function clearGeneratedWork() {
   _setReviewLoading(false);
   saveWork();
   toast('Conteúdo apagado.', 'ok');
+}
+
+// Gerar Imagens: empties the page prompts (single + All boxes). Images stay.
+function clearImagePrompts() {
+  if (!confirm('Limpar os textos das páginas (prompts)? As imagens já geradas não são apagadas.')) return;
+  ['prompt', ..._WORK_TYPES.map(t => `prompt-${t}`)].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+  onPromptInput();
+  _WORK_TYPES.forEach(t => onAllPromptInput(t));
+  saveSettings();
+  toast('Prompts apagados.', 'ok');
 }
 
 let _workTimer = null;
