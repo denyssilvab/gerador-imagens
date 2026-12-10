@@ -2000,12 +2000,14 @@
               <button class="btn btn-primary btn-sm" id="btn-review-rerun" onclick="runContentReview()">🔁 Revisar novamente</button>
               <button class="btn btn-primary btn-sm" id="btn-review-resume" style="display:none;" onclick="runContentReview({ resume: true })">↺ Retomar revisão</button>
               <button class="btn btn-danger btn-sm" id="btn-review-stop" style="display:none;" onclick="stopClaudeGeneration()">⏹ Parar</button>
+              <button class="btn btn-ghost btn-sm" id="btn-review-audit" onclick="runAuditOnly()" title="Confere de novo os arquivos desta página (Matemática 6–8) e corrige o que ainda estiver errado">🔎 Auditar de novo</button>
               <button class="btn btn-ghost btn-sm" id="btn-review-clear" onclick="clearReviewWork()" title="Apaga só as versões revisadas; o conteúdo gerado fica">🗑 Limpar revisão</button>
               <span id="review-cost-badge" title="Custo real reportado pela API, somado desde o início desta aula" style="display:none;font-size:12px;color:var(--muted);background:var(--surface2);padding:4px 10px;border-radius:20px;"></span>
               <div class="prog-wrap" id="review-prog-wrap" style="display:none;">
                 <div class="prog-track"><div class="prog-fill" style="width:100%;animation:shimmer 1.5s ease infinite;"></div></div>
                 <div class="prog-label" id="review-prog-label">Revisando com IA…</div>
               </div>
+              <div id="review-audit-status" style="display:none;width:100%;font-size:13px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:8px 12px;"></div>
             </div>
           </div>
         </div>
@@ -2787,6 +2789,58 @@ STATUS: APPROVED
 ===== FULL: [TARGET FILE LABEL IN CAPITALS] =====
 [full corrected text of the target file, corrections applied in place, nothing else]
 `;
+
+const AUDIT_PROMPT_MATH_MS = `AUDITOR — Middle School Math lesson combo (Grades 6–8, CCSS)
+
+You are an independent auditor. A generator wrote this lesson combo and a reviewer already corrected it. Nobody on the team can check math or English: your audit is the last gate before the files go to print and to teachers. Find every REAL defect that is still there and fix it with exact edits.
+
+INPUT: LESSON_SPEC, then every file of the combo (Lesson Guide, Guided Notes, Worksheet, Answer Key, Exit Ticket, Lesson Plan — some may be absent), then AUTOMATIC CHECKS computed by code, then the round number.
+
+HOW TO AUDIT — go through EVERY item and EVERY number; do not spot-check.
+1. Math: recompute every calculation, ratio, rate, fraction and figure value in every file.
+2. Answer Key: one entry per Worksheet item, same numbering; each answer recomputed and matching the item as written now (numbers, names, units, option letters). Same for the Guided Notes answer key (one answer per blank, in order) and the Exit Ticket key.
+3. Realistic: every quantity is true to life (walking about 3 mph, running 5–8 mph, cycling 10–15 mph, a car 25–35 miles per gallon, a garden hose 5–10 gallons per minute, a muffin about 1/4 cup of flour, everyday prices of today, team sizes).
+4. Fresh practice: no Worksheet or Exit Ticket item copies a Lesson Guide / Guided Notes example, special case, Challenge or Try It — same kind of context with the same rate or answer, the same numbers and answer, or the person of the Guide's error example all count. The Exit Ticket's numbers and contexts appear nowhere else (including the Lesson Plan warm-up and quick check). A Try It never repeats the Challenge.
+5. Scope: items practice only what the spec's Content lists and stay within the grade band and the spec's guardrails.
+6. Figures: every [IMAGE] matches the text; in Worksheet / Exit Ticket / Guided Notes figures the value the student must find is not labeled; no contradictory sentence in a description.
+7. Guided Notes: no blank's answer appears after it in the same section (a "Result" line, a sentence, a table, an image label, a parallel line), and no neighboring word hints it.
+8. Items: exactly one reading and one correct answer (one correct option in a single-select item); multiple-choice options of similar length, the correct one not carrying the explanation another item asks for.
+9. Student-facing files never cite a standard code. The misconception item states exactly the spec's misconception.
+10. Cross-file: every number, item number, page number and context the Lesson Plan or an answer key quotes matches the file it refers to.
+
+WHAT IS NOT A DEFECT: wording you would phrase differently, style, layout, length, an alternative teaching choice. Report only what is wrong or what a teacher would reject. When unsure, it is not a defect.
+
+AUTOMATIC CHECKS: lines marked HARD come from code (e.g. an equation whose two sides differ, an Answer Key with fewer entries than the Worksheet): fix them unless the line is clearly a misreading of the text — then add a line "FALSE ALARM: <why>". Lines marked HINT are possible problems: fix the real ones, ignore the rest.
+
+OUTPUT — exactly one of the two forms below, nothing else.
+
+If nothing real is left:
+
+STATUS: PASS
+
+Otherwise:
+
+STATUS: FIX
+ISSUE: <File> | <item / section> | <what is wrong> | <the fix>
+ISSUE: ...
+
+===== EDITS: <FILE LABEL IN CAPITALS> =====
+<<<<<<< FIND
+[exact text copied from that file]
+=======
+[corrected text]
+>>>>>>> END
+
+===== EDITS: <NEXT FILE LABEL> =====
+...
+
+Rules:
+• List at most 12 issues, most serious first (wrong math or key, giveaways, figure showing the answer, unrealistic, ambiguity, copies, scope, cross-file). The next round handles the rest.
+• Every issue gets edits in EVERY file it touches: a changed Worksheet number also changes the Answer Key entry and any Lesson Plan line that quotes it, plus every dependent number inside the same item.
+• Edit sections use these labels only: LESSON GUIDE, GUIDED NOTES, WORKSHEET, ANSWER KEY, EXIT TICKET, LESSON PLAN. One section per file.
+• FIND is copied character for character from the file as given and occurs exactly once in it (add neighbouring words if needed). Keep each edit small (a sentence, line, item or table row); edits must not overlap.
+• Fix with the smallest change that removes the defect; keep the format, markers ([TITLE: …], [IMAGE: …], [[SECTION]] …) and numbering of the file.
+• No commentary outside the ISSUE lines and the edit blocks.`;
 
 const REVIEW_PROMPT_ELA_MS = `SUPERVISOR AGENT — ELA Combo Reviewer & Corrector (Grades 6–8, CCSS)
 
@@ -7089,6 +7143,8 @@ function _setReviewLoading(isLoading, statusText) {
   if (wrap) wrap.style.display = isLoading ? '' : 'none';
   if (label && statusText) label.textContent = statusText;
   if (btnRerun) btnRerun.disabled = isLoading;
+  const btnAudit = document.getElementById('btn-review-audit');
+  if (btnAudit) btnAudit.disabled = isLoading;
   if (btnStop) btnStop.style.display = isLoading ? '' : 'none';
   const btnResume = document.getElementById('btn-review-resume');
   if (btnResume) btnResume.style.display = (!isLoading && _reviewTypes.some(t => reviewedContent[t]) && !_reviewTypes.every(t => reviewedContent[t])) ? '' : 'none';
@@ -7204,6 +7260,200 @@ function _reviewTargetExtras(type, drafts, disc, grade) {
 `;
 }
 
+// ── Auditoria (Math 6–8): checks in code + an independent auditor that fixes ──
+// After the review, code checks (arithmetic written in the text, Answer Key
+// item count, Guided Notes giveaways, contradictory image descriptions) and an
+// auditor call that lists the defects still there and fixes them with edits.
+// Repeats up to AUDIT_MAX_ROUNDS; a lesson whose last round still finds
+// something is flagged "precisa de atenção" with the remaining issues.
+const AUDIT_MAX_ROUNDS = 3;
+let _auditResult = null; // { status: 'pass'|'attention', rounds, fixes, issues: [] }
+
+function _evalArith(expr) {
+  const toks = expr.replace(/,(?=\d{3})/g, '').match(/\$?\d+(?:\.\d+)?(?:\/\d+(?:\.\d+)?)?|[+\-−×÷*]/g);
+  if (!toks) return null;
+  const val = t => { const n = t.replace('$', ''); if (n.includes('/')) { const [a, b] = n.split('/').map(Number); return b ? a / b : NaN; } return Number(n); };
+  let terms = [], cur = val(toks[0]), sign = 1;
+  for (let k = 1; k < toks.length; k += 2) {
+    const op = toks[k], v = val(toks[k + 1] ?? 'NaN');
+    if (op === '×' || op === '*') cur *= v;
+    else if (op === '÷') cur /= v;
+    else { terms.push(sign * cur); sign = op === '+' ? 1 : -1; cur = v; }
+  }
+  terms.push(sign * cur);
+  const r = terms.reduce((a, b) => a + b, 0);
+  return Number.isFinite(r) ? r : null;
+}
+
+// Equations written in the files ("12 ÷ 4 = 3", "3 ÷ 36 = 3/36 = 1/12",
+// "12 − 7 − 2 = 3"): every side of the chain must have the same value.
+function _arithIssues(label, text) {
+  const NUM = String.raw`\$?\d+(?:,\d{3})*(?:\.\d+)?(?:\/\d+(?:\.\d+)?)?`;
+  const EXPR = String.raw`${NUM}(?:\s*[+\-−×÷*]\s*${NUM})*`;
+  const re = new RegExp(String.raw`${EXPR}(?:\s*=\s*${EXPR})+`, 'g');
+  const out = [];
+  for (const m of (text || '').matchAll(re)) {
+    const prev = text.charAt(m.index - 1), before = text.slice(Math.max(0, m.index - 6), m.index);
+    const after = text.charAt(m.index + m[0].length);
+    // skip negatives, exponents, ratios (3 : 2 = …), percents and algebra (= 3x)
+    if (/[-−^:\/.\w]/.test(prev) || /\d\s*:\s*$/.test(before) || /[\w%^²³:]/.test(after)) continue;
+    const parts = m[0].split(/\s*=\s*/);
+    if (parts.every(p => !/[+\-−×÷*]/.test(p) && !p.includes('/'))) { // "5 = 5"-style restatements only when they differ
+      if (new Set(parts.map(p => Number(p.replace(/[$,]/g, '')))).size === 1) continue;
+    }
+    const vals = parts.map(_evalArith);
+    if (vals.some(v => v == null)) continue;
+    const dec = Math.max(...parts.map(p => (p.match(/\.(\d+)/g) || []).reduce((a, d) => Math.max(a, d.length - 1), 0)));
+    const tol = dec ? 0.5 * 10 ** -dec + 1e-9 : 1e-9;
+    if (vals.some(v => Math.abs(v - vals[0]) > tol * Math.max(1, Math.abs(vals[0])) && Math.abs(v - vals[0]) > tol)) {
+      out.push(`HARD: ${label} | "${m[0]}" | the two sides are not equal (${vals.map(v => +v.toFixed(4)).join(' vs ')})`);
+    }
+  }
+  return out;
+}
+
+// Top-level item count: numbered lines that go 1, 2, 3… (sub-lists restart at 1 and are skipped).
+function _itemCount(text) {
+  let expected = 1;
+  for (const line of (text || '').split('\n')) {
+    const m = line.match(/^\s*\**\s*(\d{1,2})\s*[.)]/);
+    if (m && +m[1] === expected) expected++;
+  }
+  return expected - 1;
+}
+
+function _autoChecks(files, types) {
+  const lines = [];
+  types.forEach(t => { if (files[t]) lines.push(..._arithIssues(REVIEW_TYPE_LABELS[t], files[t])); });
+  if (files.practice && files.answerkey) {
+    const ws = _itemCount(files.practice), ak = _itemCount(files.answerkey);
+    if (ws && ak && ws !== ak) lines.push(`HARD: Answer Key | whole file | it has ${ak} entries but the Worksheet has ${ws} items`);
+  }
+  if (files.notes) {
+    const hints = _notesGiveawayHints(files.notes).split('\n').filter(l => l.startsWith('- Blank'));
+    hints.forEach(h => lines.push(`HINT: Guided Notes | ${h.slice(2)}`));
+  }
+  types.forEach(t => {
+    for (const m of (files[t] || '').matchAll(/\[IMAGE:[^\]]*\]/g)) {
+      if (/\bis not used\b|\binstead\b|shown as labeled above|\bignore (this|the)\b/i.test(m[0])) {
+        lines.push(`HINT: ${REVIEW_TYPE_LABELS[t]} | image "${m[0].slice(0, 80)}…" | the description may contradict itself`);
+      }
+    }
+  });
+  return lines;
+}
+
+function _auditSuffix(auto, round) {
+  return `AUTOMATIC CHECKS:\n${auto.length ? auto.join('\n') : '(none)'}\n\nAUDIT ROUND: ${round} of ${AUDIT_MAX_ROUNDS}`;
+}
+
+function _parseAuditOutput(raw) {
+  const text = (raw || '').trim();
+  const st = (text.match(/STATUS:\s*(PASS|FIX)/i) || [])[1]?.toUpperCase();
+  const issues = [...text.matchAll(/^ISSUE:\s*(.+)$/gim)].map(m => m[1].trim());
+  const labelToType = Object.fromEntries(Object.entries(REVIEW_TYPE_LABELS).map(([t, l]) => [l.toUpperCase(), t]));
+  const edits = {};
+  const secRe = /=====\s*EDITS:\s*([A-Z ]+?)\s*=====/g;
+  const secs = [...text.matchAll(secRe)];
+  secs.forEach((s, k) => {
+    const type = labelToType[s[1].trim().toUpperCase()];
+    if (!type) return;
+    const body = text.slice(s.index + s[0].length, k + 1 < secs.length ? secs[k + 1].index : text.length);
+    const blockRe = /<<<<<<< FIND\n([\s\S]*?)\n=======\n([\s\S]*?)\n?>>>>>>> END/g;
+    let b;
+    while ((b = blockRe.exec(body))) (edits[type] ||= []).push({ find: b[1], replace: b[2] });
+  });
+  const status = st === 'PASS' ? 'pass' : st === 'FIX' ? 'fix' : (issues.length || Object.keys(edits).length ? 'fix' : 'unknown');
+  return { status, issues, edits };
+}
+
+// Applies the auditor's edits to the files in place; returns the changed types and the edits that did not match.
+function _applyAuditEdits(files, edits) {
+  const changed = [], failed = [];
+  for (const [t, list] of Object.entries(edits)) {
+    if (!files[t]) continue;
+    const { text, failed: f } = _applyReviewEdits(files[t], list);
+    f.forEach(e => failed.push(`${REVIEW_TYPE_LABELS[t]}: "${e.find.slice(0, 60)}"`));
+    if (text !== files[t]) { files[t] = text; changed.push(t); }
+  }
+  return { changed, failed };
+}
+
+function _renderAuditStatus() {
+  const el = document.getElementById('review-audit-status');
+  if (!el) return;
+  const a = _auditResult;
+  if (!a) { el.style.display = 'none'; el.innerHTML = ''; return; }
+  el.style.display = '';
+  const fixes = a.fixes ? ` · ${a.fixes} correção(ões) automática(s)` : '';
+  if (a.status === 'pass') {
+    el.innerHTML = `<span style="color:#89c13b;font-weight:600;">✅ Auditoria aprovada</span> <span style="color:var(--muted);">— rodada ${a.rounds}${fixes}. Pode seguir para as imagens.</span>`;
+  } else {
+    const list = (a.issues || []).map(i => `<li>${_escBatch(i)}</li>`).join('');
+    el.innerHTML = `<span style="color:#f59e0b;font-weight:600;">⚠️ Precisa de atenção</span> <span style="color:var(--muted);">— a auditoria ainda encontrou problemas depois de ${a.rounds} rodada(s)${fixes}. Clique em "🔎 Auditar de novo" ou me mande a lista abaixo.</span>${list ? `<ul style="margin:6px 0 0 18px;font-size:12px;">${list}</ul>` : ''}`;
+  }
+}
+
+// Interactive mode: audits the current lesson (reviewed files, or drafts where there is no review).
+async function _runAudit(lessonSpec, types, disc, grade) {
+  const files = {};
+  types.forEach(t => { files[t] = reviewedContent[t] ?? savedContent[t]; });
+  const changedAll = new Set();
+  let fixes = 0, result = null;
+  for (let round = 1; round <= AUDIT_MAX_ROUNDS; round++) {
+    const auto = _autoChecks(files, types);
+    _setReviewLoading(true, `🔎 Auditando… (rodada ${round}/${AUDIT_MAX_ROUNDS})`);
+    const raw = await callClaudeAPI('review', buildReviewUserPrompt(lessonSpec, types, files), AUDIT_PROMPT_MATH_MS,
+      (partial) => { _setReviewLoading(true, `🔎 Auditando… (rodada ${round}/${AUDIT_MAX_ROUNDS}) — ${partial.length} caracteres`); },
+      { userSuffix: _auditSuffix(auto, round) });
+    const p = _parseAuditOutput(raw);
+    console.info(`[auditoria] rodada ${round}: ${p.status}, ${p.issues.length} problema(s)`, p.issues, auto);
+    if (p.status === 'pass') { result = { status: 'pass', rounds: round, fixes, issues: [] }; break; }
+    const { changed, failed } = _applyAuditEdits(files, p.edits);
+    changed.forEach(t => changedAll.add(t));
+    fixes += p.issues.length;
+    if (failed.length) console.warn('[auditoria] correções que não encaixaram:', failed);
+    if (round === AUDIT_MAX_ROUNDS || (!changed.length && p.status !== 'unknown')) {
+      result = { status: 'attention', rounds: round, fixes, issues: p.issues.length ? p.issues : ['A auditoria não conseguiu aplicar as correções.'] };
+      break;
+    }
+  }
+  changedAll.forEach(t => {
+    reviewedContent[t] = files[t];
+    sbSaveContent(t, files[t]);
+    addGeneratedFile(t, files[t], { fromReview: true });
+  });
+  _renderReviewBoxes();
+  _auditResult = result;
+  _renderAuditStatus();
+  saveWork();
+  return result;
+}
+
+// "🔎 Auditar de novo" button: audits what is on the Revisão page now.
+async function runAuditOnly() {
+  const apiKey = getClaudeApiKey();
+  if (!apiKey) { toast(`Adicione uma API Key ${_textProviderLabel()} no cofre (Configurações).`, 'warn'); return; }
+  const disc  = document.getElementById('content-disciplina')?.value;
+  const grade = document.getElementById('content-turma')?.value;
+  if (!_isMathMS(disc, grade)) { toast('A auditoria automática é só para Matemática 6–8.', 'warn'); return; }
+  const types = _reviewTypes.filter(t => reviewedContent[t] ?? savedContent[t]);
+  if (!types.length) { toast('Não há conteúdo para auditar.', 'warn'); return; }
+  // Manual edits made in the review boxes count.
+  types.forEach(t => { const el = document.getElementById(`review-output-${t}`); if (el?.value.trim() && reviewedContent[t] != null) reviewedContent[t] = el.value; });
+  claudeAbortCtrl = new AbortController();
+  try {
+    const r = await _runAudit(document.getElementById('claude-input')?.value.trim() || '', types, disc, grade);
+    _playNotification();
+    toast(r?.status === 'pass' ? 'Auditoria aprovada.' : 'A auditoria ainda encontrou problemas — veja a lista na Revisão.', r?.status === 'pass' ? 'ok' : 'warn');
+  } catch (e) {
+    if (e.name !== 'AbortError') { console.error('[auditoria]', e); toast(`Erro na auditoria: ${e.message || 'erro desconhecido'}`, 'err'); }
+  } finally {
+    _setReviewLoading(false);
+    claudeAbortCtrl = null;
+  }
+}
+
 function _reviewChangeNote(types, drafts = savedContent, reviewed = reviewedContent) {
   const blocks = [];
   for (const t of types) {
@@ -7245,6 +7495,8 @@ async function runContentReview({ resume = false } = {}) {
   const reviewPrompt = _reviewPromptFor(disc, grade);
   _reviewTypes = types;
   if (!resume) Object.keys(reviewedContent).forEach(k => { reviewedContent[k] = null; }); // no stale results from a previous lesson
+  _auditResult = null;
+  _renderAuditStatus();
   _renderReviewBoxes();
   let correctedCount = 0;
   let currentReviewLabel = '';
@@ -7303,8 +7555,16 @@ async function runContentReview({ resume = false } = {}) {
       }
     }
 
+    let audit = null;
+    if (_isMathMS(disc, grade)) {
+      currentReviewLabel = 'auditoria';
+      audit = await _runAudit(lessonSpec, types, disc, grade);
+    }
     _playNotification();
-    toast(correctedCount ? `Revisão concluída! ${correctedCount} arquivo(s) corrigido(s).` : 'Revisão concluída — nenhuma correção necessária.', 'ok');
+    const revMsg = correctedCount ? `Revisão concluída! ${correctedCount} arquivo(s) corrigido(s).` : 'Revisão concluída — nenhuma correção necessária.';
+    if (!audit) toast(revMsg, 'ok');
+    else if (audit.status === 'pass') toast(`${revMsg} ✅ Auditoria aprovada.`, 'ok');
+    else toast(`${revMsg} ⚠️ A auditoria ainda encontrou problemas — veja a lista na Revisão.`, 'warn');
   } catch (e) {
     if (e.name !== 'AbortError') {
       console.error('[revisão]', currentReviewLabel, e);
@@ -14672,7 +14932,7 @@ function saveWork() {
     const fields = {};
     _WORK_FIELDS.forEach(id => { const el = document.getElementById(id); if (el && el.value) fields[id] = el.value; });
     localStorage.setItem(WORK_KEY, JSON.stringify({
-      savedContent, reviewedContent, reviewTypes: _reviewTypes, contentDocType, lessonCost: _lessonCost, fields,
+      savedContent, reviewedContent, reviewTypes: _reviewTypes, contentDocType, lessonCost: _lessonCost, fields, auditResult: _auditResult,
       allVisible: document.getElementById('claude-output-all')?.style.display === 'flex',
       singleVisible: document.getElementById('claude-output-card')?.style.display !== 'none',
     }));
@@ -14689,6 +14949,7 @@ function loadWork() {
     });
     if (Array.isArray(w.reviewTypes) && w.reviewTypes.length) _reviewTypes = w.reviewTypes;
     if (w.lessonCost) Object.assign(_lessonCost, w.lessonCost);
+    _auditResult = w.auditResult || null;
     if (w.contentDocType) {
       const tab = document.getElementById(`cdtab-${w.contentDocType}`);
       if (tab) setContentDocType(w.contentDocType, tab);
@@ -14705,6 +14966,7 @@ function loadWork() {
     // Keep manual edits made in the review boxes (they were saved as fields).
     _WORK_TYPES.forEach(t => { const v = w.fields?.[`review-output-${t}`]; const el = document.getElementById(`review-output-${t}`); if (v && el) el.value = v; });
     _setReviewLoading(false);
+    _renderAuditStatus();
     _renderLessonCost();
     updateContentTabs();
   } catch (e) { console.warn('[trabalho] não foi possível restaurar:', e?.message || e); }
@@ -14713,6 +14975,8 @@ function loadWork() {
 function clearReviewWork() {
   if (!confirm('Apagar as versões revisadas e o critério de revisão? O conteúdo gerado continua salvo.')) return;
   _WORK_TYPES.forEach(t => { reviewedContent[t] = null; });
+  _auditResult = null;
+  _renderAuditStatus();
   const specEl = document.getElementById('review-lesson-spec');
   if (specEl) specEl.value = '';
   _renderReviewBoxes();
@@ -14724,6 +14988,8 @@ function clearReviewWork() {
 function clearGeneratedWork() {
   if (!confirm('Limpar a descrição da aula, todo o conteúdo gerado, a revisão, a lista de arquivos e o custo? Os arquivos já salvos no histórico (Dashboard) continuam lá.')) return;
   _WORK_TYPES.forEach(t => { savedContent[t] = null; reviewedContent[t] = null; });
+  _auditResult = null;
+  _renderAuditStatus();
   [..._WORK_FIELDS, 'review-lesson-spec'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
   _sessionFiles.length = 0; // the lists of files generated in this session (Conteúdo and Revisão pages)
   refreshContentFiles();
@@ -14872,7 +15138,23 @@ async function _batchApi(action, payload) {
 const _batchSleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 function _batchStepLabel(step) {
+  if (step.phase === 'audit') return `Auditando (rodada ${step.round}/${AUDIT_MAX_ROUNDS})`;
   return `${step.phase === 'gen' ? 'Gerando' : 'Revisando'} ${REVIEW_TYPE_LABELS[step.type]}`;
+}
+
+// Files the audit works on: reviewed version, or the draft where there is none.
+function _batchLessonFiles(job, L) {
+  const files = {};
+  const types = (job.reviewTypes.length ? job.reviewTypes : CONTENT_STEPS.map(s => s.key)).filter(t => L.drafts[t]);
+  types.forEach(t => { files[t] = L.reviewed[t] ?? L.drafts[t]; });
+  return { files, types };
+}
+
+// Ends a lesson's audit: keeps the result and saves the files it changed.
+function _finishBatchAudit(job, L, result) {
+  L.audit = { ...L.audit, ...result, done: true };
+  for (const t of L.audit.changed || []) _saveBatchFile(job, L, t, L.reviewed[t], { fromReview: true });
+  L.audit.changed = [];
 }
 
 async function startBatchJob() {
@@ -14895,8 +15177,9 @@ async function startBatchJob() {
   const steps = [
     ...CONTENT_STEPS.map(s => ({ phase: 'gen', type: s.key })),
     ...reviewTypes.map(t => ({ phase: 'review', type: t })),
+    ...(doReview && _isMathMS(disc, grade) ? Array.from({ length: AUDIT_MAX_ROUNDS }, (_, k) => ({ phase: 'audit', type: `r${k + 1}`, round: k + 1 })) : []),
   ];
-  if (!confirm(`Gerar ${lessons.length} aula(s) em lote${doReview ? ', com revisão' : ''}?\n\nSão ${steps.length} etapas; cada uma costuma levar de alguns minutos a 1 hora (no máximo 24 h). Custo estimado: ~$${(lessons.length * 0.24).toFixed(2)}.`)) return;
+  if (!confirm(`Gerar ${lessons.length} aula(s) em lote${doReview ? ', com revisão' : ''}?\n\nSão ${steps.length} etapas; cada uma costuma levar de alguns minutos a 1 hora (no máximo 24 h). Custo estimado: ~$${(lessons.length * (_isMathMS(disc, grade) && doReview ? 0.35 : 0.24)).toFixed(2)}${_isMathMS(disc, grade) && doReview ? ' (com a auditoria; o valor real aparece durante o lote)' : ''}.`)) return;
 
   _batchJob = {
     createdAt: Date.now(),
@@ -14923,6 +15206,16 @@ function _batchRequestsFor(job, step) {
     const L = job.lessons[i];
     if (L.status !== 'ok') continue;
     const custom_id = `L${i}-${step.phase}-${step.type}`;
+    if (step.phase === 'audit') {
+      if (L.audit?.done || (L.audit?.round || 0) >= step.round) continue;
+      const { files, types } = _batchLessonFiles(job, L);
+      reqs.push({ i, custom_id, model: job.model, effort: job.effort, docType: 'review',
+        systemPrompt: AUDIT_PROMPT_MATH_MS,
+        userInput: buildReviewUserPrompt(L.spec, types, files),
+        userSuffix: _auditSuffix(_autoChecks(files, types), step.round),
+        cacheSystem: true, cacheTtl: '1h' });
+      continue;
+    }
     if (step.phase === 'gen') {
       if (L.drafts[step.type]) continue;
       const userInput = _withLessonFields(job, L, () => _contentStepInput(step.type, L.spec, L.drafts));
@@ -14968,7 +15261,7 @@ function _applyBatchResults(job, step, results) {
   for (const i of job.pending) {
     const L = job.lessons[i];
     const r = byId.get(`L${i}-${step.phase}-${step.type}`);
-    if (r?.usage) _addBatchCost(job, step.phase, r.usage);
+    if (r?.usage) _addBatchCost(job, step.phase === 'gen' ? 'gen' : 'review', r.usage);
     const problem = !r ? 'sem resposta' : !r.ok ? r.error
       : r.stopReason === 'max_tokens' ? 'resposta cortada (limite de tokens)'
       : r.stopReason === 'refusal' ? 'recusado pelo filtro de segurança'
@@ -14978,6 +15271,22 @@ function _applyBatchResults(job, step, results) {
     if (step.phase === 'gen') {
       L.drafts[step.type] = r.text;
       _saveBatchFile(job, L, step.type, r.text, { draft: true });
+      continue;
+    }
+
+    if (step.phase === 'audit') {
+      const p = _parseAuditOutput(r.text);
+      const prev = L.audit || { fixes: 0, changed: [] };
+      console.info(`[auditoria lote] Lesson ${L.num} rodada ${step.round}: ${p.status}, ${p.issues.length} problema(s)`, p.issues);
+      if (p.status === 'pass') { L.audit = { ...prev, round: step.round }; _finishBatchAudit(job, L, { status: 'pass', rounds: step.round, issues: [] }); continue; }
+      const { files } = _batchLessonFiles(job, L);
+      const { changed, failed } = _applyAuditEdits(files, p.edits);
+      changed.forEach(t => { L.reviewed[t] = files[t]; });
+      if (failed.length) console.warn(`[auditoria lote] Lesson ${L.num}: correções que não encaixaram`, failed);
+      L.audit = { ...prev, round: step.round, fixes: prev.fixes + p.issues.length, changed: [...new Set([...(prev.changed || []), ...changed])], issues: p.issues };
+      if (step.round >= AUDIT_MAX_ROUNDS || (!changed.length && p.status !== 'unknown')) {
+        _finishBatchAudit(job, L, { status: 'attention', rounds: step.round, issues: p.issues.length ? p.issues : ['A auditoria não conseguiu aplicar as correções.'] });
+      }
       continue;
     }
 
@@ -15013,6 +15322,11 @@ function _finishBatchFailures(job, step, idxs) {
   const label = REVIEW_TYPE_LABELS[step.type];
   for (const i of idxs) {
     const L = job.lessons[i];
+    if (step.phase === 'audit') {
+      L.audit = { fixes: 0, changed: [], ...L.audit, round: step.round };
+      if (step.round >= AUDIT_MAX_ROUNDS) _finishBatchAudit(job, L, { status: 'attention', rounds: step.round, issues: [`A auditoria não respondeu (${L.lastError}).`] });
+      continue;
+    }
     if (step.phase === 'gen') {
       L.status = 'error';
       L.error = `${label} não foi gerado: ${L.lastError}`;
@@ -15208,6 +15522,8 @@ function openBatchLesson(i) {
   if (allOut) allOut.style.display = 'flex';
   if (card) card.style.display = 'none';
   _reviewTypes = (job.reviewTypes.length ? job.reviewTypes : ['lesson', 'practice', 'answerkey', 'lessonplan']).filter(t => L.drafts[t]);
+  _auditResult = L.audit?.done ? { status: L.audit.status, rounds: L.audit.rounds, fixes: L.audit.fixes, issues: L.audit.issues || [] } : null;
+  _renderAuditStatus();
   _renderReviewBoxes();
   _setReviewLoading(false);
   _resetLessonCost();
@@ -15253,9 +15569,15 @@ function _renderBatchJob() {
   statusEl.innerHTML = `${head}<br>💲 Custo do lote: $${total.toFixed(2)} (geração $${job.cost.gen.toFixed(2)} · revisão $${job.cost.review.toFixed(2)}) · média $${(total / n).toFixed(2)} por aula · já com o desconto de 50%`;
 
   listEl.innerHTML = job.lessons.map((L, i) => {
-    const done = job.steps.filter(s => s.phase === 'gen' ? L.drafts[s.type] : L.reviewed[s.type] != null).length;
+    const done = job.steps.filter(s => s.phase === 'gen' ? L.drafts[s.type]
+      : s.phase === 'audit' ? (L.audit?.done || (L.audit?.round || 0) >= s.round)
+      : L.reviewed[s.type] != null).length;
+    const auditDone = L.audit?.done;
     const state = L.status === 'error' ? `<span style="color:#f87171;">⚠ ${_escBatch(L.error)}</span>`
       : L.status === 'blocked' ? `<span style="color:#f87171;">⛔ ${_escBatch(L.error)}</span>`
+      : done === job.steps.length && auditDone && L.audit.status === 'attention'
+        ? `<span style="color:#f59e0b;">⚠️ precisa de atenção — a auditoria ainda encontrou: ${_escBatch((L.audit.issues || []).join(' · '))}</span>`
+      : done === job.steps.length && auditDone ? `<span style="color:#89c13b;">✅ pronta e aprovada na auditoria${L.audit.fixes ? ` (${L.audit.fixes} correção(ões) automática(s))` : ''}</span>`
       : done === job.steps.length ? '<span style="color:#89c13b;">✓ pronta</span>'
       : `${done}/${job.steps.length} etapas`;
     const warn = L.warnings.length ? `<div style="font-size:12px;color:#f59e0b;">${L.warnings.map(_escBatch).join('<br>')}</div>` : '';
