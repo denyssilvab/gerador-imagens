@@ -3165,7 +3165,7 @@ A LESSON that:
 - Ready for 18pt body typography, 20pt titles
 - An American teacher understands in 15 minutes
 - Script for 45-50 minute lesson
-- Base for Practice Activities, Slides, Lesson Plan
+- Base for Worksheet, Slides, Lesson Plan
 - Ready for A4 printing at 300 DPI
 
 ---
@@ -3449,7 +3449,7 @@ This flexibility ensures pedagogical variety and prevents standardized, repetiti
 \`\`\`
 --PAGE 1--
 
-Title: Practice Activities
+Title: Worksheet
 Lesson Topic: Subject here
 
 1. [Question 1]
@@ -3633,7 +3633,7 @@ Guided practice continues
 
 ## First page title format
 
-On the first page, display ONLY the title "Practice Activities" and the lesson title. The lesson title should correspond to the topic being taught — DO NOT add the unit number, lesson number, or CCSS code below the title.
+On the first page, display ONLY the title "Worksheet" and the lesson title. The lesson title should correspond to the topic being taught — DO NOT add the unit number, lesson number, or CCSS code below the title.
 
 The lesson title appears only on page 1, never repeated on subsequent pages.
 
@@ -3641,7 +3641,7 @@ The lesson title appears only on page 1, never repeated on subsequent pages.
 
 \`\`\`
 --PAGE 1--
-Practice Activities
+Worksheet
 [Insert actual lesson topic here]
 
 [Content starts immediately below]
@@ -3652,7 +3652,7 @@ Practice Activities
 For a lesson about algebraic expressions:
 \`\`\`
 --PAGE 1--
-Practice Activities
+Worksheet
 Writing algebraic expressions
 
 [Content here]
@@ -3663,7 +3663,7 @@ Writing algebraic expressions
 Do NOT include metadata below the title:
 \`\`\`
 --PAGE 1--
-Practice Activities
+Worksheet
 [Lesson topic]
 
 Unit: Unit 3
@@ -3783,7 +3783,7 @@ A document that:
 - Ready to pass to the image generation API
 - Ready for A4 printing at 300 DPI`,
 
-lessonplan: `# You are a CCSS (Common Core State Standards) instructional expert and need to create a complete Lesson Plan based on the provided Student Lesson Guide and Practice Activities.
+lessonplan: `# You are a CCSS (Common Core State Standards) instructional expert and need to create a complete Lesson Plan based on the provided Student Lesson Guide and Worksheet.
 
 The lesson plan must be written as a professional teacher-facing instructional guide used in an American middle school classroom.
 
@@ -3795,7 +3795,7 @@ Assume the teacher already possesses general teaching knowledge.
 
 Explain only what is necessary to teach this specific lesson effectively.
 
-The lesson plan should complement the Student Lesson Guide and Practice Activities rather than rewrite them.
+The lesson plan should complement the Student Lesson Guide and Worksheet rather than rewrite them.
 
 Reference accompanying instructional materials naturally whenever they support classroom instruction.
 
@@ -3972,7 +3972,7 @@ Do not explain every example, every worked model or every worksheet activity ind
 
 Instead, summarize representative instructional patterns whenever possible.
 
-When discussing Practice Activities:
+When discussing Worksheet:
 
 - describe groups of related activities rather than individual questions;
 
@@ -4555,7 +4555,7 @@ GUIDED PRACTICE
 
 One or more pages as needed.
 
-Reference the accompanying Practice Activities as the primary instructional resource.
+Reference the accompanying Worksheet as the primary instructional resource.
 
 The purpose of this phase is to help the teacher facilitate student thinking — not to explain the worksheet.
 
@@ -4599,7 +4599,7 @@ Typically:
 
 ½-1 page.
 
-Reference the Practice Activities as the independent learning task.
+Reference the Worksheet as the independent learning task.
 
 Explain:
 
@@ -4619,7 +4619,7 @@ Instead,
 
 describe the overall evidence of successful independent performance.
 
-Assume students complete the accompanying Practice Activities directly.
+Assume students complete the accompanying Worksheet directly.
 
 ==================================================
 FORMATIVE ASSESSMENT MOMENTS
@@ -4980,7 +4980,7 @@ Generate a Lesson Plan that:
 
 - is complete and final on its own, so the downstream layout stage only renders it and never adds or invents content;
 
-- complements rather than duplicates the Student Lesson Guide and Practice Activities;
+- complements rather than duplicates the Student Lesson Guide and Worksheet;
 
 - emphasizes instructional decisions over educational theory;
 
@@ -5409,7 +5409,7 @@ Therefore, the worksheet must NEVER generate its own document title.
 
 Do NOT generate:
 
-- Practice Activities
+- Worksheet
 - worksheet titles
 - lesson topic
 - unit number
@@ -6181,7 +6181,7 @@ function buildClaudeUserPrompt(baseInput, lessonCtx, practiceCtx, exitTicketCtx)
   let prompt = `Unit ${unit} | Lesson ${lesson} | CCSS: ${ccss}\n`;
   if (baseInput)  prompt += `\n${baseInput}`;
   if (lessonCtx)  prompt += `\n\n---\nLESSON CONTENT (use as context):\n${lessonCtx}`;
-  if (practiceCtx) prompt += `\n\n---\nPRACTICE ACTIVITIES CONTENT (use as context):\n${practiceCtx}`;
+  if (practiceCtx) prompt += `\n\n---\nWORKSHEET CONTENT (use as context):\n${practiceCtx}`;
   if (exitTicketCtx) prompt += `\n\n---\nEXIT TICKET CONTENT (use as context — the lesson's closure uses this exact Exit Ticket; do not write a different one):\n${exitTicketCtx}`;
   return prompt;
 }
@@ -9351,7 +9351,7 @@ practice: `# FORMAT: A4 (210mm × 297mm), 300 DPI
 - Header and footer are added programmatically after generation.
 - DO NOT draw headers, footers, page borders or side lines of any kind.
 - DO NOT include unit/lesson labels, page numbers or footer text anywhere in the body.
-- Each page you are asked to generate is ONE page of a single multi-page worksheet, never a standalone document. The "Practice Activities" title and its lesson-topic subtitle belong on page 1 ONLY. Do not draw them — or any other title/subtitle — on page 2 or any later page; treat those pages as a direct visual continuation of page 1, not a new file.
+- Each page you are asked to generate is ONE page of a single multi-page worksheet, never a standalone document. The "Worksheet" title and its lesson-topic subtitle belong on page 1 ONLY. Do not draw them — or any other title/subtitle — on page 2 or any later page; treat those pages as a direct visual continuation of page 1, not a new file.
 
 ## TYPOGRAPHY (NEVER SMALLER THAN):
 {{FONT_LINE}}
@@ -9580,15 +9580,15 @@ Incorrect:
 
 ## First page of practice activities (PAGE 1 ONLY)
 
-On page 1, display "Practice Activities" as the main title, followed immediately by the lesson topic as its subtitle. This combination — title AND subtitle — appears ONLY on page 1.
+On page 1, display "Worksheet" as the main title, followed immediately by the lesson topic as its subtitle. This combination — title AND subtitle — appears ONLY on page 1.
 
-Subsequent pages (PAGE 2 onwards) continue with questions only — NO title and NO subtitle are repeated, even though each page is generated as its own image. Every page after page 1 is a direct continuation of the same worksheet, not a new or standalone document, so it must never reintroduce "Practice Activities," the lesson topic, or any other heading.
+Subsequent pages (PAGE 2 onwards) continue with questions only — NO title and NO subtitle are repeated, even though each page is generated as its own image. Every page after page 1 is a direct continuation of the same worksheet, not a new or standalone document, so it must never reintroduce "Worksheet," the lesson topic, or any other heading.
 
 ### Structure:
 
 \`\`\`
 --PAGE 1--
-Practice Activities
+Worksheet
 [Insert actual lesson topic here]
 
 1. [First question]
@@ -9600,7 +9600,7 @@ Practice Activities
 For a lesson about algebraic expressions:
 \`\`\`
 --PAGE 1--
-Practice Activities
+Worksheet
 Writing algebraic expressions
 
 1. [First question]
@@ -9610,7 +9610,7 @@ Writing algebraic expressions
 For a lesson about factoring:
 \`\`\`
 --PAGE 1--
-Practice Activities
+Worksheet
 Factoring expressions
 
 1. [First question]
@@ -9628,7 +9628,7 @@ Then on PAGE 2:
 
 ### What NOT to do:
 
-- Do NOT repeat "Practice Activities" on page 2, 3, or any subsequent page
+- Do NOT repeat "Worksheet" on page 2, 3, or any subsequent page
 - Do NOT repeat the lesson-topic subtitle on page 2, 3, or any subsequent page
 - Do NOT include unit, lesson number, or CCSS code anywhere
 - Do NOT add any title or subtitle to pages 2 and beyond
@@ -10703,7 +10703,7 @@ const DERIVED_LAYOUT_OVERRIDES = {
 
 This document is GUIDED NOTES: the student's note-taking handout that follows the Lesson Guide. It is laid out like the Worksheet described below, with these differences, which take priority over any conflicting rule below:
 
-- Title: wherever the rules below refer to the document title ("Practice Activities" or the worksheet title), apply them to the [TITLE: ...] / [SUBTITLE: ...] text given in the content instead. Page 1 only.
+- Title: wherever the rules below refer to the document title ("Worksheet" or the worksheet title), apply them to the [TITLE: ...] / [SUBTITLE: ...] text given in the content instead. Page 1 only.
 - FILL-IN BLANKS ARE REQUIRED. Every \`__________\` in the content is a fill-in blank: draw it inline, on the text baseline, as a visible underline about 35mm wide, inside its sentence. Never remove, shorten, merge or fill in a blank. This is the ONLY exception to the "no response spaces" rule below.
 - After each "Try It" problem leave about 45mm of empty white space for the student's work — no lines, no boxes.
 - No other answer lines, dotted lines, boxes or checkboxes anywhere.
@@ -10715,7 +10715,7 @@ This document is GUIDED NOTES: the student's note-taking handout that follows th
 
 This document is an EXIT TICKET: a short end-of-lesson check (2-3 items) that the student completes and hands in. It is laid out like the Worksheet described below, with these differences, which take priority over any conflicting rule below:
 
-- Title: wherever the rules below refer to the document title ("Practice Activities" or the worksheet title), apply them to the [TITLE: ...] / [SUBTITLE: ...] text given in the content instead.
+- Title: wherever the rules below refer to the document title ("Worksheet" or the worksheet title), apply them to the [TITLE: ...] / [SUBTITLE: ...] text given in the content instead.
 - "Name:" is printed as a short label at the top; leave white space after it — no line.
 - After each constructed-response item leave about 45mm of empty white space for the answer; after a multiple-choice item leave about 15mm. No lines, no boxes, no checkboxes.
 - Page 1 holds the whole student ticket and nothing else; let empty space remain at the bottom of the page.
@@ -10728,7 +10728,7 @@ const DERIVED_DOC_TITLES = { notes: 'Guided Notes', exitticket: 'Exit Ticket' };
 function _derivedLayoutSpec(type, base) {
   const title = DERIVED_DOC_TITLES[type];
   const body = base
-    .replace(/Practice Activities/g, title) // in the Worksheet layout this phrase is always the document title
+    .replace(/\bWorksheet\b/g, title) // in the Worksheet layout the capitalized word is always the document title
     .replace(/multi-page worksheet/g, `multi-page ${title} document`);
   return DERIVED_LAYOUT_OVERRIDES[type] + body;
 }
