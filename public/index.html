@@ -1973,6 +1973,7 @@
             <textarea id="review-lesson-spec" rows="6" readonly style="font-family:monospace;font-size:12px;background:var(--surface2);"></textarea>
             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
               <button class="btn btn-primary btn-sm" id="btn-review-rerun" onclick="runContentReview()">🔁 Revisar novamente</button>
+              <button class="btn btn-primary btn-sm" id="btn-review-resume" style="display:none;" onclick="runContentReview({ resume: true })">↺ Retomar revisão</button>
               <button class="btn btn-danger btn-sm" id="btn-review-stop" style="display:none;" onclick="stopClaudeGeneration()">⏹ Parar</button>
               <span id="review-cost-badge" title="Custo real reportado pela API, somado desde o início desta aula" style="display:none;font-size:12px;color:var(--muted);background:var(--surface2);padding:4px 10px;border-radius:20px;"></span>
               <div class="prog-wrap" id="review-prog-wrap" style="display:none;">
@@ -6876,6 +6877,8 @@ function _setReviewLoading(isLoading, statusText) {
   if (label && statusText) label.textContent = statusText;
   if (btnRerun) btnRerun.disabled = isLoading;
   if (btnStop) btnStop.style.display = isLoading ? '' : 'none';
+  const btnResume = document.getElementById('btn-review-resume');
+  if (btnResume) btnResume.style.display = (!isLoading && _reviewTypes.some(t => reviewedContent[t]) && !_reviewTypes.every(t => reviewedContent[t])) ? '' : 'none';
 }
 
 function _renderReviewBoxes() {
@@ -6917,7 +6920,9 @@ function closeReviewBlockModal() {
   document.getElementById('review-block-modal')?.classList.remove('open');
 }
 
-async function runContentReview() {
+// resume: keep the files already reviewed and continue from the first one
+// missing (after an error or a stop) instead of paying for them again.
+async function runContentReview({ resume = false } = {}) {
   const apiKey = getClaudeApiKey();
   if (!apiKey) { toast(`Adicione uma API Key ${_textProviderLabel()} no cofre (Configurações).`, 'warn'); return; }
   const lessonSpec = document.getElementById('claude-input')?.value.trim() || '';
@@ -6935,14 +6940,17 @@ async function runContentReview() {
   const types = _reviewTypesFor(disc, grade); // ELA: the 4 core files; Math: + Guided Notes / Exit Ticket if generated
   const reviewPrompt = _reviewPromptFor(disc, grade);
   _reviewTypes = types;
-  Object.keys(reviewedContent).forEach(k => { reviewedContent[k] = null; }); // no stale results from a previous lesson
+  if (!resume) Object.keys(reviewedContent).forEach(k => { reviewedContent[k] = null; }); // no stale results from a previous lesson
   _renderReviewBoxes();
   let correctedCount = 0;
+  let currentReviewLabel = '';
 
   try {
     for (let i = 0; i < types.length; i++) {
       const type  = types[i];
       const label = REVIEW_TYPE_LABELS[type];
+      if (resume && reviewedContent[type]) continue;
+      currentReviewLabel = label;
       _setReviewLoading(true, `Revisando ${label}… (${i + 1}/${types.length})`);
 
       const raw = await callClaudeAPI('review', buildReviewUserPrompt(lessonSpec, types), reviewPrompt,
@@ -6972,7 +6980,10 @@ async function runContentReview() {
     _playNotification();
     toast(correctedCount ? `Revisão concluída! ${correctedCount} arquivo(s) corrigido(s).` : 'Revisão concluída — nenhuma correção necessária.', 'ok');
   } catch (e) {
-    if (e.name !== 'AbortError') toast(e.message || 'Erro na revisão.', 'err');
+    if (e.name !== 'AbortError') {
+      console.error('[revisão]', currentReviewLabel, e);
+      toast(`Erro ao revisar ${currentReviewLabel}: ${e.message || 'erro desconhecido'}. Clique em "↺ Retomar revisão" para continuar de onde parou.`, 'err');
+    }
   } finally {
     _setReviewLoading(false);
     claudeAbortCtrl = null;

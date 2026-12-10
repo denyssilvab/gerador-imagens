@@ -71,18 +71,33 @@ export default async function handler(req) {
     headers['anthropic-beta'] = 'server-side-fallback-2026-07-01';
     reqBody.fallbacks = 'default';
   }
-  const anthropicRes = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    signal: req.signal,
-    headers,
-    body: JSON.stringify(reqBody),
-  });
+  // Rate limits (429) and overload/server errors (5xx, 529) are transient:
+  // retry a few times with backoff instead of failing a whole multi-call run.
+  const RETRYABLE = new Set([429, 500, 502, 503, 504, 529]);
+  const DELAYS_MS = [5000, 15000, 30000];
+  let anthropicRes;
+  for (let attempt = 0; ; attempt++) {
+    anthropicRes = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      signal: req.signal,
+      headers,
+      body: JSON.stringify(reqBody),
+    });
+    if (anthropicRes.ok || !RETRYABLE.has(anthropicRes.status) || attempt >= DELAYS_MS.length) break;
+    const retryAfter = Number(anthropicRes.headers.get('retry-after'));
+    const wait = Math.min(60000, retryAfter > 0 ? retryAfter * 1000 : DELAYS_MS[attempt]);
+    console.warn(`[claude] ${model} ${docType}: HTTP ${anthropicRes.status}, nova tentativa em ${Math.round(wait / 1000)}s (${attempt + 1}/${DELAYS_MS.length})`);
+    await anthropicRes.body?.cancel().catch(() => {});
+    await new Promise(r => setTimeout(r, wait));
+    if (req.signal?.aborted) return json({ error: 'Cancelado.' }, 499);
+  }
 
   // Se erro antes do streaming começar, retorna JSON de erro
   if (!anthropicRes.ok) {
     const raw = await anthropicRes.text();
     let msg;
     try { msg = JSON.parse(raw).error?.message; } catch { msg = raw; }
+    console.error(`[claude] ${model} ${docType}: HTTP ${anthropicRes.status} — ${msg}`);
     return json({ error: msg || `Claude API error ${anthropicRes.status}` }, anthropicRes.status);
   }
 
@@ -112,8 +127,9 @@ export default async function handler(req) {
             if (!line.startsWith('data: ')) continue;
             const raw = line.slice(6).trim();
             if (!raw || raw === '[DONE]') continue;
-            try {
-              const parsed = JSON.parse(raw);
+            let parsed;
+            try { parsed = JSON.parse(raw); } catch { continue; } // partial/odd line: skip
+            {
               if (parsed.type === 'message_start' && parsed.message?.usage) {
                 Object.assign(usage, parsed.message.usage);
               }
@@ -131,7 +147,7 @@ export default async function handler(req) {
                 lastPing = Date.now();
                 send({ thinking: true });
               }
-            } catch {}
+            }
           }
         }
         send({ usage: {
@@ -148,6 +164,7 @@ export default async function handler(req) {
           send({ done: true });
         }
       } catch (e) {
+        console.error(`[claude] ${model} ${docType}: erro no stream — ${e.message}`);
         send({ error: e.message });
       } finally {
         controller.close();
