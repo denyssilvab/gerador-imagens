@@ -1714,6 +1714,7 @@
             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
               <button class="btn btn-primary" id="btn-claude-gen" onclick="generateContent()">✦ Gerar com Claude</button>
               <button class="btn btn-danger" id="btn-claude-stop" style="display:none;" onclick="stopClaudeGeneration()">⏹ Parar</button>
+              <button class="btn btn-ghost" id="btn-claude-clear" onclick="clearGeneratedWork()" title="Apaga o conteúdo gerado, a revisão e o custo desta aula">🗑 Limpar</button>
               <span id="conteudo-folder-badge" style="display:none;font-size:12px;color:var(--primary);background:var(--surface2);padding:4px 10px;border-radius:20px;"></span>
               <span id="lesson-cost-badge" title="Custo real reportado pela API, somado desde o início desta aula" style="display:none;font-size:12px;color:var(--muted);background:var(--surface2);padding:4px 10px;border-radius:20px;"></span>
               <div class="prog-wrap" id="claude-prog-wrap" style="display:none;">
@@ -1975,6 +1976,7 @@
               <button class="btn btn-primary btn-sm" id="btn-review-rerun" onclick="runContentReview()">🔁 Revisar novamente</button>
               <button class="btn btn-primary btn-sm" id="btn-review-resume" style="display:none;" onclick="runContentReview({ resume: true })">↺ Retomar revisão</button>
               <button class="btn btn-danger btn-sm" id="btn-review-stop" style="display:none;" onclick="stopClaudeGeneration()">⏹ Parar</button>
+              <button class="btn btn-ghost btn-sm" id="btn-review-clear" onclick="clearReviewWork()" title="Apaga só as versões revisadas; o conteúdo gerado fica">🗑 Limpar revisão</button>
               <span id="review-cost-badge" title="Custo real reportado pela API, somado desde o início desta aula" style="display:none;font-size:12px;color:var(--muted);background:var(--surface2);padding:4px 10px;border-radius:20px;"></span>
               <div class="prog-wrap" id="review-prog-wrap" style="display:none;">
                 <div class="prog-track"><div class="prog-fill" style="width:100%;animation:shimmer 1.5s ease infinite;"></div></div>
@@ -14511,6 +14513,95 @@ document.addEventListener('change', () => { clearTimeout(_saveTimer); _saveTimer
 
 // Restaura ao carregar
 loadSettings();
+
+// ── Persistência do trabalho (conteúdo gerado + revisão) ───────────────────
+// Survives a page reload; only the "Limpar" buttons erase it.
+const WORK_KEY = 'pediagov_work_v1';
+const _WORK_TYPES = ['lesson', 'notes', 'practice', 'answerkey', 'exitticket', 'lessonplan'];
+const _WORK_FIELDS = ['claude-input', 'claude-output', 'ctx-lesson', 'ctx-practice',
+  ..._WORK_TYPES.map(t => `claude-output-${t}`), ..._WORK_TYPES.map(t => `review-output-${t}`)];
+
+function saveWork() {
+  try {
+    const fields = {};
+    _WORK_FIELDS.forEach(id => { const el = document.getElementById(id); if (el && el.value) fields[id] = el.value; });
+    localStorage.setItem(WORK_KEY, JSON.stringify({
+      savedContent, reviewedContent, reviewTypes: _reviewTypes, contentDocType, lessonCost: _lessonCost, fields,
+      allVisible: document.getElementById('claude-output-all')?.style.display === 'flex',
+      singleVisible: document.getElementById('claude-output-card')?.style.display !== 'none',
+    }));
+  } catch (e) { console.warn('[trabalho] não foi possível salvar no navegador:', e?.message || e); }
+}
+
+function loadWork() {
+  try {
+    const w = JSON.parse(localStorage.getItem(WORK_KEY) || 'null');
+    if (!w) return;
+    _WORK_TYPES.forEach(t => {
+      if (w.savedContent?.[t] != null) savedContent[t] = w.savedContent[t];
+      if (w.reviewedContent?.[t] != null) reviewedContent[t] = w.reviewedContent[t];
+    });
+    if (Array.isArray(w.reviewTypes) && w.reviewTypes.length) _reviewTypes = w.reviewTypes;
+    if (w.lessonCost) Object.assign(_lessonCost, w.lessonCost);
+    if (w.contentDocType) {
+      const tab = document.getElementById(`cdtab-${w.contentDocType}`);
+      if (tab) setContentDocType(w.contentDocType, tab);
+    }
+    Object.entries(w.fields || {}).forEach(([id, v]) => { const el = document.getElementById(id); if (el) el.value = v; });
+    const allOut = document.getElementById('claude-output-all');
+    const card = document.getElementById('claude-output-card');
+    if (w.allVisible && allOut) { allOut.style.display = 'flex'; if (card) card.style.display = 'none'; }
+    else if (w.singleVisible && card) card.style.display = '';
+    const specEl = document.getElementById('review-lesson-spec');
+    if (specEl) specEl.value = document.getElementById('claude-input')?.value.trim() || '';
+    _renderReviewBoxes();
+    // Keep manual edits made in the review boxes (they were saved as fields).
+    _WORK_TYPES.forEach(t => { const v = w.fields?.[`review-output-${t}`]; const el = document.getElementById(`review-output-${t}`); if (v && el) el.value = v; });
+    _setReviewLoading(false);
+    _renderLessonCost();
+    updateContentTabs();
+  } catch (e) { console.warn('[trabalho] não foi possível restaurar:', e?.message || e); }
+}
+
+function clearReviewWork() {
+  if (!confirm('Apagar as versões revisadas? O conteúdo gerado continua salvo.')) return;
+  _WORK_TYPES.forEach(t => { reviewedContent[t] = null; });
+  _renderReviewBoxes();
+  _setReviewLoading(false);
+  saveWork();
+  toast('Revisão apagada.', 'ok');
+}
+
+function clearGeneratedWork() {
+  if (!confirm('Apagar todo o conteúdo gerado desta aula, a revisão e o custo? Os arquivos já salvos no histórico continuam lá.')) return;
+  _WORK_TYPES.forEach(t => { savedContent[t] = null; reviewedContent[t] = null; });
+  _WORK_FIELDS.filter(id => id !== 'claude-input').forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+  _WORK_TYPES.forEach(t => _setContentBadge(`all-badge-${t}`, ''));
+  const allOut = document.getElementById('claude-output-all');
+  const card = document.getElementById('claude-output-card');
+  if (allOut) allOut.style.display = 'none';
+  if (card) card.style.display = 'none';
+  _genFailedStep = null;
+  document.getElementById('gen-resume-banner')?.style.setProperty('display', 'none');
+  _resetLessonCost();
+  _renderReviewBoxes();
+  _setReviewLoading(false);
+  saveWork();
+  toast('Conteúdo apagado.', 'ok');
+}
+
+let _workTimer = null;
+document.addEventListener('input', (e) => {
+  if (!_WORK_FIELDS.includes(e.target?.id)) return;
+  clearTimeout(_workTimer); _workTimer = setTimeout(saveWork, 800);
+});
+// Generation and review fill the boxes by code (no input event): save on a
+// timer while the page is open and right before it unloads.
+setInterval(saveWork, 5000);
+window.addEventListener('pagehide', saveWork);
+window.addEventListener('beforeunload', saveWork);
+
+loadWork();
 
 // ── Toast ──────────────────────────────────────────────────────────────────
 function toast(msg, type = '') {
