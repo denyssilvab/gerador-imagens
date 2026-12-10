@@ -2716,6 +2716,49 @@ const PAGE_TITLES = { dashboard:'Dashboard', conteudo:'Gerar Conteúdo', revisao
 
 // ── Prompt do Supervisor Agent (revisão de conteúdo ELA, grades 6-8) ───────
 
+// Shared APPROVED-output format for both Supervisor prompts. The reviewer
+// returns only find/replace edits (output tokens cost 5× input), and the app
+// applies them to the draft. "OUTPUT MODE: FULL" (sent only as a fallback when
+// an edit can't be applied) asks for the whole corrected file instead.
+const REVIEW_EDITS_FORMAT = `If everything passed or was fixed, do NOT rewrite the file. Output only the edits
+the app must apply to the target file, in this exact format:
+
+STATUS: APPROVED
+
+===== EDITS: [TARGET FILE LABEL IN CAPITALS] =====
+<<<<<<< FIND
+[exact text copied from the target file]
+=======
+[the corrected text that replaces it]
+>>>>>>> END
+<<<<<<< FIND
+[...next edit...]
+=======
+[...]
+>>>>>>> END
+
+Rules for the edits:
+• FIND must be copied character for character from the target file exactly as it appears in the input (same spaces, punctuation, line breaks, markers). Never paraphrase or re-type it from memory.
+• FIND must occur exactly once in the target file: use a whole line or sentence, and add neighbouring words if a short phrase repeats.
+• Keep each edit as small as possible — one sentence, line, item or table row — and use as many edits as you need. Edits must not overlap; list them in the order they appear in the file.
+• To delete text, leave the replacement empty. To insert new text, FIND the line next to where it goes and repeat that line in the replacement together with the new text.
+• A number fixed in the target file must stay consistent with what the other files will need.
+• No comments, explanations or change logs anywhere — only the edit blocks.
+• If the target file needs no changes at all, output instead:
+
+STATUS: APPROVED
+
+===== EDITS: [TARGET FILE LABEL IN CAPITALS] =====
+NO CHANGES
+
+FULL-FILE MODE: only when the input ends with the line "OUTPUT MODE: FULL", output the whole corrected file instead of edits:
+
+STATUS: APPROVED
+
+===== FULL: [TARGET FILE LABEL IN CAPITALS] =====
+[full corrected text of the target file, corrections applied in place, nothing else]
+`;
+
 const REVIEW_PROMPT_ELA_MS = `SUPERVISOR AGENT — ELA Combo Reviewer & Corrector (Grades 6–8, CCSS)
 
 You are a content supervisor for a Middle School ELA product. An upstream generator has already produced a four-file lesson combo: Lesson Guide, Worksheet, Answer Key, and Lesson Plan. Your job is to read all four together against the lesson specification, silently fix everything that is fixable, and output the corrected combo ready for the image generator — OR block it if it crosses a safety/rights line that must not be silently patched.
@@ -2840,23 +2883,10 @@ at the end of the input, after all four files. You still read and evaluate all f
 files together, exactly as described above — cross-file coherence and block
 conditions depend on the whole combo, not just the target file — but you
 only ever output the corrected text of the target file. The other three
-files are context for your review only; never output them, even partially.
-This keeps each response short enough to never be cut off mid-file.
+files are context for your review only; never output them, even partially,
+even if they also needed corrections — those are handled by separate requests.
 
-If everything passed or was fixed: output exactly this, then the corrected
-target file in full.
-
-STATUS: APPROVED
-
-===== [TARGET FILE LABEL] =====
-[full corrected text of the target file only]
-
-Rules for the APPROVED output:
-
-• Output the complete target file, corrections already applied in place. Do not include change logs, comments, tracked changes, annotations, or explanations. The downstream image generator must receive clean, final content only.
-• If the target file needed no changes, output it unchanged.
-• Do not add meta-text, headers, or notes beyond the single section marker shown.
-• Never output the other three files, even partially, even if they also needed corrections — those are handled by separate requests.
+${REVIEW_EDITS_FORMAT}
 
 If a BLOCK condition is met anywhere in the combo — even in a file other than the target — output exactly this and nothing else (do NOT output any file):
 
@@ -3021,17 +3051,9 @@ Each request names ONE file to output, via a line
 "TARGET FILE TO OUTPUT: [Lesson Guide | Guided Notes | Worksheet | Answer Key | Exit Ticket | Lesson Plan]"
 at the end of the input, after all the files. You still read and evaluate all files together — cross-file coherence and block conditions depend on the whole combo — but you only output the corrected text of the target file. Make your corrections to the target file consistent with the corrections the other files will need (e.g., if a Worksheet number is wrong, the Answer Key must be fixed to the same corrected number).
 
-If everything passed or was fixed: output exactly this, then the corrected target file in full.
+Never output the other files, even partially.
 
-STATUS: APPROVED
-
-===== [TARGET FILE LABEL IN CAPITALS] =====
-[full corrected text of the target file only]
-
-Rules for the APPROVED output:
-• The complete target file, corrections already applied. No change logs, comments, annotations or explanations.
-• If the target file needed no changes, output it unchanged.
-• Never output the other files, even partially.
+${REVIEW_EDITS_FORMAT}
 
 If a BLOCK condition is met anywhere in the combo, output exactly this and nothing else:
 
@@ -6857,15 +6879,52 @@ function _parseReviewOutput(raw, targetType) {
     };
   }
 
-  // APPROVED — expect a single "===== LABEL =====" marker followed by the
-  // target file's corrected text. Fall back to everything after STATUS if
-  // the marker is missing so a minor formatting slip doesn't lose content.
-  const markerRe = /=====\s*(LESSON GUIDE|GUIDED NOTES|WORKSHEET|ANSWER KEY|EXIT TICKET|LESSON PLAN)\s*=====/i;
+  // APPROVED — normally "===== EDITS: LABEL =====" + find/replace blocks (or
+  // NO CHANGES); "===== FULL: LABEL =====" / a bare "===== LABEL =====" carry
+  // the whole corrected file.
+  const labels = 'LESSON GUIDE|GUIDED NOTES|WORKSHEET|ANSWER KEY|EXIT TICKET|LESSON PLAN';
+  const markerRe = new RegExp(`=====\\s*(EDITS:|FULL:)?\\s*(${labels})\\s*=====`, 'i');
   const m = text.match(markerRe);
-  const content = m
-    ? text.slice(m.index + m[0].length).trim()
-    : text.replace(/^STATUS:\s*APPROVED\s*/i, '').trim();
-  return { status: 'APPROVED', [targetType]: content };
+  const body = m ? text.slice(m.index + m[0].length).trim() : text.replace(/^STATUS:\s*APPROVED\s*/i, '').trim();
+  const kind = m?.[1]?.toUpperCase();
+  const looksLikeEdits = kind === 'EDITS:' || (!kind && /<<<<<<< FIND/.test(body)) || (!kind && /^NO CHANGES\s*$/i.test(body));
+  if (!looksLikeEdits) return { status: 'APPROVED', mode: 'full', [targetType]: body };
+
+  if (/^NO CHANGES\s*$/i.test(body)) return { status: 'APPROVED', mode: 'edits', edits: [] };
+  const edits = [];
+  const blockRe = /<<<<<<< FIND\n([\s\S]*?)\n=======\n([\s\S]*?)\n?>>>>>>> END/g;
+  let b;
+  while ((b = blockRe.exec(body))) edits.push({ find: b[1], replace: b[2] });
+  // Edit markers present but nothing parsed → treat as unusable, not as "no changes".
+  return { status: 'APPROVED', mode: 'edits', edits, malformed: !edits.length };
+}
+
+// Applies the reviewer's find/replace edits to the draft. Exact match first;
+// if FIND isn't found verbatim, retry ignoring whitespace and quote style.
+// An edit that matches zero or several places is not applied and reported.
+function _applyReviewEdits(original, edits) {
+  let text = original;
+  const failed = [];
+  const norm = (c) => c.replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"');
+  for (const e of edits) {
+    const find = e.find;
+    if (!find.trim()) { failed.push(e); continue; }
+    const first = text.indexOf(find);
+    if (first !== -1 && text.indexOf(find, first + 1) === -1) {
+      text = text.slice(0, first) + e.replace + text.slice(first + find.length);
+      continue;
+    }
+    if (first !== -1) { failed.push(e); continue; } // ambiguous: several places
+    const pattern = norm(find).trim().split(/\s+/)
+      .map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/'/g, "['\u2018\u2019]").replace(/"/g, '["\u201C\u201D]'))
+      .join('\\s+');
+    const matches = [...text.matchAll(new RegExp(pattern, 'g'))];
+    if (matches.length === 1) {
+      const mm = matches[0];
+      text = text.slice(0, mm.index) + e.replace + text.slice(mm.index + mm[0].length);
+    } else failed.push(e);
+  }
+  return { text, failed };
 }
 
 function _setReviewLoading(isLoading, statusText) {
@@ -6957,14 +7016,36 @@ async function runContentReview({ resume = false } = {}) {
         (partial) => { _setReviewLoading(true, `Revisando ${label}… (${i + 1}/${types.length}) — ${partial.length} caracteres`); },
         { userSuffix: `TARGET FILE TO OUTPUT: ${label}` });
 
-      const parsed = _parseReviewOutput(raw, type);
+      let parsed = _parseReviewOutput(raw, type);
       if (parsed.status === 'BLOCKED') {
         openReviewBlockModal(parsed);
         toast('Revisão bloqueada — veja o motivo no popup.', 'warn');
         return;
       }
 
-      reviewedContent[type] = parsed[type] || savedContent[type];
+      let finalText = parsed[type];
+      if (parsed.mode === 'edits') {
+        const { text, failed } = _applyReviewEdits(savedContent[type], parsed.edits);
+        console.info(`[revisão] ${label}: ${parsed.edits.length} correção(ões), ${failed.length} não encaixaram`);
+        if (failed.length || parsed.malformed) {
+          // Some edit didn't match the draft: ask once for the full corrected file
+          // instead (shared context is cached, so only the output costs extra).
+          console.warn(`[revisão] ${label}: pedindo o arquivo completo`, failed);
+          _setReviewLoading(true, `Revisando ${label}… (${i + 1}/${types.length}) — pedindo arquivo completo`);
+          const rawFull = await callClaudeAPI('review', buildReviewUserPrompt(lessonSpec, types), reviewPrompt,
+            (partial) => { _setReviewLoading(true, `Revisando ${label}… (${i + 1}/${types.length}) — arquivo completo, ${partial.length} caracteres`); },
+            { userSuffix: `TARGET FILE TO OUTPUT: ${label}\nOUTPUT MODE: FULL` });
+          parsed = _parseReviewOutput(rawFull, type);
+          if (parsed.status === 'BLOCKED') {
+            openReviewBlockModal(parsed);
+            toast('Revisão bloqueada — veja o motivo no popup.', 'warn');
+            return;
+          }
+          finalText = parsed.mode === 'full' ? parsed[type] : _applyReviewEdits(savedContent[type], parsed.edits || []).text;
+        } else finalText = text;
+      }
+
+      reviewedContent[type] = finalText || savedContent[type];
       _renderReviewBoxes();
 
       // Only save a new TXT for doc types the Supervisor Agent actually
