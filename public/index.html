@@ -7186,6 +7186,24 @@ function _notesGiveawayHints(notes) {
   return `AUTOMATIC GIVEAWAY CHECK (Guided Notes): the answer of each blank below appears again between the blank and the next heading. Fix every real giveaway (blank the repeat too, cut it, or reword it); ignore a hit that does not reveal the answer.\n${hits.slice(0, 20).join('\n')}\n\n`;
 }
 
+// Extra, target-specific text placed right before "TARGET FILE TO OUTPUT":
+// the automatic Guided Notes giveaway hits, and for the Math Worksheet /
+// Exit Ticket an item-by-item audit the reviewer must run (two reviews of the
+// same drafts fixed very different sets of items without it).
+function _reviewTargetExtras(type, drafts, disc, grade) {
+  if (type === 'notes') return _notesGiveawayHints(drafts.notes);
+  if (!_isMathMS(disc, grade) || (type !== 'practice' && type !== 'exitticket')) return '';
+  const file = type === 'practice' ? 'Worksheet' : 'Exit Ticket';
+  return `ITEM-BY-ITEM AUDIT (${file}): before writing any edit, go through EVERY item, one at a time, and test it against each point below. Fix every item that fails, even if the draft looks fine overall, and update the Answer Key / Lesson Plan lines that quote it.
+1. Realistic: every quantity and rate is true to life (walking about 3 mph, cycling 10–15 mph, a car 25–35 miles per gallon, a hose 5–10 gallons per minute, a muffin about 1/4 cup of flour, store prices of today).
+2. Fresh: not a copy of a Lesson Guide or Guided Notes example, special case, Challenge or Try It — same kind of context with the same unit rate or answer (a hose at 5 gallons per minute again), the same numbers and answer (9 and 6 → 1.5 again), or the person of the Guide's error example all count as copies.${type === 'exitticket' ? ' The Exit Ticket also differs from every Worksheet item and from the Lesson Plan warm-up and quick check.' : ''}
+3. In scope: it practices only what the spec's Content lists — nothing from a later lesson (e.g. comparing two stores by unit price in a unit-rate concept lesson).
+4. Figure: the value the student must find is not labeled, and the [IMAGE] description has no contradictory sentence.
+5. One reading, one correct answer, and the Answer Key entry matches it.
+
+`;
+}
+
 function _reviewChangeNote(types, drafts = savedContent, reviewed = reviewedContent) {
   const blocks = [];
   for (const t of types) {
@@ -7241,7 +7259,7 @@ async function runContentReview({ resume = false } = {}) {
 
       const raw = await callClaudeAPI('review', buildReviewUserPrompt(lessonSpec, types), reviewPrompt,
         (partial) => { _setReviewLoading(true, `Revisando ${label}… (${i + 1}/${types.length}) — ${partial.length} caracteres`); },
-        { userSuffix: `${_reviewChangeNote(types.filter(t => t !== type))}${type === 'notes' ? _notesGiveawayHints(savedContent.notes) : ''}TARGET FILE TO OUTPUT: ${label}` });
+        { userSuffix: `${_reviewChangeNote(types.filter(t => t !== type))}${_reviewTargetExtras(type, savedContent, disc, grade)}TARGET FILE TO OUTPUT: ${label}` });
 
       let parsed = _parseReviewOutput(raw, type);
       if (parsed.status === 'BLOCKED') {
@@ -7261,7 +7279,7 @@ async function runContentReview({ resume = false } = {}) {
           _setReviewLoading(true, `Revisando ${label}… (${i + 1}/${types.length}) — pedindo arquivo completo`);
           const rawFull = await callClaudeAPI('review', buildReviewUserPrompt(lessonSpec, types), reviewPrompt,
             (partial) => { _setReviewLoading(true, `Revisando ${label}… (${i + 1}/${types.length}) — arquivo completo, ${partial.length} caracteres`); },
-            { userSuffix: `${_reviewChangeNote(types.filter(t => t !== type))}${type === 'notes' ? _notesGiveawayHints(savedContent.notes) : ''}TARGET FILE TO OUTPUT: ${label}\nOUTPUT MODE: FULL` });
+            { userSuffix: `${_reviewChangeNote(types.filter(t => t !== type))}${_reviewTargetExtras(type, savedContent, disc, grade)}TARGET FILE TO OUTPUT: ${label}\nOUTPUT MODE: FULL` });
           parsed = _parseReviewOutput(rawFull, type);
           if (parsed.status === 'BLOCKED') {
             openReviewBlockModal(parsed);
@@ -14917,7 +14935,7 @@ function _batchRequestsFor(job, step) {
       reqs.push({ i, custom_id, model: job.model, effort: job.effort, docType: 'review',
         systemPrompt: _reviewPromptFor(job.disc, job.grade),
         userInput: buildReviewUserPrompt(L.spec, types, L.drafts),
-        userSuffix: `${_reviewChangeNote(types.filter(t => t !== step.type), L.drafts, L.reviewed)}${step.type === 'notes' ? _notesGiveawayHints(L.drafts.notes) : ''}TARGET FILE TO OUTPUT: ${label}${L.needFull[step.type] ? '\nOUTPUT MODE: FULL' : ''}`,
+        userSuffix: `${_reviewChangeNote(types.filter(t => t !== step.type), L.drafts, L.reviewed)}${_reviewTargetExtras(step.type, L.drafts, job.disc, job.grade)}TARGET FILE TO OUTPUT: ${label}${L.needFull[step.type] ? '\nOUTPUT MODE: FULL' : ''}`,
         cacheSystem: true, cacheTtl: '1h' });
     }
   }
