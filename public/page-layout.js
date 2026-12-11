@@ -409,14 +409,24 @@
       }
       // "[Box]" on its own line (a concept card): the next line is its title, the lines
       // after it (up to a blank line) its body; drawn as a blue box, never printed as text.
+      // "[BOX]" … "[/BOX]" (closed): everything up to "[/BOX]" is the card, blank lines included.
       if (/^\[box\]$/i.test(t)) {
         const body = [];
         i++;
-        while (i < lines.length && !lines[i].trim()) i++;
-        while (i < lines.length && lines[i].trim() && !/^\[box\]$/i.test(lines[i].trim()) && !/^--\s*PAGE/i.test(lines[i].trim())) { body.push(lines[i].trim()); i++; }
+        let close = -1;
+        for (let j = i; j < lines.length; j++) { const u = lines[j].trim(); if (/^\[\/box\]$/i.test(u)) { close = j; break; } if (/^\[box\]$/i.test(u) || /^--\s*PAGE/i.test(u)) break; }
+        if (close >= 0) {
+          for (; i < close; i++) if (lines[i].trim()) body.push(lines[i].trim());
+          i = close + 1;
+        } else {
+          while (i < lines.length && !lines[i].trim()) i++;
+          while (i < lines.length && lines[i].trim() && !/^\[box\]$/i.test(lines[i].trim()) && !/^--\s*PAGE/i.test(lines[i].trim())) { body.push(lines[i].trim()); i++; }
+        }
+        if (body.length > 1) body[0] = body[0].replace(/^\*\*(.+)\*\*:?$/, '$1');
         if (body.length) groups.push({ type: 'box', card: true, color: 'blue', label: body.length > 1 ? body[0] : '', lines: body.length > 1 ? body.slice(1) : body });
         continue;
       }
+      if (/^\[\/box\]$/i.test(t)) { i++; continue; } // a stray closing marker: not printed
       mk = t.match(/^\[\[(BOX|CALLOUT)(?::\s*(.*?))?\]\]$/i);
       if (mk) {
         const end = new RegExp(`^\\[\\[/${mk[1]}\\]\\]$`, 'i');
