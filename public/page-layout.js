@@ -512,7 +512,9 @@
       const g = groups[gi], prev = groups[gi - 1];
       if (g.type !== 'text' || isHeadingLine(g.lines[0]) || !prev) continue;
       const prevText = prev.type === 'subtitle' ? prev.text : prev.type === 'text' && prev.lines.length === 1 ? strip(prev.lines[0]) : '';
-      if (decoOn && /^(the challenge|problem)\b|^example \d+/i.test(prevText) && /[a-z]{3}/i.test(g.lines[0]) && g.lines[0].length > 60) g.deco = true;
+      // No decorative picture when the text already gives its own picture right after it.
+      const ownPic = [groups[gi + 1], groups[gi + 2]].some(n => n && (n.type === 'image' || n.type === 'diagram'));
+      if (decoOn && !ownPic && /^(the challenge|problem)\b|^example \d+/i.test(prevText) && /[a-z]{3}/i.test(g.lines[0]) && g.lines[0].length > 60) g.deco = true;
     }
     const listOf = (ls) => {
       const numbered = ls.every(l => /^\d+[.)]\s+/.test(l));
