@@ -649,7 +649,9 @@
     const ansBlock = (ls, q) => { ls0 = ls[0] || ''; return { kind: 'ans', html: `<div class="lg-ans${q ? ' lg-ans-q' : ''}">${ls.map(ansLine).join('')}</div>` }; };
 
     const handleGroup = (g, gi) => {
-      if (g.type === 'page') { blocks.push({ kind: 'page' }); return; }
+      // Lesson Plan: phases run on one after another (a teacher reads it straight through);
+      // the text's --PAGE-- marks only left each phase alone on a half-empty page.
+      if (g.type === 'page') { if (type !== 'lessonplan') blocks.push({ kind: 'page' }); return; }
       if (g.type !== 'text' && g.type !== 'image' && g.type !== 'diagram') { lastQ = null; bareQ = false; }
       const wasAfterTitle = afterTitle;
       afterTitle = g.type === 'title';

@@ -6294,21 +6294,26 @@ const MATH_MS_LESSONPLAN_STRUCTURE = `
 LENGTH AND STRUCTURE FOR THIS LESSON PLAN (OVERRIDES THE PAGE COUNTS ABOVE)
 ==================================================
 
-This Lesson Plan is 5-6 pages, 7 at most (a synthesis or review lesson may use all 7). Teachers read it while preparing and glance at it while teaching; anything past 6 pages stops being read. Shorter is better whenever no instructional decision is lost.
+This Lesson Plan prints as 3-4 pages, 5 at most. Teachers read it while preparing and glance at it while teaching; anything longer stops being read. Shorter is better whenever no instructional decision is lost. Keep the --PAGE X-- marks below, but the printed phases run on one after another (a --PAGE X-- mark never starts a new printed page), so never pad a phase to fill a page.
 
 Use exactly these phases, in this order, each marked with [[SECTION]]:
 
 Page 1 — [[TITLE]] and the single [[BOX]] (Duration with the per-segment pacing, Unit, Grade, CCSS Standard, Lesson, Learning target (I can), Essential question, Objectives with the SMP focus, Materials). Materials lists every student file provided (Lesson Guide, Guided Notes when given, Worksheet, Exit Ticket). Nothing else.
 
-Page 2 — "Getting started": one short paragraph of prior knowledge (the prerequisite standard and the single idea from it the lesson relies on — 2-3 sentences), the key vocabulary as one sentence naming the terms and pointing to the Lesson Guide page where they are defined (do NOT re-define them), then "Warm-up activity" and "Lesson launch" (how the opening challenge is posed and left open).
+Page 2 — "Getting started": one short paragraph of prior knowledge (the prerequisite standard and the single idea from it the lesson relies on — 2-3 sentences; name the standard this lesson really builds on in the CCSS progression, e.g. 6.RP.A.1 builds on the multiplicative comparison of 4.OA.A.1-2, never a loosely related one), the key vocabulary as one sentence naming the terms and pointing to the Lesson Guide page where they are defined (do NOT re-define them), then "Warm-up activity" and "Lesson launch" (how the opening challenge is posed and left open).
 
 Page 3 — "Introduction and direct instruction" (I do): how the teacher models the method from the Lesson Guide, the key questions to ask, and the one Common misconception callout for the spec's misconception, placed where it arises. Refer to Guide pages instead of re-explaining them. When Guided Notes are given, say that students fill in their blanks as the teacher works through the matching Guide pages, and use the Notes' Try It problems as the check at the end of this phase (name them by number and quantities).
 
-Page 4 — "Guided practice" (we do): Worksheet items grouped by skill; comment individually only on the misconception item, any select-all item and the hardest item of this phase. Every item is discussed only in the phase where students do it: never name an independent-practice item in Guided practice, or the reverse. Cite a Guide page only for what is really on it. End the phase with one Quick check callout on a NEW constructed-response problem written into the callout (never a Worksheet item students already did or discussed, never a true/false or multiple-choice item, which can't show the error), one that can reveal the misconception, stating what students show and the decision rule (e.g. "if more than a quarter reverse the order, reteach with tokens before independent work").
+Page 4 — "Guided practice" (we do): Worksheet items grouped by skill; comment individually only on the misconception item, any select-all item and the hardest item of this phase. Every item is discussed only in the phase where students do it: never name an independent-practice item in Guided practice, or the reverse. Cite a Guide page only for what is really on it. End the phase with one Quick check callout on a NEW constructed-response problem written into the callout (never a Worksheet item students already did or discussed, never a true/false or multiple-choice item, which can't show the error), one that can reveal the misconception, stating what students show and the decision rule (e.g. "if more than a quarter reverse the order, reteach with tokens before independent work"). Before writing it, compare it with every Worksheet and Exit Ticket item: its context and its numbers must match none of them (never "the ratio from item 8").
 
 Page 5 — "Independent practice" (you do): what to monitor while circulating and which items reveal it, plus one short paragraph with the 3-level rubric (2 / 1 / 0 as stated in the Universal Requirements) pointing to the Answer Key for item-level scoring. Then "Closure and exit ticket": how the opening challenge is resolved aloud, how the Exit Ticket is used, and what to do next for each response pattern.
 
 Page 6 — "Differentiation and connections": Support, ELL/MLL, Enrichment and IEP/504 accommodations as four [[SUB]] blocks of 2-3 sentences each, then 1-2 sentences connecting to the next lessons.
+
+HOW EACH PHASE IS WRITTEN (what US teachers expect to glance at mid-lesson):
+- Every phase that takes class time shows its minutes at the end of its heading, e.g. "[[SUB]] Warm-up activity (5 min)", "[[SUB]] Lesson launch (5 min)", "[[SECTION]] Introduction and direct instruction (15 min)", "[[SECTION]] Guided practice (15 min)", "[[SECTION]] Independent practice (12 min)", "[[SECTION]] Closure and exit ticket (8 min)". These minutes are exactly the per-segment pacing in the box's Duration line and add up to it. "Getting started" and "Differentiation and connections" have no minutes.
+- Inside a phase, write the teacher's moves as short bullet lines starting with "- ", one action per line, in the order they happen, not as paragraphs. Lead a line with "Ask:" followed by the exact question in quotes, "Look for:" followed by the expected answers or the error to watch, or "If …," for a decision (e.g. "- If a student reverses the order, ask: "Which quantity does the question name first?""). One or two plain sentences before the bullets may set up the phase.
+- The 3-level rubric paragraph, the [[CALLOUT]] boxes and the four Differentiation [[SUB]] blocks stay as short paragraphs.
 
 Do NOT write separate "Prior knowledge", "Key vocabulary", "Formative assessment moments" or "Common misconceptions" sections: checkpoints live at the end of the phase where they occur, and misconceptions live in the callout of the phase where they arise. Never explain the same misconception, definition or routine twice — refer back to it in a few words.
 
@@ -6325,8 +6330,8 @@ function _mathMsLessonPlanSpec() {
   cutSection('KEY VOCABULARY');
   cutSection('FORMATIVE ASSESSMENT MOMENTS');
   cutSection('COMMON MISCONCEPTIONS');
-  t = t.replace(/Maximum pages:\s*18\s*Preferred length:\s*approximately 12-15 pages\./, 'Maximum pages:\n\n7\n\nPreferred length:\n\n5-6 pages.')
-       .replace('within the 18-page limit while ideally fitting between 12 and 15 pages', 'within 7 pages while ideally fitting in 5-6 pages')
+  t = t.replace(/Maximum pages:\s*18\s*Preferred length:\s*approximately 12-15 pages\./, 'Maximum printed pages:\n\n5\n\nPreferred length:\n\n3-4 printed pages (the phases run on without page breaks; see LENGTH AND STRUCTURE below).')
+       .replace('within the 18-page limit while ideally fitting between 12 and 15 pages', 'within 5 printed pages while ideally fitting in 3-4')
        .replace(/\nCommon misconceptions\n/, '\nDifferentiation and connections\n');
   return t + MATH_MS_LESSONPLAN_STRUCTURE;
 }
@@ -9266,7 +9271,10 @@ function _applyLoadedImages(saved, overwrite = false, addToImgGrid = false) {
       const phase1Key = (r.key ? sbKeyToDomKey[r.key] : null)
                      || urlToDomKey[r.url || r.dataUrl]
                      || null;
-      if (phase1Key && phase1Key !== domKey && phase1Key.startsWith('db_')) {
+      // Phase-1 and Phase-2 keys share the db_<id> namespace (IndexedDB ids vs Supabase
+      // ids), so a stale Phase-1 key can equal the key of a card Phase 2 just wrote: only
+      // delete an entry that is still the Phase-1 one (_srcIDB), never a live card's data.
+      if (phase1Key && phase1Key !== domKey && phase1Key.startsWith('db_') && results[phase1Key]?._srcIDB) {
         delete results[phase1Key];
         // If the user selected the IDB card before Phase-2 dedup replaced it,
         // migrate the selection to the live Supabase key so moves still work.
@@ -13493,6 +13501,8 @@ function exportSelectedToCombinar() {
   renderCombinarList();
   if (added) toast(`${added} imagem${added !== 1 ? 'ns' : ''} enviada${added !== 1 ? 's' : ''} para Combinar.`, 'ok');
   else toast('As imagens selecionadas já estão em Combinar.', 'warn');
+  const lost = [...selectedKeys].filter(k => !results[k]?.url).length;
+  if (lost) toast(`⚠ ${lost} imagem${lost !== 1 ? 'ns' : ''} selecionada${lost !== 1 ? 's' : ''} não pôde ser enviada — recarregue a página e tente de novo.`, 'warn');
 }
 
 async function deleteSelected() {
