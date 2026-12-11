@@ -368,7 +368,19 @@
     const decoOn = opts.deco ?? type === 'lesson';
     const qMode = type === 'practice' || type === 'answerkey' || type === 'exitticket';
     // A plain "Step 1. text" line is a method step like "**Step 1.** text".
-    const lines = String(text || '').replace(/\r/g, '').split('\n').map(l => l.replace(/^(\s*)Step\s+(\d+)\s*[.:]\s+(?=\S)/i, '$1**Step $2.** '));
+    const lines0 = String(text || '').replace(/\r/g, '').split('\n').map(l => l.replace(/^(\s*)Step\s+(\d+)\s*[.:]\s+(?=\S)/i, '$1**Step $2.** '));
+    // Markdown quotes ("> …"): a run that opens with a bold title line alone is a card ([BOX] … [/BOX]);
+    // any other quote line is printed as ordinary text, without the ">".
+    const lines = [];
+    for (let k = 0; k < lines0.length; k++) {
+      if (!/^\s*>/.test(lines0[k])) { lines.push(lines0[k]); continue; }
+      const run = [];
+      while (k < lines0.length && /^\s*>/.test(lines0[k])) { run.push(lines0[k].replace(/^\s*>\s?/, '')); k++; }
+      k--;
+      const body = run.filter(x => x.trim());
+      if (body.length > 1 && /^\*\*[^*]+\*\*:?$/.test(body[0].trim())) lines.push('', '[BOX]', ...body, '[/BOX]', '');
+      else lines.push(...run);
+    }
     const blocks = [];
     let i = 0, figN = 0;
     const next = () => lines[i];
@@ -864,6 +876,8 @@
       // A short problem right before its numbered solution steps stays on the same page as them.
       const g = groups[gi], nx = groups[gi + 1];
       if (last && blocks.length > before && g.type === 'text' && nx && (nx.type === 'steps' || nx.type === 'text' && nx.lines.length >= 2 && nx.lines.every(l => /^\d+[.)]\s/.test(l))) && !g.lines.every(l => /^\d+[.)]\s/.test(l)) && g.lines.join(' ').length <= 300) last.keepNext = true;
+      // A worked solution and its "Result:" line stay on the same page.
+      if (last && blocks.length > before && type === 'lesson' && g.type === 'text' && nx && nx.type === 'text' && /^result\b/i.test(strip(nx.lines[0])) && g.lines.join(' ').length <= 400) last.keepNext = true;
     }
     // Answer space after each item of a student handout (exit ticket, notes Try It): kept with the item.
     let keyQs = 0, keyMiss = false;
