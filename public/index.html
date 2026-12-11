@@ -13851,7 +13851,7 @@ function _codeFrame(pageNum) {
   const disc   = document.getElementById('disciplina')?.value.trim() || 'Mathematics';
   const turma  = document.getElementById('turma')?.value.trim() || '6th Grade';
   return {
-    tab: `Lesson ${lesson}`,
+    tab: `Unit ${unit} | Lesson ${lesson}`,
     pageNum,
     footLead: `Unit ${unit}`,
     footText: [disc === 'Mathematics' ? 'Math' : disc, turma, ccss].filter(Boolean).join(' · '),
