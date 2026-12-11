@@ -20,13 +20,13 @@
   const CONTENT_H = CONTENT_BOTTOM - CONTENT_TOP;
   const MAX_BOXES_PER_PAGE = 2;
   // Picture slot: 3:2 landscape, 72% of the text width.
-  const FIG_W = Math.round(CONTENT_W * 0.64), FIG_H = Math.round(FIG_W * 2 / 3);
+  const FIG_W = Math.round(CONTENT_W * 0.72), FIG_H = Math.round(FIG_W * 2 / 3);
   // A --PAGE-- break from the text starts a new page only when the current
   // page is already this full; otherwise the text keeps flowing (no half-empty pages).
   const SOFT_BREAK_FILL = 0.55;
   // Decorative spot pictures (setting of a story problem), floated right of its text:
   // at most one per page and MAX_DECO per document.
-  const DECO_W = 240, DECO_H = 160, MAX_DECO = 3;
+  const DECO_W = 300, DECO_H = 200, MAX_DECO = 3;
 
   const CSS = `
 .lg-content{font-family:'Nunito Sans',sans-serif;color:#1f2937;font-size:15.5px;line-height:1.5;display:flow-root;width:${CONTENT_W}px}
