@@ -436,14 +436,14 @@
   function frameHtml(frame) {
     const f = frame || {};
     const pw = PAGE_W - PANEL.left - PANEL.right, ph = PAGE_H - PANEL.top - PANEL.bottom;
-    const tabH = 28, tabTop = PANEL.top - tabH + PANEL.border;
-    // White left column from under the tab down to where the panel's bottom-left curve starts (green only around that curve).
-    return `<div style="position:absolute;left:0;top:${tabTop}px;width:${PANEL.left + PANEL.radius}px;height:${PAGE_H - PANEL.bottom - PANEL.radius - tabTop}px;background:#fff;"></div>` +
+    const tabH = 28, tabTop = Math.round(PANEL.top + PANEL.border / 2 - tabH / 2), whiteTop = PANEL.top;
+    // White left column from the panel's top line down to where the panel's bottom-left curve starts (green only around that curve).
+    return `<div style="position:absolute;left:0;top:${whiteTop}px;width:${PANEL.left + PANEL.radius}px;height:${PAGE_H - PANEL.bottom - PANEL.radius - whiteTop}px;background:#fff;"></div>` +
       `<div style="position:absolute;left:${PANEL.left}px;top:${PANEL.top}px;width:${pw}px;height:${ph}px;background:#fff;` +
         `border-left:${PANEL.border}px solid ${BLUE};border-top:${PANEL.border}px solid ${BLUE};border-bottom:${PANEL.border}px solid ${BLUE};` +
         `border-top-left-radius:${PANEL.radius}px;border-bottom-left-radius:${PANEL.radius}px;box-sizing:border-box;"></div>` +
-      (f.tab ? `<div style="position:absolute;left:0;top:${tabTop}px;height:${tabH}px;padding:0 30px 0 ${PANEL.left + 18}px;background:${BLUE};` +
-        `border-top-right-radius:20px;border-bottom-right-radius:20px;color:#fff;font-family:'Nunito Sans',sans-serif;font-weight:800;font-size:17px;letter-spacing:0.3px;` +
+      (f.tab ? `<div style="position:absolute;left:${PANEL.left + PANEL.radius + 8}px;top:${tabTop}px;height:${tabH}px;padding:0 22px;background:${BLUE};` +
+        `border-radius:14px;color:#fff;font-family:'Nunito Sans',sans-serif;font-weight:800;font-size:17px;letter-spacing:0.3px;` +
         `line-height:${tabH}px;white-space:nowrap;">${esc(f.tab)}</div>` : '') +
       `<div style="position:absolute;left:${PANEL.left + 6}px;right:40px;top:${PAGE_H - PANEL.bottom + 16}px;height:30px;` +
         `display:flex;align-items:center;gap:14px;font-family:'Nunito Sans',sans-serif;">` +

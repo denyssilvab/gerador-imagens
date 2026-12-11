@@ -13854,7 +13854,7 @@ function _codeFrame(pageNum) {
     tab: `Lesson ${lesson}`,
     pageNum,
     footLead: `Unit ${unit}`,
-    footText: [disc, turma, ccss].filter(Boolean).join(' · '),
+    footText: [disc === 'Mathematics' ? 'Math' : disc, turma, ccss].filter(Boolean).join(' · '),
   };
 }
 
