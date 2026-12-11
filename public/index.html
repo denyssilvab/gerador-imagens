@@ -12752,8 +12752,8 @@ async function handleEvent(ev) {
       } else if (ev.dataUrl) {
         console.warn(`[SSE pág.${ev.pageNum}] ⚠ fallback — imagem via SSE base64 (usando Vercel FOT)`);
       }
-      // Aplica header/footer programático
-      try {
+      // Aplica header/footer programático (code-laid pages already have their own frame)
+      if (!ev.codeLayout) try {
         const pageDocType = ev.docType || docType;
         const { header, footer, isElaLesson, isElaWorksheet, isElaAnswerKey, isElaLessonPlan, elaLabelWord, unit, lesson, title } = _overlayTextsForType(pageDocType);
         displayUrl = await applyHeaderFooter(displayUrl, header, footer, pageDocType, { isElaLesson, isElaWorksheet, isElaAnswerKey, isElaLessonPlan, elaLabelWord, unit, lesson, title, fullPage: !!ev.codeLayout });
@@ -13843,7 +13843,22 @@ function _codeLayoutStatus(domKey, figReport) {
   st.title = 'Texto, fonte e caixas montados pelo código, exatamente como no arquivo.';
 }
 
-async function _codeLayoutRenderPage(lp, figResults) {
+// Running head (blue tab), folio and footer drawn by the page layout itself.
+function _codeFrame(pageNum) {
+  const unit   = document.getElementById('unit')?.value.trim() || '';
+  const lesson = document.getElementById('lesson')?.value.trim() || '';
+  const ccss   = document.getElementById('ccss')?.value.trim() || '';
+  const disc   = document.getElementById('disciplina')?.value.trim() || 'Mathematics';
+  const turma  = document.getElementById('turma')?.value.trim() || '6th Grade';
+  return {
+    tab: `Unit ${unit} | Lesson ${lesson}`,
+    pageNum,
+    footLead: `Unit ${unit}`,
+    footText: [disc, turma, ccss].filter(Boolean).join(' · '),
+  };
+}
+
+async function _codeLayoutRenderPage(lp, figResults, pageNum) {
   const urls = {}, issues = [];
   let checked = lp.figs.length > 0;
   lp.figs.forEach(n => {
@@ -13853,7 +13868,7 @@ async function _codeLayoutRenderPage(lp, figResults) {
     if (!r.checked) checked = false;
     issues.push(...r.issues);
   });
-  const dataUrl = await CodeLayout.renderPage(lp, urls);
+  const dataUrl = await CodeLayout.renderPage(lp, urls, { frame: _codeFrame(pageNum) });
   return { dataUrl, figReport: { figs: lp.figs.length, checked, issues } };
 }
 
@@ -13870,7 +13885,7 @@ async function _codeLayoutRun(job, gen, pages, ctx) {
     const lp = p._codePage;
     try {
       await Promise.all(lp.figs.map(n => figPromises[n]));
-      const { dataUrl, figReport } = await _codeLayoutRenderPage(lp, figResults);
+      const { dataUrl, figReport } = await _codeLayoutRenderPage(lp, figResults, p.num);
       await handleEvent({ type: 'image', gen, index: idx, pageNum: p.num, title: p.title, dataUrl, docType: 'lesson', codeLayout: true, figReport });
     } catch (e) {
       console.warn(`[diagramação] pág. ${p.num}:`, e);
@@ -13895,9 +13910,7 @@ async function _codeLayoutRetry(domKey, { auto = false } = {}) {
   try {
     const figResults = {};
     await Promise.all((pd._codeFigs || []).map(async f => { figResults[f.n] = await _codeFigureChecked(f, ctx); }));
-    let { dataUrl, figReport } = await _codeLayoutRenderPage(pd._codePage, figResults);
-    const { header, footer, unit, lesson, title } = _overlayTextsForType('lesson');
-    dataUrl = await applyHeaderFooter(dataUrl, header, footer, 'lesson', { unit, lesson, title, fullPage: true });
+    const { dataUrl, figReport } = await _codeLayoutRenderPage(pd._codePage, figResults, pd.num);
     const filename = `page_${String(pd.num).padStart(2, '0')}_retry.png`;
     const sbKey = results[domKey]?.sbKey || `img_retry_p${pd.num}_${Date.now()}`;
     const storageUrl = await _clientUploadToStorage(dataUrl, filename).catch(() => null);

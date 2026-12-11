@@ -9,9 +9,14 @@
 (function () {
   const PAGE_W = 816, PAGE_H = 1056;
   const MM = PAGE_W / 210;
-  const CONTENT_LEFT = 64, CONTENT_W = PAGE_W - 2 * 64;
-  const CONTENT_TOP = Math.round(20 * MM + 22);              // below the header's dotted line
-  const CONTENT_BOTTOM = Math.round(PAGE_H - 15 * MM - 16);  // above the footer's dotted line
+  // Textbook frame: light green patterned page, white panel with a blue
+  // rounded left edge, a blue tab on top (running head) and a footer with the
+  // page number (folio) on the green margin.
+  const PANEL = { left: 40, top: 64, right: 40, bottom: 66, radius: 46, border: 3.5 };
+  const BLUE = '#0251af', PAGE_BG = '#edf4d9', WAVE = '#ffffff';
+  const CONTENT_LEFT = PANEL.left + 40, CONTENT_W = PAGE_W - CONTENT_LEFT - PANEL.right - 32;
+  const CONTENT_TOP = PANEL.top + 34;
+  const CONTENT_BOTTOM = PAGE_H - PANEL.bottom - 26;
   const CONTENT_H = CONTENT_BOTTOM - CONTENT_TOP;
   const MAX_BOXES_PER_PAGE = 2;
   // Picture slot: 3:2 landscape, 72% of the text width.
@@ -422,7 +427,33 @@
   }
 
   // figUrls: { [figN]: dataUrl } — pictures already generated for this page.
-  async function renderPage(page, figUrls, { scale = 8 / 3 } = {}) {
+  // Wavy line texture for the page margin (tile repeated across the page).
+  const WAVES = 'data:image/svg+xml,' + encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="44" viewBox="0 0 160 44">` +
+    `<path d="M0 11 C 20 1, 60 1, 80 11 S 140 21, 160 11" fill="none" stroke="${WAVE}" stroke-opacity="0.75" stroke-width="2.2"/>` +
+    `<path d="M0 33 C 20 23, 60 23, 80 33 S 140 43, 160 33" fill="none" stroke="${WAVE}" stroke-opacity="0.45" stroke-width="1.6"/></svg>`);
+
+  function frameHtml(frame) {
+    const f = frame || {};
+    const pw = PAGE_W - PANEL.left - PANEL.right, ph = PAGE_H - PANEL.top - PANEL.bottom;
+    const tabTop = 26, tabH = PANEL.top - tabTop + PANEL.border;
+    return `<div style="position:absolute;left:${PANEL.left}px;top:${PANEL.top}px;width:${pw}px;height:${ph}px;background:#fff;` +
+        `border-left:${PANEL.border}px solid ${BLUE};border-top:${PANEL.border}px solid ${BLUE};border-bottom:${PANEL.border}px solid ${BLUE};` +
+        `border-top-left-radius:${PANEL.radius}px;border-bottom-left-radius:${PANEL.radius}px;box-sizing:border-box;"></div>` +
+      (f.tab ? `<div style="position:absolute;left:${PANEL.left}px;top:${tabTop}px;height:${tabH}px;padding:0 30px 0 22px;background:${BLUE};` +
+        `border-top-right-radius:20px;color:#fff;font-family:'Nunito Sans',sans-serif;font-weight:900;font-size:19px;letter-spacing:0.6px;` +
+        `line-height:${tabH}px;text-transform:uppercase;white-space:nowrap;">${esc(f.tab)}</div>` : '') +
+      `<div style="position:absolute;left:${PANEL.left + 6}px;right:${PANEL.right}px;top:${PAGE_H - PANEL.bottom + 16}px;height:30px;` +
+        `display:flex;align-items:center;gap:14px;font-family:'Nunito Sans',sans-serif;">` +
+        (f.pageNum ? `<span style="font-size:22px;font-weight:900;color:#1f2937;min-width:22px;">${esc(f.pageNum)}</span>` : '') +
+        (f.footLead ? `<span style="font-size:12.5px;font-weight:900;color:${BLUE};letter-spacing:0.6px;text-transform:uppercase;">${esc(f.footLead)}</span>` : '') +
+        (f.footLead && f.footText ? `<span style="width:1.5px;height:16px;background:#6b7280;"></span>` : '') +
+        (f.footText ? `<span style="font-size:12.5px;font-weight:700;color:#374151;letter-spacing:0.5px;text-transform:uppercase;">${esc(f.footText)}</span>` : '') +
+      `</div>`;
+  }
+
+  // frame: { tab, pageNum, footLead, footText } — drawn by code, no header/footer overlay afterwards.
+  async function renderPage(page, figUrls, { scale = 8 / 3, frame = null } = {}) {
     const fontCss = await embeddedFontCss();
     const clone = page.node.cloneNode(true);
     clone.querySelectorAll('[data-fig]').forEach(slot => {
@@ -437,8 +468,8 @@
     const z = page.zoom;
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">` +
       `<foreignObject x="0" y="0" width="${W}" height="${H}">` +
-      `<div xmlns="http://www.w3.org/1999/xhtml" style="width:${PAGE_W}px;height:${PAGE_H}px;background:#fff;position:relative;transform:scale(${scale});transform-origin:0 0;">` +
-      `<style>${fontCss}${CSS}</style>` +
+      `<div xmlns="http://www.w3.org/1999/xhtml" style="width:${PAGE_W}px;height:${PAGE_H}px;background:${PAGE_BG} url(&quot;${WAVES}&quot;) repeat;position:relative;overflow:hidden;transform:scale(${scale});transform-origin:0 0;">` +
+      `<style>${fontCss}${CSS}</style>` + frameHtml(frame) +
       `<div style="position:absolute;left:${CONTENT_LEFT}px;top:${CONTENT_TOP}px;width:${CONTENT_W}px;${z < 1 ? `transform:scale(${z});transform-origin:0 0;width:${CONTENT_W / z}px;` : ''}">${xhtml}</div>` +
       `</div></foreignObject></svg>`;
     const img = new Image();
@@ -465,7 +496,7 @@
     x.fillStyle = '#fff'; x.fillRect(0, 0, 102, 132);
     x.drawImage(img, 0, 0, 102, 132);
     const d = x.getImageData(0, 0, 102, 132).data;
-    for (let i = 0; i < d.length; i += 4) if (d[i] < 200 || d[i + 1] < 200 || d[i + 2] < 200) return false;
+    for (let i = 0; i < d.length; i += 4) if (d[i] < 245 || d[i + 1] < 245 || d[i + 2] < 245) return false;
     return true;
   }
 
