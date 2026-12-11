@@ -101,11 +101,12 @@
 .lg-diagram{text-align:center;margin:4px 0}
 .lg-diagram svg{display:inline-block}
 .lg-ratiotable td{min-width:58px;height:24px}
-.lg-fill{display:inline-block;min-width:118px;border-bottom:1.6px solid #1f2937;margin:0 3px;padding:0 6px;color:#c8102e;font-weight:800;text-align:center;line-height:1.25}
-.lg-ans{color:#c8102e;font-weight:700;margin:6px 0 18px 0}
+.lg-fill{display:inline-block;min-width:118px;border-bottom:1.6px solid #1f2937;margin:0 3px;padding:0 6px;color:#c8102e;font-weight:400;text-align:center;line-height:1.25}
+.lg-ans{color:#c8102e;font-weight:400;margin:6px 0 18px 0}
 .lg-ans.lg-ans-q{padding-left:32px}
 .lg-ans p{margin:0 0 4px 0}
 .lg-ans p.lg-ans-note{color:#374151;font-weight:400;font-size:.94em}
+.lg-ans strong,.lg-fill strong{font-weight:inherit}
 .lg-fig img.lg-fitimg{width:auto;height:auto;max-width:${FIG_W}px;max-height:${FIG_H}px}
 .lg-fig-sm img.lg-fitimg{max-width:${Math.round(FIG_W * 0.75)}px;max-height:${Math.round(FIG_H * 0.75)}px}
 .lg-name .lg-blank{width:300px}
