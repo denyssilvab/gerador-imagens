@@ -13898,11 +13898,22 @@ async function _whitenBackground(url, { trim = false } = {}) {
       const W = c.width, H = c.height;
       // Rows/columns with real ink (dark or clearly coloured pixels); a few stray specks or a
       // faint tint left in the background don't count, so they can't stretch the box.
-      const rows = new Uint32Array(H), cols = new Uint32Array(W);
-      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-        const i = (y * W + x) * 4;
-        const mn = Math.min(px[i], px[i + 1], px[i + 2]), mx = Math.max(px[i], px[i + 1], px[i + 2]);
-        if (mn < 200 || (mx - mn > 60 && mn < 235)) { rows[y]++; cols[x]++; }
+      const ink = i => { const mn = Math.min(px[i], px[i + 1], px[i + 2]), mx = Math.max(px[i], px[i + 1], px[i + 2]); return mn < 200 || (mx - mn > 60 && mn < 235); };
+      let rows = new Uint32Array(H), cols = new Uint32Array(W);
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (ink((y * W + x) * 4)) { rows[y]++; cols[x]++; }
+      // A frame the model drew around the picture (long lines hugging the edges) is not content:
+      // paint it white and count again, so it can't hold the crop at the full image size.
+      const frameR = new Uint8Array(H), frameC = new Uint8Array(W);
+      for (let y = 0; y < H; y++) if (rows[y] > W * 0.8 && (y < H * 0.1 || y > H * 0.9)) frameR[y] = 1;
+      for (let x = 0; x < W; x++) if (cols[x] > H * 0.8 && (x < W * 0.1 || x > W * 0.9)) frameC[x] = 1;
+      if (frameR.some(Boolean) || frameC.some(Boolean)) {
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+          if (!frameR[y] && !frameC[x]) continue;
+          const i = (y * W + x) * 4; px[i] = px[i + 1] = px[i + 2] = 255;
+        }
+        g.putImageData(d, 0, 0);
+        rows = new Uint32Array(H); cols = new Uint32Array(W);
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (ink((y * W + x) * 4)) { rows[y]++; cols[x]++; }
       }
       const minR = Math.max(2, Math.round(W * 0.002)), minC = Math.max(2, Math.round(H * 0.002));
       let x0 = 0, y0 = 0, x1 = W - 1, y1 = H - 1;
