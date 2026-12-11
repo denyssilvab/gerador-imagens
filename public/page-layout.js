@@ -861,6 +861,9 @@
       // A part keeps the chain going when another part follows.
       const last = blocks[blocks.length - 1];
       if (last && last.qpart && isPart(groups[gi + 1]) && lastQ) last.keepNext = true;
+      // A short problem right before its numbered solution steps stays on the same page as them.
+      const g = groups[gi], nx = groups[gi + 1];
+      if (last && blocks.length > before && g.type === 'text' && nx && (nx.type === 'steps' || nx.type === 'text' && nx.lines.length >= 2 && nx.lines.every(l => /^\d+[.)]\s/.test(l))) && !g.lines.every(l => /^\d+[.)]\s/.test(l)) && g.lines.join(' ').length <= 300) last.keepNext = true;
     }
     // Answer space after each item of a student handout (exit ticket, notes Try It): kept with the item.
     let keyQs = 0, keyMiss = false;
