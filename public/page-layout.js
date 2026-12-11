@@ -54,6 +54,7 @@
 .lg-lead{font-weight:800}
 .lg-list{margin:0;padding-left:26px}
 .lg-list li{margin:0 0 4px 0;padding-left:2px}
+.lg-block:has(> .lg-split:not(.lg-split-end)){margin-bottom:0}
 .lg-box{border-radius:19px;padding:14px 18px}
 .lg-box.blue{background:#e8f1fc}
 .lg-box.green{background:#eaf6e0}
@@ -788,6 +789,11 @@
       const lst = listOf(ls);
       if (lst) {
         if (lst.numbered && lst.items.length >= 4) blocks.push(boxBlock('blue', badgeHtml(lst), listHtml(lst)));
+        // Lesson Plan: a long bullet list may continue on the next page, one bullet at a
+        // time (its heading stays with the first bullet), so no half page is left empty.
+        else if (type === 'lessonplan' && !lst.numbered && lst.items.length >= 3) {
+          lst.items.forEach((it, k) => blocks.push({ kind: 'list', html: `<ul class="lg-list lg-split${k === lst.items.length - 1 ? ' lg-split-end' : ''}"><li>${withLead(it)}</li></ul>` }));
+        }
         else blocks.push({ kind: 'list', html: listHtml(lst) });
         return;
       }
