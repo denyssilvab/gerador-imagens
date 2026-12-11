@@ -153,6 +153,8 @@
   // doubleline  [DIAGRAM: doubleline | Pounds: 0, 1, 2 | Dollars: 0, , 6 | highlight: 2]
   // numberline  [DIAGRAM: numberline | -5 to 5 | step: 1 | points: A=-3, 2.5]  or  [DIAGRAM: numberline | ticks: 0, 1/4, 1/2 | points: 1/4]
   // ratiotable  [DIAGRAM: ratiotable | Cups of flour: 2, 4, ? | Cups of sugar: 3, 6, 9]
+  // counters    [DIAGRAM: counters | Green tokens: 3 filled | Yellow tokens: 5 empty]  (rows of identical round counters;
+  //                                                         filled = solid, empty = outline, shaded = grey)
   // An empty entry prints nothing (a blank for the student); "?" prints a question mark.
   const DG_W = Math.round(CONTENT_W * 0.8);
   const DG_FONT = `font-family="'Nunito Sans', sans-serif"`;
@@ -212,6 +214,16 @@
       if (ticks.length < 2 || ticks.length > 25) return null;
       return { kind: 'numberline', ticks, points };
     }
+    if (kind === 'counters' || kind === 'tokens' || kind === 'dots' || kind === 'objects') {
+      const rows = parts.map(dgRow).filter(Boolean).map((r, i) => {
+        const m = r.rest.match(/^(\d+)\s*(filled|solid|full|empty|outline|open|shaded|grey|gray)?\s*$/i);
+        if (!m) return null;
+        const st = (m[2] || (i % 2 ? 'empty' : 'filled')).toLowerCase();
+        return { label: r.label, n: +m[1], style: /^(empty|outline|open)$/.test(st) ? 'empty' : /^(shaded|grey|gray)$/.test(st) ? 'shaded' : 'filled' };
+      });
+      if (!rows.length || rows.length > 4 || rows.some(r => !r || r.n < 1 || r.n > 20)) return null;
+      return { kind: 'counters', rows };
+    }
     if (kind === 'ratiotable' || kind === 'table') {
       const rows = parts.map(dgRow).filter(Boolean).map(r => ({ label: r.label, vals: dgList(r.rest) }));
       if (rows.length < 2 || rows.length > 4 || rows.some(r => r.vals.length !== rows[0].vals.length) || rows[0].vals.length > 10) return null;
@@ -248,6 +260,21 @@
         }
       });
       svg = dgSvg(8 + d.rows.length * (bh + gap) - gap, body);
+    } else if (d.kind === 'counters') {
+      const labW = Math.max(...d.rows.map(r => dgTextW(r.label))) + 14;
+      const maxN = Math.max(...d.rows.map(r => r.n));
+      const step = Math.min(46, (DG_W - labW - 8) / maxN), rad = Math.min(16, step * 0.38), rowH = rad * 2 + 18;
+      let body = '';
+      d.rows.forEach((r, i) => {
+        const cy = 4 + rad + i * rowH;
+        body += dgT(labW - 14, cy + 5, r.label, { anchor: 'end', weight: 700 });
+        for (let k = 0; k < r.n; k++) {
+          const cx = labW + step / 2 + k * step;
+          const fill = r.style === 'filled' ? DG_INK : r.style === 'shaded' ? '#9ca3af' : '#fff';
+          body += `<circle cx="${cx}" cy="${cy}" r="${rad}" fill="${fill}" stroke="${DG_INK}" stroke-width="2.2"/>`;
+        }
+      });
+      svg = dgSvg(8 + d.rows.length * rowH - 18 + 4, body);
     } else if (d.kind === 'doubleline') {
       const labW = Math.max(...d.rows.map(r => dgTextW(r.label))) + 16;
       const n = d.rows[0].vals.length;
@@ -309,6 +336,10 @@
     if (d.kind === 'tape') {
       return `A tape diagram with ${d.rows.length} horizontal row${d.rows.length > 1 ? 's' : ''} of boxes stacked one above the other, left edges aligned, every box exactly the same size, thin black outlines, white fill. ` +
         d.rows.map(r => `Row labeled "${r.label}" at its left: exactly ${r.n} boxes${r.each ? `, each box labeled "${r.each}"` : ', all boxes empty inside'}${r.total ? `, with a bracket at the right end labeled "${r.total}"` : ''}.`).join(' ') + ' No other text.';
+    }
+    if (d.kind === 'counters') {
+      return `Rows of identical round counters, one row above the other, left edges aligned, evenly spaced. ` +
+        d.rows.map(r => `Row labeled "${r.label}" at its left: exactly ${r.n} ${r.style === 'filled' ? 'solid black-filled' : r.style === 'shaded' ? 'grey-filled' : 'empty, black-outlined'} circles.`).join(' ') + ' No other text.';
     }
     if (d.kind === 'doubleline') {
       const n = d.rows[0].vals.length;
