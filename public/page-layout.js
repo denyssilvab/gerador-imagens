@@ -367,7 +367,8 @@
     const type = opts.type || 'lesson';
     const decoOn = opts.deco ?? type === 'lesson';
     const qMode = type === 'practice' || type === 'answerkey' || type === 'exitticket';
-    const lines = String(text || '').replace(/\r/g, '').split('\n');
+    // A plain "Step 1. text" line is a method step like "**Step 1.** text".
+    const lines = String(text || '').replace(/\r/g, '').split('\n').map(l => l.replace(/^(\s*)Step\s+(\d+)\s*[.:]\s+(?=\S)/i, '$1**Step $2.** '));
     const blocks = [];
     let i = 0, figN = 0;
     const next = () => lines[i];
@@ -405,6 +406,16 @@
         const kind = mk[1].toUpperCase();
         groups.push(kind === 'TITLE' ? { type: 'title', text: mk[2] } : { type: kind === 'SECTION' ? 'h2' : 'h3', text: mk[2] });
         i++; continue;
+      }
+      // "[Box]" on its own line (a concept card): the next line is its title, the lines
+      // after it (up to a blank line) its body; drawn as a blue box, never printed as text.
+      if (/^\[box\]$/i.test(t)) {
+        const body = [];
+        i++;
+        while (i < lines.length && !lines[i].trim()) i++;
+        while (i < lines.length && lines[i].trim() && !/^\[box\]$/i.test(lines[i].trim()) && !/^--\s*PAGE/i.test(lines[i].trim())) { body.push(lines[i].trim()); i++; }
+        if (body.length) groups.push({ type: 'box', card: true, color: 'blue', label: body.length > 1 ? body[0] : '', lines: body.length > 1 ? body.slice(1) : body });
+        continue;
       }
       mk = t.match(/^\[\[(BOX|CALLOUT)(?::\s*(.*?))?\]\]$/i);
       if (mk) {
@@ -680,7 +691,9 @@
       if (g.type === 'h3') { blocks.push({ kind: 'lg-h3', html: `<h3 class="lg-h3">${inline(g.text)}</h3>`, keepNext: true }); return; }
       if (g.type === 'box') {
         const lab = g.label ? `<div class="lg-label">${inline(g.label)}</div>` : '';
-        blocks.push(boxBlock(g.color, lab + linesHtml(g.lines), (g.label ? `<h3 class="lg-h3">${inline(g.label)}</h3>` : '') + linesHtml(g.lines)));
+        const bb = boxBlock(g.color, lab + linesHtml(g.lines), (g.label ? `<h3 class="lg-h3">${inline(g.label)}</h3>` : '') + linesHtml(g.lines));
+        if (g.card) bb.box = false; // concept cards are always boxed (not counted in the per-page box limit)
+        blocks.push(bb);
         return;
       }
       if (g.type === 'steps') {
