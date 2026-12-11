@@ -13803,12 +13803,33 @@ async function _codeFigure(fig, ctx) {
     for (const line of lines) {
       if (!line.startsWith('data: ')) continue;
       let ev; try { ev = JSON.parse(line.slice(6)); } catch { continue; }
-      if (ev.type === 'image') return ev.dataUrl || (ev.storageUrl ? await _storageUrlToDataUrl(ev.storageUrl) : ev.url);
+      if (ev.type === 'image') return _whitenBackground(ev.dataUrl || (ev.storageUrl ? await _storageUrlToDataUrl(ev.storageUrl) : ev.url));
       if (ev.type === 'error') throw new Error(ev.error);
       if (ev.type === 'cancelled') throw new Error('cancelada');
     }
   }
   throw new Error('a ilustração não voltou');
+}
+
+// The image model paints its "white" as a faint grey/cream, which shows as a box on the white page.
+// Push near-white, colourless pixels to pure white (soft ramp so edges stay smooth). Colours are untouched.
+async function _whitenBackground(url) {
+  try {
+    const img = await new Promise((ok, bad) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = bad; i.src = url; });
+    const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+    const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, c.width, c.height), px = d.data;
+    const LO = 212, HI = 236;
+    for (let i = 0; i < px.length; i += 4) {
+      const r = px[i], gg = px[i + 1], b = px[i + 2];
+      const mn = Math.min(r, gg, b), mx = Math.max(r, gg, b);
+      if (mn < LO || mx - mn > 22) continue;
+      const t = mn >= HI ? 1 : (mn - LO) / (HI - LO);
+      px[i] = r + (255 - r) * t; px[i + 1] = gg + (255 - gg) * t; px[i + 2] = b + (255 - b) * t;
+    }
+    g.putImageData(d, 0, 0);
+    return c.toDataURL('image/png');
+  } catch (e) { console.warn('[diagramação] fundo branco não aplicado:', e.message); return url; }
 }
 
 // One picture, checked by Claude against its description; redrawn up to PAGECHECK_MAX_RETRIES times.
