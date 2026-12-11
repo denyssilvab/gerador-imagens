@@ -19,6 +19,9 @@
   // A --PAGE-- break from the text starts a new page only when the current
   // page is already this full; otherwise the text keeps flowing (no half-empty pages).
   const SOFT_BREAK_FILL = 0.55;
+  // Decorative spot pictures (setting of a story problem), floated right of its text:
+  // at most one per page and MAX_DECO per document.
+  const DECO_W = 240, DECO_H = 160, MAX_DECO = 3;
 
   const CSS = `
 .lg-content{font-family:'Nunito Sans',sans-serif;color:#1f2937;font-size:15.5px;line-height:1.5;display:flow-root;width:${CONTENT_W}px}
@@ -53,6 +56,10 @@
 .lg-fig{text-align:center}
 .lg-fig img,.lg-fig .lg-figslot{width:${FIG_W}px;height:${FIG_H}px;display:inline-block;object-fit:contain}
 .lg-fig .lg-figslot{background:#f3f4f6;border:1.5px dashed #9ca3af;border-radius:8px}
+.lg-h2,.lg-h3,.lg-box,.lg-plain,.lg-tablewrap,.lg-fig,.lg-title,.lg-subtitle{clear:both}
+.lg-deco{float:right;width:${DECO_W}px;height:${DECO_H}px;margin:2px 0 8px 18px}
+.lg-deco img,.lg-deco .lg-figslot{width:${DECO_W}px;height:${DECO_H}px;display:block;object-fit:contain}
+.lg-deco .lg-figslot{background:#f3f4f6;border:1.5px dashed #9ca3af;border-radius:8px}
 `;
 
   // ── Text helpers ─────────────────────────────────────────────────────────
@@ -72,7 +79,9 @@
   const H2_NAMES = /^(motivation and context|the challenge|problem|understanding the pattern|discovering the rule|the standard method|key concepts|essential definitions|examples applied|special cases|important considerations|synthesis and application|warm[- ]?up|vocabulary|practice|try it)$/i;
 
   function isHeadingLine(line) {
+    if (/^\*\*[^*]+\*\*\s*\S/.test(line.trim())) return false; // "**Lead.** text" is a paragraph
     const t = strip(line);
+    if (/^\*\*[^*]+\*\*$/.test(line.trim()) && t.length <= 64) return true; // a bold line on its own is a heading
     if (!t || t.length > 64) return false;
     if (/^(\d+\.|-|\*|•|\|)\s/.test(t)) return false;
     if (/^example \d+/i.test(t)) return true;
@@ -131,6 +140,31 @@
         a.lines = a.lines.concat(b.lines); groups.splice(gi + 1, 1);
       }
     }
+    // Consecutive "**Step 1: ...** text" paragraphs → one steps group.
+    const STEP_RE = /^\*\*\s*Step\s+(\d+)\s*[.:]?\s*(.*?)\*\*\s*(.*)$/i;
+    for (let gi = 0; gi < groups.length; gi++) {
+      const isStep = g => g && g.type === 'text' && g.lines.every(l => STEP_RE.test(l));
+      if (!isStep(groups[gi])) continue;
+      let lines = groups[gi].lines.slice(), j = gi + 1;
+      while (isStep(groups[j])) { lines = lines.concat(groups[j].lines); j++; }
+      groups.splice(gi, j - gi, { type: 'steps', lines });
+    }
+    // "Try it" heading + the text after it (up to the next heading) → one group.
+    for (let gi = 0; gi < groups.length; gi++) {
+      const g = groups[gi];
+      if (!(g.type === 'text' && /^try it:?$/i.test(strip(g.lines[0])))) continue;
+      let lines = g.lines.slice(1), j = gi + 1;
+      while (lines.length < 6 && groups[j] && groups[j].type === 'text' && !isHeadingLine(groups[j].lines[0])) { lines = lines.concat(groups[j].lines); j++; }
+      if (!lines.length) continue;
+      groups.splice(gi, j - gi, { type: 'tryit', head: strip(g.lines[0]).replace(/:$/, ''), lines });
+    }
+    // Story problems that get a decorative picture: the challenge and each example's first paragraph.
+    for (let gi = 0; gi < groups.length; gi++) {
+      const g = groups[gi], prev = groups[gi - 1];
+      if (g.type !== 'text' || isHeadingLine(g.lines[0]) || !prev) continue;
+      const prevText = prev.type === 'subtitle' ? prev.text : prev.type === 'text' && prev.lines.length === 1 ? strip(prev.lines[0]) : '';
+      if (/^(the challenge|problem)\b|^example \d+/i.test(prevText) && /[a-z]{3}/i.test(g.lines[0]) && g.lines[0].length > 60) g.deco = true;
+    }
     const listOf = (ls) => {
       const numbered = ls.every(l => /^\d+[.)]\s+/.test(l));
       const bullets = ls.every(l => /^[-*•]\s+/.test(l));
@@ -144,13 +178,32 @@
     const badgeHtml = (lst) => `<ol class="lg-badges">${lst.items.map((it, k) => `<li><span class="lg-badge">${k + 1}</span>${withLead(it)}</li>`).join('')}</ol>`;
     const linesHtml = (ls) => `<div class="lg-lines">${ls.map(l => `<p>${withLead(l)}</p>`).join('')}</div>`;
 
-    let firstTextSeen = false;
-    const groupSrc = g => g.type === 'text' ? g.lines.join('\n') : g.type === 'table' ? g.rows.join('\n')
+    let targetDone = false, titleSeen = false, afterTitle = false;
+    const groupSrc = g => g.type === 'text' || g.type === 'steps' ? g.lines.join('\n') : g.type === 'tryit' ? `${g.head}\n${g.lines.join('\n')}` : g.type === 'table' ? g.rows.join('\n')
       : g.type === 'image' ? `[IMAGE: ${g.desc}]` : g.type === 'title' ? `[TITLE: ${g.text}]` : g.type === 'subtitle' ? `[SUBTITLE: ${g.text}]` : '';
     const handleGroup = (g, gi) => {
       if (g.type === 'page') { blocks.push({ kind: 'page' }); return; }
-      if (g.type === 'title') { blocks.push({ kind: 'title', html: `<h1 class="lg-title">${inline(g.text)}</h1>`, keepNext: true }); return; }
-      if (g.type === 'subtitle') { blocks.push({ kind: 'subtitle', html: `<div class="lg-subtitle">${inline(g.text)}</div>`, keepNext: true }); return; }
+      const wasAfterTitle = afterTitle;
+      afterTitle = g.type === 'title';
+      if (g.type === 'title') { titleSeen = true; blocks.push({ kind: 'title', html: `<h1 class="lg-title">${inline(g.text)}</h1>`, keepNext: true }); return; }
+      if (g.type === 'subtitle') {
+        // A real subtitle sits right under the title; any other [SUBTITLE] names a section.
+        if (wasAfterTitle && !H2_NAMES.test(strip(g.text).replace(/:$/, ''))) blocks.push({ kind: 'subtitle', html: `<div class="lg-subtitle">${inline(g.text)}</div>`, keepNext: true });
+        else blocks.push({ kind: 'lg-h2', html: `<h2 class="lg-h2">${inline(g.text)}</h2>`, keepNext: true });
+        return;
+      }
+      if (g.type === 'steps') {
+        const items = g.lines.map(l => { const m = l.match(STEP_RE); return (m[2] ? `<strong>${inline(m[2])}</strong> ` : '') + inline(m[3]); });
+        const plain = `<div class="lg-lines">${g.lines.map(l => `<p>${withLead(l)}</p>`).join('')}</div>`;
+        if (items.length >= 4) blocks.push(boxBlock('blue', `<ol class="lg-badges">${items.map((it, k) => `<li><span class="lg-badge">${k + 1}</span>${it}</li>`).join('')}</ol>`, plain));
+        else blocks.push({ kind: 'text', html: plain });
+        return;
+      }
+      if (g.type === 'tryit') {
+        const inner = `<div class="lg-label">${inline(g.head)}</div>${linesHtml(g.lines)}`;
+        blocks.push(boxBlock('green', inner, `<h3 class="lg-h3">${inline(g.head)}</h3>${linesHtml(g.lines)}`));
+        return;
+      }
       if (g.type === 'image') {
         blocks.push({ kind: 'fig', fig: { n: figN++, desc: g.desc }, html: `<div class="lg-fig"><div class="lg-figslot" data-fig="${figN - 1}"></div></div>` });
         return;
@@ -204,7 +257,8 @@
       const flush = () => { if (buf.length) { out.push({ kind: 'text', html: linesHtml(buf) }); buf = []; } };
       for (const l of ls) {
         const s = strip(l);
-        if (!firstTextSeen && /^(learning target:\s*)?i can\b/i.test(s)) {
+        if (!targetDone && /^(learning target:\s*)?i can\b/i.test(s)) {
+          targetDone = true;
           flush(); out.push(boxBlock('blue', `<p>${withLead(l)}</p>`, `<p class="lg-lead">${inline(l)}</p>`));
         } else if (/^essential question:/i.test(s)) {
           flush(); out.push(boxBlock('green', `<p>${withLead(l)}</p>`, `<p>${withLead(l)}</p>`));
@@ -213,9 +267,13 @@
         } else {
           buf.push(l);
         }
-        firstTextSeen = true;
       }
       flush();
+      if (g.deco && out.length && out[0].kind === 'text') {
+        const scene = g.lines.join(' ');
+        blocks.push({ kind: 'deco', deco: { n: figN++, scene }, keepNext: true,
+          html: `<div class="lg-deco"><div class="lg-figslot" data-fig="${figN - 1}"></div></div>` });
+      }
       blocks.push(...out);
     };
     for (let gi = 0; gi < groups.length; gi++) {
@@ -266,9 +324,30 @@
   }
 
   async function paginate(blocks) {
-    const host = measureHost();
+    measureHost();
     await document.fonts.load("15px 'Nunito Sans'");
     await document.fonts.load("800 15px 'Nunito Sans'");
+    let pages = layoutOnce(blocks, SOFT_BREAK_FILL);
+    // A nearly empty last page: lay out again, honoring fewer of the text's page breaks.
+    if (pages.length > 1 && pages[pages.length - 1].offsetHeight < CONTENT_H * 0.3) {
+      const tight = layoutOnce(blocks, 0.9);
+      if (tight.length < pages.length) { pages.forEach(p => p.remove()); pages = tight; }
+      else tight.forEach(p => p.remove());
+    }
+    return pages.map(p => {
+      // Safety net: a single block taller than a page is shrunk to fit.
+      const ph = p.offsetHeight;
+      const zoom = ph > CONTENT_H ? CONTENT_H / ph : 1;
+      const figs = [...p.querySelectorAll('[data-fig]')].map(n => +n.dataset.fig);
+      const srcs = [];
+      [...p.children].forEach(n => { if (n._src && srcs[srcs.length - 1] !== n._src) srcs.push(n._src); });
+      const h = p.querySelector('h1,h2,h3');
+      return { node: p, zoom, figs, src: srcs.join('\n\n'), heading: h ? h.textContent.trim() : '' };
+    });
+  }
+
+  function layoutOnce(blocks, softFill) {
+    const host = measureHost();
     const pages = [];
     let cur = null;
     const newPage = () => {
@@ -279,17 +358,17 @@
     };
     newPage();
     const fits = () => cur.offsetHeight <= CONTENT_H;
-    const boxesOn = page => page.querySelectorAll('.lg-box').length;
     const markFirst = page => {
       const f = page.firstElementChild?.firstElementChild;
       if (f) f.classList.add('lg-first');
     };
+    const decoTotal = () => pages.reduce((a, p) => a + p.querySelectorAll('.lg-deco').length, 0);
 
     let k = 0;
     while (k < blocks.length) {
       const b = blocks[k];
       if (b.kind === 'page') {
-        if (cur.childElementCount && cur.offsetHeight > CONTENT_H * SOFT_BREAK_FILL) newPage();
+        if (cur.childElementCount && cur.offsetHeight > CONTENT_H * softFill) newPage();
         k++; continue;
       }
       // A unit = this block plus the blocks it must stay with (headings keep with the next block).
@@ -297,15 +376,19 @@
       let j = k;
       while (blocks[j] && blocks[j].keepNext && blocks[j + 1] && blocks[j + 1].kind !== 'page') { unit.push(blocks[j + 1]); j++; }
       const place = (page) => {
-        let boxes = boxesOn(page);
-        return unit.map(u => {
+        let boxes = page.querySelectorAll('.lg-box').length;
+        const nodes = [];
+        unit.forEach(u => {
+          // Decorative picture: one per page, MAX_DECO per document.
+          if (u.deco && (page.querySelector('.lg-deco') || decoTotal() >= MAX_DECO)) return;
           let html = u.html;
           if (u.box) { if (boxes >= MAX_BOXES_PER_PAGE) html = u.plainHtml; else boxes++; }
           const node = el(html);
           node._src = u.src || '';
           page.appendChild(node);
-          return node;
+          nodes.push(node);
         });
+        return nodes;
       };
       let nodes = place(cur);
       markFirst(cur);
@@ -318,18 +401,7 @@
       k = j + 1;
     }
     if (!cur.childElementCount && pages.length > 1) { pages.pop(); cur.remove(); }
-
-    // Safety net: a single block taller than a page is shrunk to fit.
-    const out = pages.map(p => {
-      const ph = p.offsetHeight;
-      const zoom = ph > CONTENT_H ? CONTENT_H / ph : 1;
-      const figs = [...p.querySelectorAll('[data-fig]')].map(n => +n.dataset.fig);
-      const srcs = [];
-      [...p.children].forEach(n => { if (n._src && srcs[srcs.length - 1] !== n._src) srcs.push(n._src); });
-      const h = p.querySelector('h1,h2,h3');
-      return { node: p, zoom, figs, src: srcs.join('\n\n'), heading: h ? h.textContent.trim() : '' };
-    });
-    return out;
+    return pages;
   }
 
   // ── Render one page to a PNG data URL (SVG foreignObject → canvas) ──────

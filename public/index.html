@@ -13742,8 +13742,33 @@ async function _codeLayoutPrepare(text) {
   const laid = await CodeLayout.paginate(blocks);
   if (!laid.length) throw new Error('nenhuma página montada');
   const figs = [];
-  blocks.forEach(b => { if (b.fig) figs[b.fig.n] = b.fig; });
+  blocks.forEach(b => {
+    if (b.fig) figs[b.fig.n] = b.fig;
+    if (b.deco) figs[b.deco.n] = { n: b.deco.n, deco: true, scene: _decoScene(b.deco.scene) };
+  });
   return { laid, figs };
+}
+
+// Story text for a decorative picture, without numbers or the question sentences
+// (so the image model has nothing to count).
+function _decoScene(text) {
+  const plain = String(text).replace(/\*\*/g, '');
+  const sentences = plain.match(/[^.?!]+[.?!]?/g) || [plain];
+  const keep = sentences.filter(x => !/^\s*(write|which|what|how|find|explain|show|compare|use|look|can|does|do|is|are)\b/i.test(x));
+  return (keep.length ? keep : sentences).join(' ')
+    .replace(/\b\d+([.,:]\d+)?\b\s*/g, '')
+    .replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+/gi, '')
+    .replace(/\s{2,}/g, ' ').trim();
+}
+
+function _codeDecoPrompt(scene, grade) {
+  return `Draw ONE small decorative illustration that brings life to a printed US middle school math lesson page. A layout program places it beside the text of a word problem, so draw ONLY the picture.
+The word problem is set here: "${scene}"
+- Show the setting or the key object of this situation (the place, one main object, or one person doing the activity): an inviting little scene, not a diagram.
+- NO COUNTING: never show a group of the things the problem is about. Show none of them, or only ONE of each kind (one dog, one plant, one cup).
+- No numbers, no digits, no words, no labels, no signs with text, no speech bubbles.
+- Plain white background; a soft vignette that fades to white at the edges; no frame, no border; landscape 3:2 with generous empty margin.
+${MATH_MS_VISUAL_STYLE.replace(/\{\{GRADE\}\}/g, grade)}`;
 }
 
 function _codeFigurePrompt(desc, grade) {
@@ -13758,12 +13783,13 @@ DESCRIPTION OF THE PICTURE:
 ${desc}`;
 }
 
-async function _codeFigure(desc, ctx) {
+async function _codeFigure(fig, ctx) {
   const size = ctx.provider === 'openai' ? '1536x1024' : '3:2';
+  const prompt = fig.deco ? _codeDecoPrompt(fig.scene, ctx.grade) : _codeFigurePrompt(fig.desc, ctx.grade);
   const res = await authFetch('/api/gerar-lote', {
     method: 'POST', signal: ctx.signal,
     body: JSON.stringify({ apiKey: ctx.apiKey, provider: ctx.provider, model: ctx.model, quality: ctx.quality, size,
-      pages: [{ num: 1, title: 'ilustração', content: _codeFigurePrompt(desc, ctx.grade), docType: 'figure' }] }),
+      pages: [{ num: 1, title: 'ilustração', content: prompt, docType: 'figure' }] }),
   });
   if (!res.ok) { const err = await res.json().catch(() => ({})); throw new Error(err.error || `HTTP ${res.status}`); }
   const reader = res.body.getReader();
@@ -13787,17 +13813,21 @@ async function _codeFigure(desc, ctx) {
 
 // One picture, checked by Claude against its description; redrawn up to PAGECHECK_MAX_RETRIES times.
 async function _codeFigureChecked(fig, ctx) {
-  let url = await _codeFigure(fig.desc, ctx);
+  let url = await _codeFigure(fig, ctx);
+  const source = fig.deco
+    ? `[IMAGE: Decorative scene: ${fig.scene}. It shows no numbers and no text, and never a group of the things the problem counts (at most one of each kind).]`
+    : `[IMAGE: ${fig.desc}]`;
+  const label = fig.deco ? `ilustração decorativa ${fig.n + 1}` : `ilustração ${fig.n + 1}`;
   const key = _pageCheckEnabled() ? _anthropicKeyForCheck() : null;
   if (!key) return { url, checked: false, issues: [] };
   for (let t = 0; ; t++) {
     let v;
-    try { v = await _queuePageCheck(() => _runPageCheck(key, `[IMAGE: ${fig.desc}]`, url)); }
-    catch (e) { console.warn(`[conferência] ilustração ${fig.n + 1}:`, e.message); return { url, checked: false, issues: [] }; }
-    if (v.ok) return { url, checked: true, issues: [] };
-    console.info(`[conferência] ilustração ${fig.n + 1}: ${v.issues.join(' | ')}`);
+    try { v = await _queuePageCheck(() => _runPageCheck(key, source, url)); }
+    catch (e) { console.warn(`[conferência] ${label}:`, e.message); return { url, checked: false, issues: [] }; }
+    if (v.ok) { console.info(`[conferência] ${label}: ok`); return { url, checked: true, issues: [] }; }
+    console.info(`[conferência] ${label}: ${v.issues.join(' | ')}`);
     if (t >= PAGECHECK_MAX_RETRIES) return { url, checked: true, issues: v.issues };
-    url = await _codeFigure(fig.desc, ctx);
+    url = await _codeFigure(fig, ctx);
   }
 }
 
@@ -13829,7 +13859,8 @@ async function _codeLayoutRenderPage(lp, figResults) {
 
 async function _codeLayoutRun(job, gen, pages, ctx) {
   const figPromises = {}, figResults = {};
-  job.figs.forEach(f => {
+  const used = new Set(job.laid.flatMap(lp => lp.figs));
+  job.figs.filter(f => f && used.has(f.n)).forEach(f => {
     figPromises[f.n] = _codeFigureChecked(f, ctx)
       .then(r => { figResults[f.n] = r; })
       .catch(e => { figResults[f.n] = { error: e.message }; });
