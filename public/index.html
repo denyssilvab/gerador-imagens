@@ -14,6 +14,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
   <script src="/config.js"></script>
+  <script src="/page-layout.js"></script>
   <style>
     :root {
       --bg: #0e1117;
@@ -2371,6 +2372,10 @@
             <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-size:12px;line-height:1.35;">
               <input type="checkbox" id="pagecheck-on" checked onchange="localStorage.setItem('pagecheckOn', this.checked ? '1' : '0')" style="accent-color:var(--primary);margin-top:2px;" />
               <span>🔎 Conferir cada página com o Claude e refazer sozinho se houver erro <span style="color:var(--muted);">(≈ US$ 0,01–0,03 por página; usa a key da Anthropic)</span></span>
+            </label>
+            <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-size:12px;line-height:1.35;margin-top:8px;">
+              <input type="checkbox" id="codelayout-on" onchange="localStorage.setItem('codeLayoutOn', this.checked ? '1' : '0')" style="accent-color:var(--primary);margin-top:2px;" />
+              <span>📐 Lesson Guide diagramado pelo código <span style="color:var(--muted);">(teste · Matemática 6º–8º: o texto sai exato do arquivo e só as ilustrações usam IA)</span></span>
             </label>
 
             <hr class="sep" />
@@ -12610,6 +12615,28 @@ async function startGeneration() {
   }
   if (!pages.length) { toast('Nenhuma página detectada. Verifique o formato do prompt.', 'err'); return; }
 
+  // Lesson Guide laid out by code: its pages replace the AI lesson pages.
+  let codeJob = null;
+  const _codeLessonText = docType === 'all' ? (document.getElementById('prompt-lesson')?.value || '')
+    : docType === 'lesson' ? document.getElementById('prompt').value : '';
+  if (_codeLessonText.trim() && _codeLayoutApplies('lesson')) {
+    try {
+      codeJob = await _codeLayoutPrepare(_codeLessonText);
+      pages = pages.filter(p => p.docType !== 'lesson');
+      codeJob.laid.forEach((lp, j) => pages.push({
+        num: j + 1,
+        title: docType === 'all' ? `[Lesson Guide] ${lp.heading}` : lp.heading,
+        content: '', _rawContent: lp.src, docType: 'lesson',
+        codeLayout: true, _codePage: lp, _codeFigs: lp.figs.map(n => codeJob.figs[n]),
+      }));
+    } catch (e) {
+      codeJob = null;
+      console.warn('[diagramação]', e);
+      toast(`Diagramação pelo código falhou; o Lesson Guide vai pela IA: ${e.message}`, 'warn');
+    }
+  }
+  const aiPages = pages.filter(p => !p.codeLayout);
+
   // New generation session
   currentGen = ++genCount;
   totalPages = pages.length;
@@ -12653,12 +12680,22 @@ async function startGeneration() {
   updateProg();
 
   sseController = new AbortController();
+  const gen = currentGen;
+  let codePromise = Promise.resolve();
+  if (codeJob) {
+    _codeJobsRunning++;
+    const ctx = { apiKey, provider, model, quality, signal: sseController.signal,
+                  grade: document.getElementById('turma')?.value || '6th Grade' };
+    pages.forEach((p, i) => { if (p.codeLayout) startCardTimer(gen, i); });
+    codePromise = _codeLayoutRun(codeJob, gen, pages, ctx).finally(() => { _codeJobsRunning--; });
+  }
 
   try {
+    if (!aiPages.length) { await codePromise; return; }
     const response = await authFetch('/api/gerar-lote', {
       method: 'POST',
       signal: sseController.signal,
-      body: JSON.stringify({ apiKey, provider, model, quality, size, pages }),
+      body: JSON.stringify({ apiKey, provider, model, quality, size, pages: aiPages }),
     });
 
     if (!response.ok) {
@@ -12686,6 +12723,7 @@ async function startGeneration() {
   } catch (e) {
     if (e.name !== 'AbortError') toast(`Erro de conexão: ${e.message}`, 'err');
   } finally {
+    await codePromise.catch(() => {});
     sseController = null;
     finishGen();
   }
@@ -12698,11 +12736,12 @@ async function handleEvent(ev) {
       for (let i = 0; i < ev.total; i++) startCardTimer(currentGen, i);
       break;
     case 'image': {
-      const domKey = ck(currentGen, ev.index);
+      const evGen = ev.gen ?? currentGen;
+      const domKey = ck(evGen, ev.index);
       // Guard against duplicate SSE events for the same index (network/load-balancer replay)
       if (results[domKey]?.url) { doneCount++; updateProg(); break; }
       doneCount++;
-      stopCardTimer(currentGen, ev.index);
+      stopCardTimer(evGen, ev.index);
       // Server sends storageUrl (raw image already in Supabase) instead of heavy base64 dataUrl.
       // Fetch from Supabase CDN to get a dataUrl for the canvas overlay — no Vercel FOT.
       let displayUrl = ev.dataUrl || ev.url || '';
@@ -12717,10 +12756,10 @@ async function handleEvent(ev) {
       try {
         const pageDocType = ev.docType || docType;
         const { header, footer, isElaLesson, isElaWorksheet, isElaAnswerKey, isElaLessonPlan, elaLabelWord, unit, lesson, title } = _overlayTextsForType(pageDocType);
-        displayUrl = await applyHeaderFooter(displayUrl, header, footer, pageDocType, { isElaLesson, isElaWorksheet, isElaAnswerKey, isElaLessonPlan, elaLabelWord, unit, lesson, title });
+        displayUrl = await applyHeaderFooter(displayUrl, header, footer, pageDocType, { isElaLesson, isElaWorksheet, isElaAnswerKey, isElaLessonPlan, elaLabelWord, unit, lesson, title, fullPage: !!ev.codeLayout });
       } catch (e) { console.warn('Overlay header/footer falhou:', e); }
       // Stable key for this image — reused in refazer/retry so we update, not duplicate
-      const sbKey = `img_${currentGen}_p${ev.pageNum || ev.index}_${Date.now()}`;
+      const sbKey = `img_${evGen}_p${ev.pageNum || ev.index}_${Date.now()}`;
       const filename = ev.filename || `page_${String(ev.pageNum).padStart(2,'0')}.png`;
       const result = {
         url: displayUrl,
@@ -12756,16 +12795,17 @@ async function handleEvent(ev) {
         }
         delete results[domKey];
       }
-      cardDone(currentGen, ev.index, storageUrl || displayUrl, domKey, result);
+      cardDone(evGen, ev.index, storageUrl || displayUrl, domKey, result);
       updateProg();
-      _checkPage(domKey, displayUrl); // runs in the background; never blocks the stream
+      if (ev.codeLayout) _codeLayoutStatus(domKey, ev.figReport);
+      else _checkPage(domKey, displayUrl); // runs in the background; never blocks the stream
       break;
     }
     case 'error':
       doneCount++;
       errorCount++;
-      stopCardTimer(currentGen, ev.index);
-      cardError(currentGen, ev.index, ev.error);
+      stopCardTimer(ev.gen ?? currentGen, ev.index);
+      cardError(ev.gen ?? currentGen, ev.index, ev.error);
       updateProg();
       toast(`Pág. ${ev.pageNum}: ${ev.error}`, 'err');
       break;
@@ -12776,7 +12816,7 @@ async function handleEvent(ev) {
       updateProg();
       break;
     case 'done':
-      finishGen();
+      if (!_codeJobsRunning) finishGen();
       break;
   }
 }
@@ -13449,6 +13489,15 @@ async function deleteSelected() {
 
 // ── Refazer ────────────────────────────────────────────────────────────────
 function openRefazer(domKey, pageNum) {
+  if (retryData[domKey]?.codeLayout) {
+    if (!retryData[domKey]._codeFigs?.length) {
+      toast('Esta página foi diagramada pelo código e não tem ilustração: o texto vem exatamente do arquivo. Para mudar o texto, corrija o Lesson Guide e gere de novo.', 'warn');
+      return;
+    }
+    toast('Gerando de novo as ilustrações desta página…');
+    retryPage(domKey);
+    return;
+  }
   refazerTarget = { domKey, pageNum };
   document.getElementById('refazer-num').textContent = pageNum;
   // Pre-fill with the original page content (saved at generation time) so the
@@ -13564,6 +13613,7 @@ async function confirmRefazer() {
 async function retryPage(domKey, { auto = false } = {}) {
   const pd = retryData[domKey];
   if (!pd) { toast('Dados não disponíveis para retry.', 'warn'); return; }
+  if (pd.codeLayout) return _codeLayoutRetry(domKey, { auto });
 
   const apiKey = getActiveApiKey();
   const model  = getActiveModel();
@@ -13673,6 +13723,169 @@ async function retryPage(domKey, { auto = false } = {}) {
     if (pv) pv.innerHTML = `<div class="icard-error"><span class="err-ico">⚠️</span><div class="err-msg">${esc(e.message)}</div></div>`;
     if (ft) { ft.style.display = 'flex'; ft.innerHTML = `<button class="btn btn-ghost btn-sm" onclick="retryPage('${domKey}')">🔄 Tentar novamente</button>`; }
     toast(`Erro ao tentar novamente: ${e.message}`, 'err');
+  }
+}
+
+// ── Lesson Guide diagramado pelo código ───────────────────────────────────
+// The text is typeset by public/page-layout.js (exact words, one font, boxes
+// by rule); only each [IMAGE: ...] becomes a picture from the image model,
+// generated alone on a white background and placed in a fixed slot.
+let _codeJobsRunning = 0;
+
+function _codeLayoutApplies(type) {
+  if (type !== 'lesson' || !window.CodeLayout || !document.getElementById('codelayout-on')?.checked) return false;
+  return _isMathMS(document.getElementById('disciplina')?.value || 'Mathematics', document.getElementById('turma')?.value || '');
+}
+
+async function _codeLayoutPrepare(text) {
+  const blocks = CodeLayout.parse(text);
+  const laid = await CodeLayout.paginate(blocks);
+  if (!laid.length) throw new Error('nenhuma página montada');
+  const figs = [];
+  blocks.forEach(b => { if (b.fig) figs[b.fig.n] = b.fig; });
+  return { laid, figs };
+}
+
+function _codeFigurePrompt(desc, grade) {
+  return `Draw ONE picture for a printed US middle school math lesson. A layout program places it inside a page that already has the text, so draw ONLY the picture:
+- No page, no title, no heading, no caption, no frame or border, no page number; no text except the short labels the description asks for.
+- Plain white background across the whole image; the picture centered with a small even margin; landscape 3:2.
+- Follow the description literally: exactly the objects, numbers, labels and colors it gives, nothing more and nothing less.
+- Labels in Nunito Sans (a clean sans-serif), large enough to read when the picture is printed about 4.5 inches wide.
+${MATH_MS_VISUAL_STYLE.replace(/\{\{GRADE\}\}/g, grade)}
+
+DESCRIPTION OF THE PICTURE:
+${desc}`;
+}
+
+async function _codeFigure(desc, ctx) {
+  const size = ctx.provider === 'openai' ? '1536x1024' : '3:2';
+  const res = await authFetch('/api/gerar-lote', {
+    method: 'POST', signal: ctx.signal,
+    body: JSON.stringify({ apiKey: ctx.apiKey, provider: ctx.provider, model: ctx.model, quality: ctx.quality, size,
+      pages: [{ num: 1, title: 'ilustração', content: _codeFigurePrompt(desc, ctx.grade), docType: 'figure' }] }),
+  });
+  if (!res.ok) { const err = await res.json().catch(() => ({})); throw new Error(err.error || `HTTP ${res.status}`); }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    const lines = buf.split('\n'); buf = lines.pop();
+    for (const line of lines) {
+      if (!line.startsWith('data: ')) continue;
+      let ev; try { ev = JSON.parse(line.slice(6)); } catch { continue; }
+      if (ev.type === 'image') return ev.dataUrl || (ev.storageUrl ? await _storageUrlToDataUrl(ev.storageUrl) : ev.url);
+      if (ev.type === 'error') throw new Error(ev.error);
+      if (ev.type === 'cancelled') throw new Error('cancelada');
+    }
+  }
+  throw new Error('a ilustração não voltou');
+}
+
+// One picture, checked by Claude against its description; redrawn up to PAGECHECK_MAX_RETRIES times.
+async function _codeFigureChecked(fig, ctx) {
+  let url = await _codeFigure(fig.desc, ctx);
+  const key = _pageCheckEnabled() ? _anthropicKeyForCheck() : null;
+  if (!key) return { url, checked: false, issues: [] };
+  for (let t = 0; ; t++) {
+    let v;
+    try { v = await _queuePageCheck(() => _runPageCheck(key, `[IMAGE: ${fig.desc}]`, url)); }
+    catch (e) { console.warn(`[conferência] ilustração ${fig.n + 1}:`, e.message); return { url, checked: false, issues: [] }; }
+    if (v.ok) return { url, checked: true, issues: [] };
+    console.info(`[conferência] ilustração ${fig.n + 1}: ${v.issues.join(' | ')}`);
+    if (t >= PAGECHECK_MAX_RETRIES) return { url, checked: true, issues: v.issues };
+    url = await _codeFigure(fig.desc, ctx);
+  }
+}
+
+// figReport: { figs: number, checked: bool, issues: [] }
+function _codeLayoutStatus(domKey, figReport) {
+  const r = figReport || { figs: 0, checked: false, issues: [] };
+  if (results[domKey]) results[domKey].checkIssues = r.issues.length ? r.issues : null;
+  if (r.issues.length) { _setCheckStatus(domKey, 'flag', r.issues); return; }
+  const st = document.getElementById(`st_${domKey}`) || document.getElementById(`card_${domKey}`)?.querySelector('.icard-status');
+  if (!st) return;
+  st.className = 'icard-status s-done';
+  st.textContent = !r.figs ? '✓ Diagramada' : r.checked ? '✓ Diagramada · ilustração conferida' : '✓ Diagramada';
+  st.title = 'Texto, fonte e caixas montados pelo código, exatamente como no arquivo.';
+}
+
+async function _codeLayoutRenderPage(lp, figResults) {
+  const urls = {}, issues = [];
+  let checked = lp.figs.length > 0;
+  lp.figs.forEach(n => {
+    const r = figResults[n];
+    if (!r || r.error) throw new Error(`ilustração ${n + 1} não foi gerada: ${r?.error || 'erro'}`);
+    urls[n] = r.url;
+    if (!r.checked) checked = false;
+    issues.push(...r.issues);
+  });
+  const dataUrl = await CodeLayout.renderPage(lp, urls);
+  return { dataUrl, figReport: { figs: lp.figs.length, checked, issues } };
+}
+
+async function _codeLayoutRun(job, gen, pages, ctx) {
+  const figPromises = {}, figResults = {};
+  job.figs.forEach(f => {
+    figPromises[f.n] = _codeFigureChecked(f, ctx)
+      .then(r => { figResults[f.n] = r; })
+      .catch(e => { figResults[f.n] = { error: e.message }; });
+  });
+  await Promise.all(pages.map(async (p, idx) => {
+    if (!p.codeLayout) return;
+    const lp = p._codePage;
+    try {
+      await Promise.all(lp.figs.map(n => figPromises[n]));
+      const { dataUrl, figReport } = await _codeLayoutRenderPage(lp, figResults);
+      await handleEvent({ type: 'image', gen, index: idx, pageNum: p.num, title: p.title, dataUrl, docType: 'lesson', codeLayout: true, figReport });
+    } catch (e) {
+      console.warn(`[diagramação] pág. ${p.num}:`, e);
+      await handleEvent({ type: 'error', gen, index: idx, pageNum: p.num, title: p.title, error: e.message });
+    }
+  }));
+}
+
+// "Tentar novamente" / "Refazer" on a code page: new pictures, same text.
+async function _codeLayoutRetry(domKey, { auto = false } = {}) {
+  const pd = retryData[domKey];
+  const card = document.getElementById(`card_${domKey}`);
+  const pv = card?.querySelector('.icard-preview');
+  const stEl = card?.querySelector('.icard-status');
+  const ft = document.getElementById(`ft_${domKey}`);
+  const apiKey = getActiveApiKey();
+  if (!apiKey) { toast('Configure a API key antes de tentar novamente.', 'err'); return; }
+  const ctx = { apiKey, provider, model: getActiveModel(), quality: document.getElementById('quality').value,
+                grade: document.getElementById('turma')?.value || '6th Grade' };
+  if (stEl) { stEl.className = 'icard-status s-gen'; stEl.textContent = 'Gerando…'; }
+  if (pv) pv.innerHTML = `<div class="upscale-overlay"><div class="spinner"></div><span>Gerando novamente…</span></div>`;
+  try {
+    const figResults = {};
+    await Promise.all((pd._codeFigs || []).map(async f => { figResults[f.n] = await _codeFigureChecked(f, ctx); }));
+    let { dataUrl, figReport } = await _codeLayoutRenderPage(pd._codePage, figResults);
+    const { header, footer, unit, lesson, title } = _overlayTextsForType('lesson');
+    dataUrl = await applyHeaderFooter(dataUrl, header, footer, 'lesson', { unit, lesson, title, fullPage: true });
+    const filename = `page_${String(pd.num).padStart(2, '0')}_retry.png`;
+    const sbKey = results[domKey]?.sbKey || `img_retry_p${pd.num}_${Date.now()}`;
+    const storageUrl = await _clientUploadToStorage(dataUrl, filename).catch(() => null);
+    const saveUrl = storageUrl || dataUrl;
+    const folderId = results[domKey]?.folderId ?? pd.folderId ?? null;
+    results[domKey] = { ...results[domKey], url: saveUrl, originalUrl: saveUrl, filename, pageNum: pd.num, title: pd.title, docType: 'lesson', sbKey, folderId, _rawContent: pd._rawContent };
+    if (pv) pv.innerHTML = `<img src="${esc(saveUrl)}" loading="lazy" alt="Pág. ${pd.num}" />`;
+    if (ft) { ft.style.display = 'flex'; ft.innerHTML = `<button class="btn btn-ghost btn-sm" onclick="showIcardMenu(event,'${domKey}',${pd.num})">···</button>`; }
+    const { localId, sbId } = await dbSave({ key: sbKey, dataUrl: saveUrl, url: saveUrl, filename, pageNum: pd.num, title: pd.title, docType: 'lesson', folderId, _rawContent: pd._rawContent })
+      .catch(() => ({}));
+    if (localId) results[domKey].localId = localId;
+    if (sbId) results[domKey].sbId = sbId;
+    _codeLayoutStatus(domKey, figReport);
+    if (!auto) toast(`Pág. ${pd.num} refeita.`, 'ok');
+  } catch (e) {
+    if (stEl) { stEl.className = 'icard-status s-err'; stEl.textContent = '✗ Erro'; }
+    if (pv) pv.innerHTML = `<div class="icard-error"><span class="err-ico">⚠️</span><div class="err-msg">${esc(e.message)}</div></div>`;
+    if (ft) { ft.style.display = 'flex'; ft.innerHTML = `<button class="btn btn-ghost btn-sm" onclick="retryPage('${domKey}')">🔄 Tentar novamente</button>`; }
+    toast(`Erro ao refazer: ${e.message}`, 'err');
   }
 }
 
@@ -14909,7 +15122,9 @@ async function applyHeaderFooter(dataUrl, headerText, footerText, type, opts = {
         const barColor = (type === 'practice' || type === 'answerkey' || type === 'exitticket') ? '#9b59b6' : '#0251af';
 
         const cTop = my(20), cH = H - my(20) - my(15);
-        ctx.drawImage(img, 0, cTop, W, cH);
+        // Pages laid out by code already leave the header/footer zones empty: draw them 1:1.
+        if (opts.fullPage) ctx.drawImage(img, 0, 0, W, H);
+        else ctx.drawImage(img, 0, cTop, W, cH);
 
         // Fundo branco no header
         ctx.fillRect(0, 0, W, my(20));
@@ -15252,6 +15467,7 @@ function loadSettings() {
     onModelChange();
     onTextModelChange();
     { const pc = localStorage.getItem('pagecheckOn'); const el = document.getElementById('pagecheck-on'); if (el && pc != null) el.checked = pc === '1'; }
+    { const cl = localStorage.getItem('codeLayoutOn'); const el = document.getElementById('codelayout-on'); if (el && cl != null) el.checked = cl === '1'; }
     // US Letter became the default page size — move saved A4/2:3 settings to it.
     set('resolution-openai', s.resolutionOpenai === '1056x1488' ? '1088x1408' : s.resolutionOpenai);
     set('model-replicate', s.modelReplicate);

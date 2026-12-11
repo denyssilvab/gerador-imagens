@@ -1,0 +1,406 @@
+// ── Lesson Guide laid out by code ──────────────────────────────────────────
+// The page text is typeset here (HTML/CSS → PNG), so every word, number,
+// font and size is exactly the reviewed text. Only the [IMAGE: ...] pictures
+// come from the image model; the layout reserves a fixed slot for each one.
+//
+// Page geometry in CSS px (96 per inch): US Letter = 816 × 1056.
+// Header zone = 20 mm and footer zone = 15 mm on the width scale used by
+// applyHeaderFooter (816 * mm / 210), so the content sits between them.
+(function () {
+  const PAGE_W = 816, PAGE_H = 1056;
+  const MM = PAGE_W / 210;
+  const CONTENT_LEFT = 64, CONTENT_W = PAGE_W - 2 * 64;
+  const CONTENT_TOP = Math.round(20 * MM + 22);              // below the header's dotted line
+  const CONTENT_BOTTOM = Math.round(PAGE_H - 15 * MM - 16);  // above the footer's dotted line
+  const CONTENT_H = CONTENT_BOTTOM - CONTENT_TOP;
+  const MAX_BOXES_PER_PAGE = 2;
+  // Picture slot: 3:2 landscape, 72% of the text width.
+  const FIG_W = Math.round(CONTENT_W * 0.64), FIG_H = Math.round(FIG_W * 2 / 3);
+  // A --PAGE-- break from the text starts a new page only when the current
+  // page is already this full; otherwise the text keeps flowing (no half-empty pages).
+  const SOFT_BREAK_FILL = 0.55;
+
+  const CSS = `
+.lg-content{font-family:'Nunito Sans',sans-serif;color:#1f2937;font-size:15.5px;line-height:1.5;display:flow-root;width:${CONTENT_W}px}
+.lg-content *{box-sizing:border-box}
+.lg-content p{margin:0}
+.lg-block{margin:0 0 12px 0}
+.lg-title{font-size:27px;line-height:1.2;font-weight:800;color:#0251af;margin:0 0 4px 0}
+.lg-subtitle{font-size:17px;font-weight:700;color:#4b5563;margin:0 0 14px 0}
+.lg-h2{font-size:20px;line-height:1.25;font-weight:800;color:#0251af;margin:20px 0 8px 0;padding-bottom:5px;border-bottom:2.5px solid #89c13b}
+.lg-h3{font-size:16.5px;line-height:1.3;font-weight:800;color:#1f2937;margin:14px 0 4px 0}
+.lg-label{font-weight:800;color:#1f2937;margin:8px 0 4px 0}
+.lg-first{margin-top:0 !important}
+.lg-lines p+p{margin-top:5px}
+.lg-lead{font-weight:800}
+.lg-list{margin:0;padding-left:26px}
+.lg-list li{margin:0 0 4px 0;padding-left:2px}
+.lg-box{border-radius:19px;padding:14px 18px}
+.lg-box.blue{background:#e8f1fc}
+.lg-box.green{background:#eaf6e0}
+.lg-box .lg-label{margin-top:0}
+.lg-badges{list-style:none;margin:0;padding:0}
+.lg-badges li{position:relative;padding-left:36px;margin:0 0 7px 0;min-height:26px}
+.lg-badges li:last-child{margin-bottom:0}
+.lg-badge{position:absolute;left:0;top:0;width:25px;height:25px;border-radius:50%;color:#fff;font-weight:800;font-size:13.5px;line-height:25px;text-align:center}
+.blue .lg-badge,.lg-plain .lg-badge{background:#0251af}
+.green .lg-badge{background:#4f8a1c}
+.lg-tablewrap{text-align:center}
+.lg-table{border-collapse:collapse;display:inline-table;font-size:15px;margin:0 auto}
+.lg-table td{border:1.5px solid #6b7280;padding:6px 14px;text-align:center;min-width:52px}
+.lg-table td.lg-rowhead{text-align:left;font-weight:800;background:#eef2f7}
+.lg-table tr.lg-headrow td{font-weight:800;background:#eef2f7}
+.lg-fig{text-align:center}
+.lg-fig img,.lg-fig .lg-figslot{width:${FIG_W}px;height:${FIG_H}px;display:inline-block;object-fit:contain}
+.lg-fig .lg-figslot{background:#f3f4f6;border:1.5px dashed #9ca3af;border-radius:8px}
+`;
+
+  // ── Text helpers ─────────────────────────────────────────────────────────
+  const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  function inline(s) {
+    return esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  }
+  // "Result: When both ..." → bold "Result:" (label of at most 4 words).
+  function withLead(s) {
+    const m = s.match(/^((?:[A-Z][\w'’()-]*)(?: [\w'’()-]+){0,3}:)(\s+.+)$/);
+    if (m && !/^\d/.test(m[1])) return `<span class="lg-lead">${inline(m[1])}</span>${inline(m[2])}`;
+    return inline(s);
+  }
+  const strip = s => s.replace(/\*\*/g, '').trim();
+  const isNumericCell = s => /^[-−+$]?\d[\d,./: ]*%?$/.test(strip(s)) || /^\d+\s*[a-z]{0,4}$/i.test(strip(s));
+
+  const H2_NAMES = /^(motivation and context|the challenge|problem|understanding the pattern|discovering the rule|the standard method|key concepts|essential definitions|examples applied|special cases|important considerations|synthesis and application|warm[- ]?up|vocabulary|practice|try it)$/i;
+
+  function isHeadingLine(line) {
+    const t = strip(line);
+    if (!t || t.length > 64) return false;
+    if (/^(\d+\.|-|\*|•|\|)\s/.test(t)) return false;
+    if (/^example \d+/i.test(t)) return true;
+    if (/[.?!]$/.test(t)) return false;
+    if (t.split(/\s+/).length > 10) return false;
+    return /^[A-Z0-9"“]/.test(t);
+  }
+
+  // ── Parse the Lesson Guide text into layout blocks ───────────────────────
+  // Block: { kind, html, plainHtml?, keepNext?, box? , fig? }
+  function parse(text) {
+    const lines = String(text || '').replace(/\r/g, '').split('\n');
+    const blocks = [];
+    let i = 0, figN = 0;
+    const next = () => lines[i];
+
+    // Group consecutive non-blank lines; markers and tables are their own groups.
+    const groups = [];
+    while (i < lines.length) {
+      let l = lines[i];
+      const t = l.trim();
+      if (!t) { i++; continue; }
+      if (/^--\s*PAGE\s*\d+\s*--$/i.test(t)) { groups.push({ type: 'page' }); i++; continue; }
+      if (/^\[(TITLE|SUBTITLE):/i.test(t)) {
+        const m = t.match(/^\[(TITLE|SUBTITLE):\s*([\s\S]*?)\]$/i);
+        groups.push({ type: m && m[1].toUpperCase() === 'TITLE' ? 'title' : 'subtitle', text: m ? m[2] : t });
+        i++; continue;
+      }
+      if (/^\[IMAGE:/i.test(t)) {
+        let desc = t;
+        while (!/\]\s*$/.test(desc) && i + 1 < lines.length) { i++; desc += ' ' + lines[i].trim(); }
+        groups.push({ type: 'image', desc: desc.replace(/^\[IMAGE:\s*/i, '').replace(/\]\s*$/, '').trim() });
+        i++; continue;
+      }
+      if (/^\[\[.*\]\]$/.test(t)) { i++; continue; } // other layout markers: not printed
+      if (t.startsWith('|')) {
+        const rows = [];
+        while (i < lines.length && lines[i].trim().startsWith('|')) { rows.push(lines[i].trim()); i++; }
+        groups.push({ type: 'table', rows });
+        continue;
+      }
+      const g = [];
+      while (i < lines.length) {
+        const u = lines[i].trim();
+        if (!u || /^--\s*PAGE/i.test(u) || /^\[(TITLE|SUBTITLE|IMAGE):/i.test(u) || u.startsWith('|')) break;
+        g.push(u); i++;
+      }
+      groups.push({ type: 'text', lines: g });
+    }
+
+    // "Step by step:" / "Helpful tips:" written on their own line before the list.
+    for (let gi = 0; gi + 1 < groups.length; gi++) {
+      const a = groups[gi], b = groups[gi + 1];
+      if (a.type === 'text' && b.type === 'text' && a.lines.length === 1 && /:$/.test(strip(a.lines[0])) &&
+          b.lines.every(l => /^(\d+[.)]|[-*•])\s+/.test(l))) {
+        a.lines = a.lines.concat(b.lines); groups.splice(gi + 1, 1);
+      }
+    }
+    const listOf = (ls) => {
+      const numbered = ls.every(l => /^\d+[.)]\s+/.test(l));
+      const bullets = ls.every(l => /^[-*•]\s+/.test(l));
+      if (!numbered && !bullets) return null;
+      return { numbered, items: ls.map(l => l.replace(/^(\d+[.)]|[-*•])\s+/, '')) };
+    };
+    const listHtml = (lst) => {
+      const tag = lst.numbered ? 'ol' : 'ul';
+      return `<${tag} class="lg-list">${lst.items.map(it => `<li>${withLead(it)}</li>`).join('')}</${tag}>`;
+    };
+    const badgeHtml = (lst) => `<ol class="lg-badges">${lst.items.map((it, k) => `<li><span class="lg-badge">${k + 1}</span>${withLead(it)}</li>`).join('')}</ol>`;
+    const linesHtml = (ls) => `<div class="lg-lines">${ls.map(l => `<p>${withLead(l)}</p>`).join('')}</div>`;
+
+    let firstTextSeen = false;
+    const groupSrc = g => g.type === 'text' ? g.lines.join('\n') : g.type === 'table' ? g.rows.join('\n')
+      : g.type === 'image' ? `[IMAGE: ${g.desc}]` : g.type === 'title' ? `[TITLE: ${g.text}]` : g.type === 'subtitle' ? `[SUBTITLE: ${g.text}]` : '';
+    const handleGroup = (g, gi) => {
+      if (g.type === 'page') { blocks.push({ kind: 'page' }); return; }
+      if (g.type === 'title') { blocks.push({ kind: 'title', html: `<h1 class="lg-title">${inline(g.text)}</h1>`, keepNext: true }); return; }
+      if (g.type === 'subtitle') { blocks.push({ kind: 'subtitle', html: `<div class="lg-subtitle">${inline(g.text)}</div>`, keepNext: true }); return; }
+      if (g.type === 'image') {
+        blocks.push({ kind: 'fig', fig: { n: figN++, desc: g.desc }, html: `<div class="lg-fig"><div class="lg-figslot" data-fig="${figN - 1}"></div></div>` });
+        return;
+      }
+      if (g.type === 'table') { blocks.push({ kind: 'table', html: tableHtml(g.rows) }); return; }
+
+      // Text group
+      let ls = g.lines.slice();
+      // Leading heading line (with more lines after it, or a short line before a table/list/image)
+      while (ls.length && isHeadingLine(ls[0])) {
+        const h = strip(ls[0]);
+        const following = ls.length > 1 ? ls.slice(1) : null;
+        const nextGroup = groups[gi + 1];
+        const isSection = H2_NAMES.test(h.replace(/:$/, ''));
+        const isLabel = /:$/.test(h) && !isSection;
+        // "Step by step:" + 4+ steps, "Helpful tips:" + list → one box with its label inside
+        if (isLabel && following) {
+          const lst = listOf(following);
+          if (lst && lst.numbered && lst.items.length >= 4) {
+            blocks.push(boxBlock('blue', `<div class="lg-label">${inline(h)}</div>${badgeHtml(lst)}`, `<div class="lg-label">${inline(h)}</div>${listHtml(lst)}`));
+            ls = []; break;
+          }
+          if (lst && /^helpful tips?:$/i.test(h)) {
+            blocks.push(boxBlock('green', `<div class="lg-label">${inline(h)}</div>${badgeHtml(lst)}`, `<div class="lg-label">${inline(h)}</div>${listHtml(lst)}`));
+            ls = []; break;
+          }
+        }
+        if (!following && !nextGroup) break; // a lone last line: plain text
+        let cls;
+        if (isLabel) cls = 'lg-label';
+        else if (isSection) cls = 'lg-h2';
+        else if (!following && nextGroup && nextGroup.type === 'table') cls = 'lg-label';
+        else cls = 'lg-h3';
+        const tag = cls === 'lg-h2' ? 'h2' : cls === 'lg-h3' ? 'h3' : 'div';
+        blocks.push({ kind: cls, html: `<${tag} class="${cls}">${inline(h)}</${tag}>`, keepNext: true });
+        ls = ls.slice(1);
+        if (cls === 'lg-label') break;
+      }
+      if (!ls.length) return;
+
+      const lst = listOf(ls);
+      if (lst) {
+        if (lst.numbered && lst.items.length >= 4) blocks.push(boxBlock('blue', badgeHtml(lst), listHtml(lst)));
+        else blocks.push({ kind: 'list', html: listHtml(lst) });
+        return;
+      }
+
+      // Special one-line elements that are always boxed (when the page allows).
+      const out = [];
+      let buf = [];
+      const flush = () => { if (buf.length) { out.push({ kind: 'text', html: linesHtml(buf) }); buf = []; } };
+      for (const l of ls) {
+        const s = strip(l);
+        if (!firstTextSeen && /^(learning target:\s*)?i can\b/i.test(s)) {
+          flush(); out.push(boxBlock('blue', `<p>${withLead(l)}</p>`, `<p class="lg-lead">${inline(l)}</p>`));
+        } else if (/^essential question:/i.test(s)) {
+          flush(); out.push(boxBlock('green', `<p>${withLead(l)}</p>`, `<p>${withLead(l)}</p>`));
+        } else if (/^key idea:/i.test(s)) {
+          flush(); out.push(boxBlock('blue', `<p>${withLead(l)}</p>`, `<p>${withLead(l)}</p>`));
+        } else {
+          buf.push(l);
+        }
+        firstTextSeen = true;
+      }
+      flush();
+      blocks.push(...out);
+    };
+    for (let gi = 0; gi < groups.length; gi++) {
+      const before = blocks.length;
+      handleGroup(groups[gi], gi);
+      for (let b = before; b < blocks.length; b++) if (blocks[b].kind !== 'page') blocks[b].src = groupSrc(groups[gi]);
+    }
+    return blocks;
+  }
+
+  function boxBlock(color, inner, plainInner) {
+    return { kind: 'box', box: true, html: `<div class="lg-box ${color}">${inner}</div>`, plainHtml: `<div class="lg-plain">${plainInner}</div>` };
+  }
+
+  function tableHtml(rows) {
+    const cells = rows
+      .map(r => r.replace(/^\||\|$/g, '').split('|').map(c => c.trim()))
+      .filter(r => !r.every(c => /^:?-{2,}:?$/.test(c)));
+    if (!cells.length) return '';
+    const anyNumeric = cells.some(r => r.slice(1).some(isNumericCell));
+    const rowHead = anyNumeric && cells.every(r => r[0] && !isNumericCell(r[0]));
+    const headRow = cells.length > 1 && cells[0].every(c => !isNumericCell(c)) && cells.slice(1).some(r => r.some(isNumericCell));
+    const body = cells.map((r, ri) => {
+      const isHead = headRow && ri === 0;
+      return `<tr${isHead ? ' class="lg-headrow"' : ''}>${r.map((c, ci) => `<td${!isHead && rowHead && ci === 0 ? ' class="lg-rowhead"' : ''}>${inline(c)}</td>`).join('')}</tr>`;
+    }).join('');
+    return `<div class="lg-tablewrap"><table class="lg-table"><tbody>${body}</tbody></table></div>`;
+  }
+
+  // ── Split blocks into pages by measuring them in the real browser ────────
+  let _measureHost = null;
+  function measureHost() {
+    if (_measureHost) return _measureHost;
+    const st = document.createElement('style');
+    st.textContent = fontFaceCss('/fonts/NunitoSans-latin.woff2', '/fonts/NunitoSans-latin-italic.woff2') + CSS;
+    document.head.appendChild(st);
+    _measureHost = document.createElement('div');
+    _measureHost.style.cssText = 'position:fixed;left:-20000px;top:0;visibility:hidden;pointer-events:none;';
+    document.body.appendChild(_measureHost);
+    return _measureHost;
+  }
+
+  function el(html) {
+    const d = document.createElement('div');
+    d.className = 'lg-block';
+    d.innerHTML = html;
+    return d;
+  }
+
+  async function paginate(blocks) {
+    const host = measureHost();
+    await document.fonts.load("15px 'Nunito Sans'");
+    await document.fonts.load("800 15px 'Nunito Sans'");
+    const pages = [];
+    let cur = null;
+    const newPage = () => {
+      cur = document.createElement('div');
+      cur.className = 'lg-content';
+      host.appendChild(cur);
+      pages.push(cur);
+    };
+    newPage();
+    const fits = () => cur.offsetHeight <= CONTENT_H;
+    const boxesOn = page => page.querySelectorAll('.lg-box').length;
+    const markFirst = page => {
+      const f = page.firstElementChild?.firstElementChild;
+      if (f) f.classList.add('lg-first');
+    };
+
+    let k = 0;
+    while (k < blocks.length) {
+      const b = blocks[k];
+      if (b.kind === 'page') {
+        if (cur.childElementCount && cur.offsetHeight > CONTENT_H * SOFT_BREAK_FILL) newPage();
+        k++; continue;
+      }
+      // A unit = this block plus the blocks it must stay with (headings keep with the next block).
+      const unit = [b];
+      let j = k;
+      while (blocks[j] && blocks[j].keepNext && blocks[j + 1] && blocks[j + 1].kind !== 'page') { unit.push(blocks[j + 1]); j++; }
+      const place = (page) => {
+        let boxes = boxesOn(page);
+        return unit.map(u => {
+          let html = u.html;
+          if (u.box) { if (boxes >= MAX_BOXES_PER_PAGE) html = u.plainHtml; else boxes++; }
+          const node = el(html);
+          node._src = u.src || '';
+          page.appendChild(node);
+          return node;
+        });
+      };
+      let nodes = place(cur);
+      markFirst(cur);
+      if (!fits() && cur.childElementCount > nodes.length) {
+        nodes.forEach(n => n.remove());
+        newPage();
+        nodes = place(cur);
+        markFirst(cur);
+      }
+      k = j + 1;
+    }
+    if (!cur.childElementCount && pages.length > 1) { pages.pop(); cur.remove(); }
+
+    // Safety net: a single block taller than a page is shrunk to fit.
+    const out = pages.map(p => {
+      const ph = p.offsetHeight;
+      const zoom = ph > CONTENT_H ? CONTENT_H / ph : 1;
+      const figs = [...p.querySelectorAll('[data-fig]')].map(n => +n.dataset.fig);
+      const srcs = [];
+      [...p.children].forEach(n => { if (n._src && srcs[srcs.length - 1] !== n._src) srcs.push(n._src); });
+      const h = p.querySelector('h1,h2,h3');
+      return { node: p, zoom, figs, src: srcs.join('\n\n'), heading: h ? h.textContent.trim() : '' };
+    });
+    return out;
+  }
+
+  // ── Render one page to a PNG data URL (SVG foreignObject → canvas) ──────
+  let _fontCssEmbedded = null;
+  async function embeddedFontCss() {
+    if (_fontCssEmbedded) return _fontCssEmbedded;
+    const toData = async url => {
+      const blob = await fetch(url).then(r => { if (!r.ok) throw new Error('fonte não carregou'); return r.blob(); });
+      return await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(blob); });
+    };
+    const [n, it] = await Promise.all([toData('/fonts/NunitoSans-latin.woff2'), toData('/fonts/NunitoSans-latin-italic.woff2')]);
+    _fontCssEmbedded = fontFaceCss(n, it);
+    return _fontCssEmbedded;
+  }
+  function fontFaceCss(normalUrl, italicUrl) {
+    return `@font-face{font-family:'Nunito Sans';font-style:normal;font-weight:400 800;src:url(${normalUrl}) format('woff2')}` +
+           `@font-face{font-family:'Nunito Sans';font-style:italic;font-weight:400 800;src:url(${italicUrl}) format('woff2')}`;
+  }
+
+  // figUrls: { [figN]: dataUrl } — pictures already generated for this page.
+  async function renderPage(page, figUrls, { scale = 8 / 3 } = {}) {
+    const fontCss = await embeddedFontCss();
+    const clone = page.node.cloneNode(true);
+    clone.querySelectorAll('[data-fig]').forEach(slot => {
+      const url = figUrls && figUrls[slot.dataset.fig];
+      if (!url) return;
+      const img = document.createElement('img');
+      img.setAttribute('src', url);
+      slot.replaceWith(img);
+    });
+    const xhtml = new XMLSerializer().serializeToString(clone);
+    const W = Math.round(PAGE_W * scale), H = Math.round(PAGE_H * scale);
+    const z = page.zoom;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">` +
+      `<foreignObject x="0" y="0" width="${W}" height="${H}">` +
+      `<div xmlns="http://www.w3.org/1999/xhtml" style="width:${PAGE_W}px;height:${PAGE_H}px;background:#fff;position:relative;transform:scale(${scale});transform-origin:0 0;">` +
+      `<style>${fontCss}${CSS}</style>` +
+      `<div style="position:absolute;left:${CONTENT_LEFT}px;top:${CONTENT_TOP}px;width:${CONTENT_W}px;${z < 1 ? `transform:scale(${z});transform-origin:0 0;width:${CONTENT_W / z}px;` : ''}">${xhtml}</div>` +
+      `</div></foreignObject></svg>`;
+    const img = new Image();
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    await img.decode();
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const ctx = cv.getContext('2d');
+    // The browser sometimes paints the SVG a moment after decode(): draw,
+    // and if the page came out blank, wait and draw again.
+    for (let attempt = 0; attempt < 8; attempt++) {
+      await new Promise(r => setTimeout(r, attempt === 0 ? 40 : 150 * attempt));
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+      ctx.drawImage(img, 0, 0, W, H);
+      if (!isBlank(img)) return cv.toDataURL('image/png');
+    }
+    throw new Error('a página diagramada saiu em branco');
+  }
+
+  function isBlank(img) {
+    const c = document.createElement('canvas');
+    c.width = 102; c.height = 132;
+    const x = c.getContext('2d');
+    x.fillStyle = '#fff'; x.fillRect(0, 0, 102, 132);
+    x.drawImage(img, 0, 0, 102, 132);
+    const d = x.getImageData(0, 0, 102, 132).data;
+    for (let i = 0; i < d.length; i += 4) if (d[i] < 200 || d[i + 1] < 200 || d[i + 2] < 200) return false;
+    return true;
+  }
+
+  function release(pages) { pages.forEach(p => p.node.remove()); }
+
+  window.CodeLayout = {
+    parse, paginate, renderPage, release,
+    FIG_ASPECT: '3:2', FIG_W, FIG_H, PAGE_W, PAGE_H,
+  };
+})();
