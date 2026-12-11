@@ -105,6 +105,7 @@
 .lg-ans{color:#c8102e;font-weight:700;margin:6px 0 18px 0}
 .lg-ans.lg-ans-q{padding-left:32px}
 .lg-ans p{margin:0 0 4px 0}
+.lg-ans p.lg-ans-note{color:#374151;font-weight:400;font-size:.94em}
 .lg-fig img.lg-fitimg{width:auto;height:auto;max-width:${FIG_W}px;max-height:${FIG_H}px}
 .lg-fig-sm img.lg-fitimg{max-width:${Math.round(FIG_W * 0.75)}px;max-height:${Math.round(FIG_H * 0.75)}px}
 .lg-name .lg-blank{width:300px}
@@ -491,7 +492,7 @@
     const isPart = g => g && (isOptGroup(g) || g.type === 'image' || g.type === 'diagram' ||
       (g.type === 'text' && !Q_RE.test(g.lines[0]) && !isHeadingLine(g.lines[0]) && g.lines.length <= 3 && g.lines.every(l => l.length < 90)));
     let section = '', studentPart = true;
-    const spaceHere = () => (studentPart || keyCopy) && (type === 'exitticket' || (type === 'notes' && /^try it/i.test(section)));
+    const spaceHere = () => (keyCopy && type === 'practice') || (studentPart || keyCopy) && (type === 'exitticket' || (type === 'notes' && /^try it/i.test(section)));
 
     let targetDone = false, titleSeen = false, afterTitle = false, lastQ = null;
     const groupSrc = g => g.type === 'text' || g.type === 'steps' ? g.lines.join('\n') : g.type === 'tryit' ? `${g.head}\n${g.lines.join('\n')}` : g.type === 'table' ? g.rows.join('\n')
@@ -556,7 +557,47 @@
         }
       }
     }
-    const ansBlock = (ls, q) => ({ kind: 'ans', html: `<div class="lg-ans${q ? ' lg-ans-q' : ''}">${ls.map(l => `<p>${inline(l)}</p>`).join('')}</div>` });
+    // Worksheet (answers from its Answer Key text) and Exit Ticket (answers on its own key page):
+    // the key is the student pages again, each item followed by its answer in red.
+    let keyMode = false;
+    if (!opts.noKey && (type === 'exitticket' || (type === 'practice' && opts.keyText))) {
+      const tFound = groups.findIndex(g => g.type === 'title');
+      const firstT = Math.max(0, tFound);
+      let ki = groups.length, keyLines = [];
+      if (type === 'exitticket') {
+        ki = tFound < 0 ? -1 : groups.findIndex((g, k) => k > firstT && g.type === 'title' && /answer key/i.test(g.text));
+        if (ki > 0) keyLines = groups.slice(ki + 1).map(groupSrc).join('\n').split('\n');
+      } else keyLines = String(opts.keyText).replace(/\r/g, '').split('\n');
+      const map = {}, tail = [];
+      let cur = 0;
+      for (const raw of keyLines) {
+        const l = raw.trim();
+        if (tail.length || /^next steps\b/i.test(strip(l))) { if (l) tail.push(l); continue; }
+        if (!l || /^--\s*PAGE/i.test(l) || /^\[(TITLE|SUBTITLE|IMAGE|DIAGRAM)\b/i.test(l) || /^\[\[/.test(l)) continue;
+        const m = l.match(/^\**(\d+)[.)]\**\s+(.*)$/);
+        // A rubric written at the end of the answer goes on its own (grey) line.
+        const parts = (m && +m[1] === cur + 1 ? m[2] : l).split(/\s+(?=\**(?:Rubric|Scoring)\b\**:)/);
+        if (m && +m[1] === cur + 1) { cur = +m[1]; map[cur] = parts; }
+        else if (cur) map[cur].push(...parts);
+      }
+      if (ki > 0 && cur > 0) {
+        const isName = g => g.type === 'text' && g.lines.length === 1 && /^name:?$/i.test(strip(g.lines[0]));
+        const copy = groups.slice(firstT, ki).filter(g => !isName(g)).map(g => ({ ...g, orig: g }));
+        while (copy.length && copy[copy.length - 1].type === 'page') copy.pop();
+        const head = [{ type: 'title', text: 'Answer Key', keyCopy: true }];
+        if (tFound >= 0) { head.push({ type: 'subtitle', text: groups[firstT].text }); copy.shift(); }
+        else if (opts.lessonName) head.push({ type: 'subtitle', text: opts.lessonName });
+        groups.splice(ki, groups.length - ki, ...head, ...copy, ...(tail.length ? [{ type: 'text', lines: tail }] : []));
+        tryMap = map;
+        keyMode = true;
+      }
+    }
+    // The answer itself (first line, and each "a) / b)" part) in red; the explanation after it in grey.
+    const ansLine = (l, k) => {
+      const t = l.replace(/^[-*•]\s+/, '• ');
+      return k === 0 || /^\**\(?[a-h]\)/i.test(strip(l)) || !keyMode ? `<p>${inline(t)}</p>` : `<p class="lg-ans-note">${inline(t)}</p>`;
+    };
+    const ansBlock = (ls, q) => ({ kind: 'ans', html: `<div class="lg-ans${q ? ' lg-ans-q' : ''}">${ls.map(ansLine).join('')}</div>` });
 
     const handleGroup = (g, gi) => {
       if (g.type === 'page') { blocks.push({ kind: 'page' }); return; }
@@ -733,8 +774,10 @@
       if (last && last.qpart && isPart(groups[gi + 1]) && lastQ) last.keepNext = true;
     }
     // Answer space after each item of a student handout (exit ticket, notes Try It): kept with the item.
+    let keyQs = 0, keyMiss = false;
     for (let b = 0; b < blocks.length; b++) {
       if (blocks[b].kind !== 'q' || !blocks[b].space) continue;
+      if (keyMode && blocks[b].keyCopy) { keyQs++; if (!tryMap[blocks[b].num]) { keyMiss = true; continue; } }
       let j = b, mc = blocks[b].mc;
       while (blocks[j + 1] && blocks[j + 1].qpart && (blocks[j].keepNext || j === b)) { j++; if (blocks[j].mc) mc = true; }
       for (let x = b; x <= j; x++) blocks[x].keepNext = true;
@@ -748,6 +791,12 @@
       blocks.splice(at, 0, { kind: 'mynotes', optional: true, html: `<div class="lg-mynotes"><div class="lg-label">My Notes &amp; Questions</div><div class="lg-rules"></div></div>` });
     }
     FILL = null;
+    // Answers that don't match the items one to one: no copy (the key stays as it was written).
+    if (keyMode && (keyMiss || keyQs !== Object.keys(tryMap).length)) {
+      console.warn(`[diagramação] gabarito (${type}): ${keyQs} itens, respostas ${Object.keys(tryMap).join(',')} — cópia preenchida não montada`);
+      return parse(text, { ...opts, noKey: true });
+    }
+    blocks.keyMerged = keyMode;
     return blocks;
   }
 

@@ -12663,11 +12663,18 @@ async function startGeneration() {
 
   // Documents laid out by code: their pages replace the AI pages of that type.
   const codeJobs = [];
+  let keyInWorksheet = false;
   for (const type of (docType === 'all' ? Object.keys(typeLabels) : [docType])) {
+    // The Worksheet carries its Answer Key at the end: no separate Answer Key file.
+    if (type === 'answerkey' && keyInWorksheet) { pages = pages.filter(p => p.docType !== 'answerkey'); continue; }
     const text = docType === 'all' ? (document.getElementById(`prompt-${type}`)?.value || '') : document.getElementById('prompt').value;
     if (!text.trim() || !_codeLayoutApplies(type)) continue;
     try {
-      const job = await _codeLayoutPrepare(text, type);
+      const keyText = type !== 'practice' ? ''
+        : (docType === 'all' && document.getElementById('prompt-answerkey')?.value.trim()) || reviewedContent.answerkey || savedContent.answerkey || '';
+      const job = await _codeLayoutPrepare(text, type, keyText);
+      if (job.keyMerged && type === 'practice') keyInWorksheet = true;
+      else if (type === 'practice' && keyText) toast('As respostas da Answer Key não batem com as questões da Worksheet: o gabarito não foi juntado.', 'warn');
       const firstIdx = pages.findIndex(p => p.docType === type);
       const codePages = job.laid.map((lp, j) => ({
         num: j + 1,
@@ -13797,10 +13804,11 @@ function _codeLessonName() {
   return any ? any[1].trim() : '';
 }
 
-async function _codeLayoutPrepare(text, type = 'lesson') {
+async function _codeLayoutPrepare(text, type = 'lesson', keyText = '') {
   // The blue tag says which document it is; the big title is the lesson's name.
   const opts = { type, lessonName: _codeLessonName() };
   if (type === 'answerkey') opts.title = opts.lessonName || 'Answer Key';
+  if (type === 'practice' && keyText) opts.keyText = keyText;
   const blocks = CodeLayout.parse(text, opts);
   const laid = await CodeLayout.paginate(blocks);
   if (!laid.length) throw new Error('nenhuma página montada');
@@ -13810,7 +13818,7 @@ async function _codeLayoutPrepare(text, type = 'lesson') {
     if (b.fig) figs[b.fig.n] = b.fig;
     if (b.deco) figs[b.deco.n] = { n: b.deco.n, deco: true, scene: _decoScene(b.deco.scene) };
   });
-  return { laid, figs, type };
+  return { laid, figs, type, keyMerged: !!blocks.keyMerged };
 }
 
 // Story text for a decorative picture, without numbers or the question sentences
