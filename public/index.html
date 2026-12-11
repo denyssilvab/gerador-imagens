@@ -2375,7 +2375,7 @@
             </label>
             <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-size:12px;line-height:1.35;margin-top:8px;">
               <input type="checkbox" id="codelayout-on" onchange="localStorage.setItem('codeLayoutOn', this.checked ? '1' : '0')" style="accent-color:var(--primary);margin-top:2px;" />
-              <span>📐 Lesson Guide diagramado pelo código <span style="color:var(--muted);">(teste · Matemática 6º–8º: o texto sai exato do arquivo e só as ilustrações usam IA)</span></span>
+              <span>📐 Diagramar pelo código <span style="color:var(--muted);">(Matemática 6º–8º, todos os documentos: o texto sai exato do arquivo e só as ilustrações usam IA)</span></span>
             </label>
 
             <hr class="sep" />
@@ -12592,8 +12592,8 @@ async function startGeneration() {
   }
 
   let pages = [];
+  const typeLabels = { lesson: 'Lesson Guide', notes: 'Guided Notes', practice: 'Worksheet', answerkey: 'Answer Key', exitticket: 'Exit Ticket', lessonplan: 'Lesson Plan' };
   if (docType === 'all') {
-    const typeLabels = { lesson: 'Lesson Guide', notes: 'Guided Notes', practice: 'Worksheet', answerkey: 'Answer Key', exitticket: 'Exit Ticket', lessonplan: 'Lesson Plan' };
     for (const type of ['lesson', 'notes', 'practice', 'answerkey', 'exitticket', 'lessonplan']) {
       const raw = parsePages(document.getElementById(`prompt-${type}`)?.value || '');
       raw.forEach(p => pages.push({
@@ -12615,24 +12615,26 @@ async function startGeneration() {
   }
   if (!pages.length) { toast('Nenhuma página detectada. Verifique o formato do prompt.', 'err'); return; }
 
-  // Lesson Guide laid out by code: its pages replace the AI lesson pages.
-  let codeJob = null;
-  const _codeLessonText = docType === 'all' ? (document.getElementById('prompt-lesson')?.value || '')
-    : docType === 'lesson' ? document.getElementById('prompt').value : '';
-  if (_codeLessonText.trim() && _codeLayoutApplies('lesson')) {
+  // Documents laid out by code: their pages replace the AI pages of that type.
+  const codeJobs = [];
+  for (const type of (docType === 'all' ? Object.keys(typeLabels) : [docType])) {
+    const text = docType === 'all' ? (document.getElementById(`prompt-${type}`)?.value || '') : document.getElementById('prompt').value;
+    if (!text.trim() || !_codeLayoutApplies(type)) continue;
     try {
-      codeJob = await _codeLayoutPrepare(_codeLessonText);
-      pages = pages.filter(p => p.docType !== 'lesson');
-      codeJob.laid.forEach((lp, j) => pages.push({
+      const job = await _codeLayoutPrepare(text, type);
+      const firstIdx = pages.findIndex(p => p.docType === type);
+      const codePages = job.laid.map((lp, j) => ({
         num: j + 1,
-        title: docType === 'all' ? `[Lesson Guide] ${lp.heading}` : lp.heading,
-        content: '', _rawContent: lp.src, docType: 'lesson',
-        codeLayout: true, _codePage: lp, _codeFigs: lp.figs.map(n => codeJob.figs[n]),
+        title: docType === 'all' ? `[${typeLabels[type]}] ${lp.heading}` : lp.heading,
+        content: '', _rawContent: lp.src, docType: type,
+        codeLayout: true, _codePage: lp, _codeFigs: lp.figs.map(n => job.figs[n]),
       }));
+      pages = pages.filter(p => p.docType !== type);
+      pages.splice(firstIdx < 0 ? pages.length : firstIdx, 0, ...codePages);
+      codeJobs.push(job);
     } catch (e) {
-      codeJob = null;
-      console.warn('[diagramação]', e);
-      toast(`Diagramação pelo código falhou; o Lesson Guide vai pela IA: ${e.message}`, 'warn');
+      console.warn('[diagramação]', type, e);
+      toast(`Diagramação pelo código falhou; ${typeLabels[type]} vai pela IA: ${e.message}`, 'warn');
     }
   }
   const aiPages = pages.filter(p => !p.codeLayout);
@@ -12682,12 +12684,12 @@ async function startGeneration() {
   sseController = new AbortController();
   const gen = currentGen;
   let codePromise = Promise.resolve();
-  if (codeJob) {
+  if (codeJobs.length) {
     _codeJobsRunning++;
     const ctx = { apiKey, provider, model, quality, signal: sseController.signal,
                   grade: document.getElementById('turma')?.value || '6th Grade' };
     pages.forEach((p, i) => { if (p.codeLayout) startCardTimer(gen, i); });
-    codePromise = _codeLayoutRun(codeJob, gen, pages, ctx).finally(() => { _codeJobsRunning--; });
+    codePromise = Promise.all(codeJobs.map(job => _codeLayoutRun(job, gen, pages, ctx))).finally(() => { _codeJobsRunning--; });
   }
 
   try {
@@ -13732,21 +13734,37 @@ async function retryPage(domKey, { auto = false } = {}) {
 // generated alone on a white background and placed in a fixed slot.
 let _codeJobsRunning = 0;
 
+const CODE_LAYOUT_TYPES = ['lesson', 'notes', 'practice', 'answerkey', 'exitticket', 'lessonplan'];
 function _codeLayoutApplies(type) {
-  if (type !== 'lesson' || !window.CodeLayout || !document.getElementById('codelayout-on')?.checked) return false;
+  if (!CODE_LAYOUT_TYPES.includes(type) || !window.CodeLayout || !document.getElementById('codelayout-on')?.checked) return false;
   return _isMathMS(document.getElementById('disciplina')?.value || 'Mathematics', document.getElementById('turma')?.value || '');
 }
 
-async function _codeLayoutPrepare(text) {
-  const blocks = CodeLayout.parse(text);
+// Lesson name for documents whose text has no title of their own (the Answer Key).
+function _codeLessonName() {
+  const lg = document.getElementById('prompt-lesson')?.value || '';
+  const m = lg.match(/\[TITLE:\s*([^\]]+)\]/i);
+  if (m) return m[1].trim();
+  const ws = (document.getElementById('prompt-practice')?.value || '').split('\n').map(l => l.trim()).filter(l => l && !/^--\s*PAGE/i.test(l));
+  if (/^worksheet$/i.test(ws[0] || '') && ws[1] && ws[1].length <= 70) return ws[1];
+  const any = ['notes', 'exitticket'].map(t => document.getElementById(`prompt-${t}`)?.value || '').join('\n').match(/\[SUBTITLE:\s*([^\]]+)\]/i);
+  return any ? any[1].trim() : '';
+}
+
+async function _codeLayoutPrepare(text, type = 'lesson') {
+  const opts = { type };
+  if (type === 'answerkey') { opts.title = 'Answer Key'; opts.subtitle = _codeLessonName(); }
+  if (type === 'lessonplan') opts.subtitle = 'Lesson Plan';
+  const blocks = CodeLayout.parse(text, opts);
   const laid = await CodeLayout.paginate(blocks);
   if (!laid.length) throw new Error('nenhuma página montada');
+  laid.forEach(lp => { lp.type = type; });
   const figs = [];
   blocks.forEach(b => {
     if (b.fig) figs[b.fig.n] = b.fig;
     if (b.deco) figs[b.deco.n] = { n: b.deco.n, deco: true, scene: _decoScene(b.deco.scene) };
   });
-  return { laid, figs };
+  return { laid, figs, type };
 }
 
 // Story text for a decorative picture, without numbers or the question sentences
@@ -13901,12 +13919,12 @@ async function _codeLayoutRun(job, gen, pages, ctx) {
       .catch(e => { figResults[f.n] = { error: e.message }; });
   });
   await Promise.all(pages.map(async (p, idx) => {
-    if (!p.codeLayout) return;
+    if (!p.codeLayout || p.docType !== job.type) return;
     const lp = p._codePage;
     try {
       await Promise.all(lp.figs.map(n => figPromises[n]));
       const { dataUrl, figReport } = await _codeLayoutRenderPage(lp, figResults, p.num);
-      await handleEvent({ type: 'image', gen, index: idx, pageNum: p.num, title: p.title, dataUrl, docType: 'lesson', codeLayout: true, figReport });
+      await handleEvent({ type: 'image', gen, index: idx, pageNum: p.num, title: p.title, dataUrl, docType: p.docType, codeLayout: true, figReport });
     } catch (e) {
       console.warn(`[diagramação] pág. ${p.num}:`, e);
       await handleEvent({ type: 'error', gen, index: idx, pageNum: p.num, title: p.title, error: e.message });
@@ -13936,10 +13954,10 @@ async function _codeLayoutRetry(domKey, { auto = false } = {}) {
     const storageUrl = await _clientUploadToStorage(dataUrl, filename).catch(() => null);
     const saveUrl = storageUrl || dataUrl;
     const folderId = results[domKey]?.folderId ?? pd.folderId ?? null;
-    results[domKey] = { ...results[domKey], url: saveUrl, originalUrl: saveUrl, filename, pageNum: pd.num, title: pd.title, docType: 'lesson', sbKey, folderId, _rawContent: pd._rawContent };
+    results[domKey] = { ...results[domKey], url: saveUrl, originalUrl: saveUrl, filename, pageNum: pd.num, title: pd.title, docType: pd.docType, sbKey, folderId, _rawContent: pd._rawContent };
     if (pv) pv.innerHTML = `<img src="${esc(saveUrl)}" loading="lazy" alt="Pág. ${pd.num}" />`;
     if (ft) { ft.style.display = 'flex'; ft.innerHTML = `<button class="btn btn-ghost btn-sm" onclick="showIcardMenu(event,'${domKey}',${pd.num})">···</button>`; }
-    const { localId, sbId } = await dbSave({ key: sbKey, dataUrl: saveUrl, url: saveUrl, filename, pageNum: pd.num, title: pd.title, docType: 'lesson', folderId, _rawContent: pd._rawContent })
+    const { localId, sbId } = await dbSave({ key: sbKey, dataUrl: saveUrl, url: saveUrl, filename, pageNum: pd.num, title: pd.title, docType: pd.docType, folderId, _rawContent: pd._rawContent })
       .catch(() => ({}));
     if (localId) results[domKey].localId = localId;
     if (sbId) results[domKey].sbId = sbId;

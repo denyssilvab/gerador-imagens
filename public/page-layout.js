@@ -9,11 +9,11 @@
 (function () {
   const PAGE_W = 816, PAGE_H = 1056;
   const MM = PAGE_W / 210;
-  // Textbook frame: light green patterned page, white panel with a blue
+  // Textbook frame: light patterned page (colour per document type, see THEMES), white panel with a blue
   // rounded left edge, a blue tab on top (running head) and a footer with the
   // page number (folio) on the green margin.
   const PANEL = { left: 40, top: 64, right: 0, bottom: 66, radius: 46, border: 3.5 };
-  const BLUE = '#0251af', PAGE_BG = '#edf4d9', WAVE = '#ffffff';
+  const BLUE = '#0251af', WAVE = '#ffffff';
   const CONTENT_LEFT = PANEL.left + 40, CONTENT_W = PAGE_W - CONTENT_LEFT - 72;
   const CONTENT_TOP = PANEL.top + 34;
   const CONTENT_BOTTOM = PAGE_H - PANEL.bottom - 26;
@@ -27,6 +27,17 @@
   // Decorative spot pictures (setting of a story problem), floated right of its text:
   // at most one per page and MAX_DECO per document.
   const DECO_W = 300, DECO_H = 200, MAX_DECO = 3;
+  // Page colour and heading-rule accent per document type (the blue frame is the same for all).
+  const THEMES = {
+    lesson:     { bg: '#edf4d9', acc: '#89c13b' },   // green
+    notes:      { bg: '#fcf2cf', acc: '#e5b30f' },   // yellow
+    practice:   { bg: '#fde5d3', acc: '#f08a3c' },   // peach
+    exitticket: { bg: '#ebe5f7', acc: '#8b6fd1' },   // lavender
+    answerkey:  { bg: '#dcf0ee', acc: '#2aa198' },   // teal
+    lessonplan: { bg: '#ecebe5', acc: '#a39477' },   // warm grey
+  };
+  const theme = t => THEMES[t] || THEMES.lesson;
+  const SPACE_OPEN = 170, SPACE_MC = 56;           // answer space after an item (≈45 mm / 15 mm)
 
   const CSS = `
 .lg-content{font-family:'Nunito Sans',sans-serif;color:#1f2937;font-size:15.5px;line-height:1.5;display:flow-root;width:${CONTENT_W}px}
@@ -35,7 +46,7 @@
 .lg-block{margin:0 0 12px 0}
 .lg-title{font-size:27px;line-height:1.2;font-weight:800;color:#111827;margin:0 0 4px 0}
 .lg-subtitle{font-size:17px;font-weight:700;color:#4b5563;margin:0 0 14px 0}
-.lg-h2{font-size:20px;line-height:1.25;font-weight:800;color:#0251af;margin:20px 0 8px 0;padding-bottom:5px;border-bottom:2.5px solid #89c13b}
+.lg-h2{font-size:20px;line-height:1.25;font-weight:800;color:#0251af;margin:20px 0 8px 0;padding-bottom:5px;border-bottom:2.5px solid var(--acc,#89c13b)}
 .lg-h3{font-size:16.5px;line-height:1.3;font-weight:800;color:#1f2937;margin:14px 0 4px 0}
 .lg-label{font-weight:800;color:#1f2937;margin:8px 0 4px 0}
 .lg-first{margin-top:0 !important}
@@ -60,17 +71,31 @@
 .lg-table tr.lg-headrow td{font-weight:800;background:#eef2f7}
 .lg-fig{text-align:center}
 .lg-fig img,.lg-fig .lg-figslot{width:${FIG_W}px;height:${FIG_H}px;display:inline-block;object-fit:contain}
+.lg-fig-sm img,.lg-fig-sm .lg-figslot{width:${Math.round(FIG_W * 0.75)}px;height:${Math.round(FIG_H * 0.75)}px}
 .lg-fig .lg-figslot{background:#f3f4f6;border:1.5px dashed #9ca3af;border-radius:8px}
 .lg-h2,.lg-h3,.lg-box,.lg-plain,.lg-tablewrap,.lg-fig,.lg-title,.lg-subtitle{clear:both}
 .lg-deco{float:right;width:${DECO_W}px;height:${DECO_H}px;margin:2px 0 8px 18px}
 .lg-deco img,.lg-deco .lg-figslot{width:${DECO_W}px;height:${DECO_H}px;display:block;object-fit:contain}
 .lg-deco .lg-figslot{background:#f3f4f6;border:1.5px dashed #9ca3af;border-radius:8px}
+.lg-blank{display:inline-block;width:118px;height:1.05em;border-bottom:1.6px solid #1f2937;margin:0 3px;vertical-align:-4px}
+.lg-bul{position:relative;padding-left:20px}
+.lg-bul:before{content:'';position:absolute;left:6px;top:0.62em;width:6px;height:6px;border-radius:50%;background:#1f2937}
+.lg-q{display:flex;gap:10px;align-items:flex-start}
+.lg-qn{flex:0 0 auto;min-width:22px;font-weight:800;color:#0251af}
+.lg-qb{flex:1 1 auto;min-width:0}
+.lg-qb p+p{margin-top:4px}
+.lg-opt{padding-left:14px}
+.lg-part{padding-left:32px}
+.lg-part p+p{margin-top:3px}
+.lg-name{font-weight:800;margin:0 0 4px 0}
+.lg-name .lg-blank{width:300px}
+.lg-space{clear:both}
 `;
 
   // ── Text helpers ─────────────────────────────────────────────────────────
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   function inline(s) {
-    return esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+    return esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/_{4,}([.,;:!?)"”']*)/g, '<span style="white-space:nowrap"><span class="lg-blank"></span>$1</span>');
   }
   // "Result: When both ..." → bold "Result:" (label of at most 4 words).
   function withLead(s) {
@@ -90,14 +115,20 @@
     if (!t || t.length > 64) return false;
     if (/^(\d+\.|-|\*|•|\|)\s/.test(t)) return false;
     if (/^example \d+/i.test(t)) return true;
+    if (/:\s+\S/.test(t) && /\d/.test(t.slice(t.indexOf(':') + 1))) return false; // "Label: 1. unit · 2. …" is a line of text
     if (/[.?!]$/.test(t)) return false;
     if (t.split(/\s+/).length > 10) return false;
     return /^[A-Z0-9"“]/.test(t);
   }
 
-  // ── Parse the Lesson Guide text into layout blocks ───────────────────────
+  // ── Parse a document's text into layout blocks ───────────────────────────
   // Block: { kind, html, plainHtml?, keepNext?, box? , fig? }
-  function parse(text) {
+  // opts: { type, deco, title, subtitle } — type is the document (lesson, notes, practice,
+  // exitticket, answerkey, lessonplan); deco turns on the decorative spot pictures.
+  function parse(text, opts = {}) {
+    const type = opts.type || 'lesson';
+    const decoOn = opts.deco ?? type === 'lesson';
+    const qMode = type === 'practice' || type === 'answerkey' || type === 'exitticket';
     const lines = String(text || '').replace(/\r/g, '').split('\n');
     const blocks = [];
     let i = 0, figN = 0;
@@ -121,6 +152,23 @@
         groups.push({ type: 'image', desc: desc.replace(/^\[IMAGE:\s*/i, '').replace(/\]\s*$/, '').trim() });
         i++; continue;
       }
+      // Lesson Plan markers: [[TITLE]] x, [[SECTION]] x, [[SUB]] x, [[BOX]]…[[/BOX]], [[CALLOUT:Label]]…[[/CALLOUT]]
+      let mk = t.match(/^\[\[(TITLE|SECTION|SUB)\]\]\s*(.+)$/i);
+      if (mk) {
+        const kind = mk[1].toUpperCase();
+        groups.push(kind === 'TITLE' ? { type: 'title', text: mk[2] } : { type: kind === 'SECTION' ? 'h2' : 'h3', text: mk[2] });
+        i++; continue;
+      }
+      mk = t.match(/^\[\[(BOX|CALLOUT)(?::\s*(.*?))?\]\]$/i);
+      if (mk) {
+        const end = new RegExp(`^\\[\\[/${mk[1]}\\]\\]$`, 'i');
+        const body = [];
+        i++;
+        while (i < lines.length && !end.test(lines[i].trim())) { if (lines[i].trim()) body.push(lines[i].trim()); i++; }
+        i++;
+        groups.push({ type: 'box', color: mk[1].toUpperCase() === 'BOX' ? 'blue' : 'green', label: mk[2] || '', lines: body });
+        continue;
+      }
       if (/^\[\[.*\]\]$/.test(t)) { i++; continue; } // other layout markers: not printed
       if (t.startsWith('|')) {
         const rows = [];
@@ -131,10 +179,31 @@
       const g = [];
       while (i < lines.length) {
         const u = lines[i].trim();
-        if (!u || /^--\s*PAGE/i.test(u) || /^\[(TITLE|SUBTITLE|IMAGE):/i.test(u) || u.startsWith('|')) break;
+        if (!u || /^--\s*PAGE/i.test(u) || /^\[(TITLE|SUBTITLE|IMAGE):/i.test(u) || /^\[\[/.test(u) || u.startsWith('|')) break;
         g.push(u); i++;
       }
       groups.push({ type: 'text', lines: g });
+    }
+
+    // A document whose title is written as plain lines ("Worksheet" + the lesson name).
+    const DOC_NAME = /^(worksheet|guided notes|exit ticket|answer key|lesson plan)\b.{0,40}$/i;
+    if (!groups.some(g => g.type === 'title')) {
+      const fi = groups.findIndex(g => g.type !== 'page');
+      const g0 = groups[fi];
+      if (g0 && g0.type === 'text' && DOC_NAME.test(strip(g0.lines[0]))) {
+        const add = [{ type: 'title', text: strip(g0.lines[0]) }];
+        let rest = g0.lines.slice(1);
+        if (rest.length && rest[0].length <= 70 && !/[.?!]$/.test(rest[0]) && !/^\d+[.)]\s/.test(rest[0])) { add.push({ type: 'subtitle', text: strip(rest[0]) }); rest = rest.slice(1); }
+        groups.splice(fi, 1, ...add, ...(rest.length ? [{ type: 'text', lines: rest }] : []));
+      } else if (opts.title) {
+        const add = [{ type: 'title', text: opts.title }];
+        if (opts.subtitle) add.push({ type: 'subtitle', text: opts.subtitle });
+        groups.splice(Math.max(fi, 0), 0, ...add);
+      }
+    }
+    if (opts.subtitle && type === 'lessonplan') {
+      const ti = groups.findIndex(g => g.type === 'title');
+      if (ti >= 0 && !(groups[ti + 1] && groups[ti + 1].type === 'subtitle')) groups.splice(ti + 1, 0, { type: 'subtitle', text: opts.subtitle });
     }
 
     // "Step by step:" / "Helpful tips:" written on their own line before the list.
@@ -168,7 +237,7 @@
       const g = groups[gi], prev = groups[gi - 1];
       if (g.type !== 'text' || isHeadingLine(g.lines[0]) || !prev) continue;
       const prevText = prev.type === 'subtitle' ? prev.text : prev.type === 'text' && prev.lines.length === 1 ? strip(prev.lines[0]) : '';
-      if (/^(the challenge|problem)\b|^example \d+/i.test(prevText) && /[a-z]{3}/i.test(g.lines[0]) && g.lines[0].length > 60) g.deco = true;
+      if (decoOn && /^(the challenge|problem)\b|^example \d+/i.test(prevText) && /[a-z]{3}/i.test(g.lines[0]) && g.lines[0].length > 60) g.deco = true;
     }
     const listOf = (ls) => {
       const numbered = ls.every(l => /^\d+[.)]\s+/.test(l));
@@ -181,20 +250,52 @@
       return `<${tag} class="lg-list">${lst.items.map(it => `<li>${withLead(it)}</li>`).join('')}</${tag}>`;
     };
     const badgeHtml = (lst) => `<ol class="lg-badges">${lst.items.map((it, k) => `<li><span class="lg-badge">${k + 1}</span>${withLead(it)}</li>`).join('')}</ol>`;
-    const linesHtml = (ls) => `<div class="lg-lines">${ls.map(l => `<p>${withLead(l)}</p>`).join('')}</div>`;
+    const lineHtml = l => /^[-*•]\s+/.test(l) ? `<p class="lg-bul">${withLead(l.replace(/^[-*•]\s+/, ''))}</p>`
+      : OPT_RE.test(l) ? `<p class="lg-opt">${withLead(l)}</p>` : `<p>${withLead(l)}</p>`;
+    const linesHtml = (ls) => `<div class="lg-lines">${ls.map(lineHtml).join('')}</div>`;
+    // Numbered item (question / answer): the number hangs at the left, the rest is indented.
+    const Q_RE = /^(\d+)[.)]\s+(.*)$/;
+    const OPT_RE = /^([a-hA-H])[.)]\s+/;
+    const isOptGroup = g => g && g.type === 'text' && g.lines.every(l => OPT_RE.test(l));
+    const qHtml = (first, rest) => {
+      const m = first.match(Q_RE);
+      return `<div class="lg-q"><span class="lg-qn">${m[1]}</span><div class="lg-qb"><p>${withLead(m[2])}</p>${rest.map(lineHtml).join('')}</div></div>`;
+    };
+    // Groups that belong to the item before them: its choices, its picture, a short follow-up text.
+    const isPart = g => g && (isOptGroup(g) || g.type === 'image' ||
+      (g.type === 'text' && !Q_RE.test(g.lines[0]) && !isHeadingLine(g.lines[0]) && g.lines.length <= 3 && g.lines.every(l => l.length < 90)));
+    let section = '', studentPart = true;
+    const spaceHere = () => studentPart && (type === 'exitticket' || (type === 'notes' && /^try it/i.test(section)));
 
-    let targetDone = false, titleSeen = false, afterTitle = false;
+    let targetDone = false, titleSeen = false, afterTitle = false, lastQ = null;
     const groupSrc = g => g.type === 'text' || g.type === 'steps' ? g.lines.join('\n') : g.type === 'tryit' ? `${g.head}\n${g.lines.join('\n')}` : g.type === 'table' ? g.rows.join('\n')
-      : g.type === 'image' ? `[IMAGE: ${g.desc}]` : g.type === 'title' ? `[TITLE: ${g.text}]` : g.type === 'subtitle' ? `[SUBTITLE: ${g.text}]` : '';
+      : g.type === 'image' ? `[IMAGE: ${g.desc}]` : g.type === 'title' ? `[TITLE: ${g.text}]` : g.type === 'subtitle' ? `[SUBTITLE: ${g.text}]`
+      : g.type === 'h2' ? `[[SECTION]] ${g.text}` : g.type === 'h3' ? `[[SUB]] ${g.text}` : g.type === 'box' ? g.lines.join('\n') : '';
     const handleGroup = (g, gi) => {
       if (g.type === 'page') { blocks.push({ kind: 'page' }); return; }
+      if (g.type !== 'text' && g.type !== 'image') lastQ = null;
       const wasAfterTitle = afterTitle;
       afterTitle = g.type === 'title';
+      if (g.type === 'title') {
+        if (blocks.some(b => b.kind !== 'page')) {
+          const last = blocks[blocks.length - 1];
+          if (last && last.kind === 'page') last.hard = true; else blocks.push({ kind: 'page', hard: true });
+        }
+        if (titleSeen && /answer key/i.test(g.text)) studentPart = false;
+        section = '';
+      }
       if (g.type === 'title') { titleSeen = true; blocks.push({ kind: 'title', html: `<h1 class="lg-title">${inline(g.text)}</h1>`, keepNext: true }); return; }
       if (g.type === 'subtitle') {
         // A real subtitle sits right under the title; any other [SUBTITLE] names a section.
         if (wasAfterTitle && !H2_NAMES.test(strip(g.text).replace(/:$/, ''))) blocks.push({ kind: 'subtitle', html: `<div class="lg-subtitle">${inline(g.text)}</div>`, keepNext: true });
-        else blocks.push({ kind: 'lg-h2', html: `<h2 class="lg-h2">${inline(g.text)}</h2>`, keepNext: true });
+        else { section = strip(g.text); blocks.push({ kind: 'lg-h2', html: `<h2 class="lg-h2">${inline(g.text)}</h2>`, keepNext: true }); }
+        return;
+      }
+      if (g.type === 'h2') { section = strip(g.text); blocks.push({ kind: 'lg-h2', html: `<h2 class="lg-h2">${inline(g.text)}</h2>`, keepNext: true }); return; }
+      if (g.type === 'h3') { blocks.push({ kind: 'lg-h3', html: `<h3 class="lg-h3">${inline(g.text)}</h3>`, keepNext: true }); return; }
+      if (g.type === 'box') {
+        const lab = g.label ? `<div class="lg-label">${inline(g.label)}</div>` : '';
+        blocks.push(boxBlock(g.color, lab + linesHtml(g.lines), (g.label ? `<h3 class="lg-h3">${inline(g.label)}</h3>` : '') + linesHtml(g.lines)));
         return;
       }
       if (g.type === 'steps') {
@@ -210,13 +311,37 @@
         return;
       }
       if (g.type === 'image') {
-        blocks.push({ kind: 'fig', fig: { n: figN++, desc: g.desc }, html: `<div class="lg-fig"><div class="lg-figslot" data-fig="${figN - 1}"></div></div>` });
+        blocks.push({ kind: 'fig', fig: { n: figN++, desc: g.desc }, html: `<div class="lg-fig${qMode || type === 'notes' ? ' lg-fig-sm' : ''}"><div class="lg-figslot" data-fig="${figN - 1}"></div></div>`, qpart: !!lastQ });
         return;
       }
       if (g.type === 'table') { blocks.push({ kind: 'table', html: tableHtml(g.rows) }); return; }
 
       // Text group
       let ls = g.lines.slice();
+      // "Name:" on a student handout → label with a writing line.
+      if (ls.length === 1 && /^name:?$/i.test(strip(ls[0]))) {
+        blocks.push({ kind: 'text', html: `<div class="lg-name">Name: <span class="lg-blank"></span></div>` });
+        return;
+      }
+      // Choices / follow-up lines of the numbered item just above.
+      if (lastQ && isPart(g) && !isHeadingLine(ls[0])) {
+        blocks.push({ kind: 'qpart', qpart: true, mc: isOptGroup(g), html: `<div class="lg-part">${linesHtml(ls)}</div>` });
+        return;
+      }
+      lastQ = null;
+      // Numbered items: one block per item, its number kept.
+      const allNum = ls.every(l => Q_RE.test(l));
+      if (Q_RE.test(ls[0]) && (!allNum || ls.length === 1 || qMode)) {
+        const items = [];
+        ls.forEach(l => { if (Q_RE.test(l) && (allNum || !items.length)) items.push([l]); else items[items.length - 1].push(l); });
+        items.forEach((it, k) => {
+          const q = { kind: 'q', html: qHtml(it[0], it.slice(1)), space: spaceHere(), mc: it.slice(1).some(l => OPT_RE.test(l)) };
+          blocks.push(q);
+          lastQ = q;
+        });
+        if (isPart(groups[gi + 1])) lastQ.keepNext = true;
+        return;
+      }
       // Leading heading line (with more lines after it, or a short line before a table/list/image)
       while (ls.length && isHeadingLine(ls[0])) {
         const h = strip(ls[0]);
@@ -285,6 +410,17 @@
       const before = blocks.length;
       handleGroup(groups[gi], gi);
       for (let b = before; b < blocks.length; b++) if (blocks[b].kind !== 'page') blocks[b].src = groupSrc(groups[gi]);
+      // A part keeps the chain going when another part follows.
+      const last = blocks[blocks.length - 1];
+      if (last && last.qpart && isPart(groups[gi + 1]) && lastQ) last.keepNext = true;
+    }
+    // Answer space after each item of a student handout (exit ticket, notes Try It): kept with the item.
+    for (let b = 0; b < blocks.length; b++) {
+      if (blocks[b].kind !== 'q' || !blocks[b].space) continue;
+      let j = b, mc = blocks[b].mc;
+      while (blocks[j + 1] && blocks[j + 1].qpart && (blocks[j].keepNext || j === b)) { j++; if (blocks[j].mc) mc = true; }
+      for (let x = b; x <= j; x++) blocks[x].keepNext = true;
+      blocks.splice(j + 1, 0, { kind: 'space', html: `<div class="lg-space" style="height:${mc ? SPACE_MC : SPACE_OPEN}px"></div>`, src: blocks[b].src });
     }
     return blocks;
   }
@@ -373,7 +509,7 @@
     while (k < blocks.length) {
       const b = blocks[k];
       if (b.kind === 'page') {
-        if (cur.childElementCount && cur.offsetHeight > CONTENT_H * softFill) newPage();
+        if (cur.childElementCount && (b.hard || cur.offsetHeight > CONTENT_H * softFill)) newPage();
         k++; continue;
       }
       // A unit = this block plus the blocks it must stay with (headings keep with the next block).
@@ -468,11 +604,12 @@
     const xhtml = new XMLSerializer().serializeToString(clone);
     const W = Math.round(PAGE_W * scale), H = Math.round(PAGE_H * scale);
     const z = page.zoom;
+    const th = theme(page.type);
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">` +
       `<foreignObject x="0" y="0" width="${W}" height="${H}">` +
-      `<div xmlns="http://www.w3.org/1999/xhtml" style="width:${PAGE_W}px;height:${PAGE_H}px;background:${PAGE_BG} url(&quot;${WAVES}&quot;) repeat;position:relative;overflow:hidden;transform:scale(${scale});transform-origin:0 0;">` +
+      `<div xmlns="http://www.w3.org/1999/xhtml" style="width:${PAGE_W}px;height:${PAGE_H}px;background:${th.bg} url(&quot;${WAVES}&quot;) repeat;position:relative;overflow:hidden;transform:scale(${scale});transform-origin:0 0;">` +
       `<style>${fontCss}${CSS}</style>` + frameHtml(frame) +
-      `<div style="position:absolute;left:${CONTENT_LEFT}px;top:${CONTENT_TOP}px;width:${CONTENT_W}px;${z < 1 ? `transform:scale(${z});transform-origin:0 0;width:${CONTENT_W / z}px;` : ''}">${xhtml}</div>` +
+      `<div style="position:absolute;left:${CONTENT_LEFT}px;top:${CONTENT_TOP}px;width:${CONTENT_W}px;--acc:${th.acc};${z < 1 ? `transform:scale(${z});transform-origin:0 0;width:${CONTENT_W / z}px;` : ''}">${xhtml}</div>` +
       `</div></foreignObject></svg>`;
     const img = new Image();
     img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
