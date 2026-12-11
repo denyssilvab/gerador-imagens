@@ -5410,7 +5410,7 @@ Rules:
 - Never blank a whole sentence. Never put two blanks next to each other.
 - At most 2 blanks per sentence; the rest of the sentence stays intact so
   the student keeps the context.
-- 15-30 blanks in total, spread across all sections — not concentrated in
+- 12-22 blanks in total, spread across all sections — not concentrated in
   one section.
 - NO GIVEAWAYS. Once a value or word is blanked, it must not appear in
   plain text anywhere later in the same block: not in a "Result:" line,
@@ -5466,17 +5466,20 @@ description provided) — it is the only line that is never blanked.
 2. **Concept / Rule / Method** — the explanation condensed to its essential
    sentences and numbered steps, key words blanked.
 3. **Worked Examples ("We do")** — the SAME examples as the Lesson Guide,
-   same numbers. Keep the problem statement complete; blank the key
-   numbers and key step words of the solution, so students fill them in
-   while the teacher solves it.
-4. **Try It ("You do")** — 1-2 short problems that use the method exactly
+   same numbers. Keep the problem statement complete; write the solution
+   as 2-4 short lines, one step per line, with the key numbers and key
+   step words blanked, so students fill them in while the teacher solves it.
+4. **Try It ("You do")** — written as \`[SUBTITLE: Try It]\` followed by
+   1-2 short problems numbered "1." and "2." that use the method exactly
    as taught. Statement only, no solution, no blanks. The layout leaves
    white space after each one for the student's work.
 5. **Summary** — 2-4 sentences that recap the lesson, key words blanked.
 
-Condense — Guided Notes are shorter than the Lesson Guide. Keep the
-sentences students need to understand the idea; drop narrative and
-motivation paragraphs.
+Condense — Guided Notes are much shorter than the Lesson Guide and leave
+the page airy, with room to write. Keep only the sentences students need to
+understand the idea; drop narrative and motivation paragraphs. Each
+definition is one sentence; no paragraph runs longer than 3 lines; a section
+has at most 4 short sentences or one short list besides its examples.
 
 ### Images
 
@@ -5501,8 +5504,15 @@ Summary: ...
 \`\`\`
 
 - List every blank's answer, numbered in order of appearance (1, 2, 3...),
-  grouped under the same section names used in the notes.
-- Also give the answer to each Try It problem, with the key steps.
+  grouped under the same section names used in the notes, one section per
+  line. Exactly one answer per blank: the number of answers equals the
+  number of blanks, and the numbering never skips or repeats.
+- Each answer is ONLY the words or number that go in the blank (1-4 words,
+  no explanation): the layout writes it inside the blank, in red, on a
+  copy of the student pages.
+- Last, a line "Try It:" followed by the answer to each Try It problem on
+  its own line, numbered like the problem ("1. ...", "2. ..."), with the
+  key steps in 1-2 sentences.
 - Nothing else on this page.
 
 ## PAGE DISTRIBUTION
@@ -5522,7 +5532,7 @@ The section headings simply continue in order.
 ## EXPECTED RESULT
 
 - Same sections, order, examples and numbers as the Lesson Guide
-- 15-30 inline blanks (\`__________\`), each answerable verbatim from the
+- 12-22 inline blanks (\`__________\`), each answerable verbatim from the
   Lesson Guide
 - Try It problems with white space for work
 - Last page: numbered answer key for every blank and Try It
@@ -13752,9 +13762,9 @@ function _codeLessonName() {
 }
 
 async function _codeLayoutPrepare(text, type = 'lesson') {
-  const opts = { type };
-  if (type === 'answerkey') { opts.title = 'Answer Key'; opts.subtitle = _codeLessonName(); }
-  if (type === 'lessonplan') opts.subtitle = 'Lesson Plan';
+  // The blue tag says which document it is; the big title is the lesson's name.
+  const opts = { type, lessonName: _codeLessonName() };
+  if (type === 'answerkey') opts.title = opts.lessonName || 'Answer Key';
   const blocks = CodeLayout.parse(text, opts);
   const laid = await CodeLayout.paginate(blocks);
   if (!laid.length) throw new Error('nenhuma página montada');
@@ -13821,7 +13831,7 @@ async function _codeFigure(fig, ctx) {
     for (const line of lines) {
       if (!line.startsWith('data: ')) continue;
       let ev; try { ev = JSON.parse(line.slice(6)); } catch { continue; }
-      if (ev.type === 'image') return _whitenBackground(ev.dataUrl || (ev.storageUrl ? await _storageUrlToDataUrl(ev.storageUrl) : ev.url));
+      if (ev.type === 'image') return _whitenBackground(ev.dataUrl || (ev.storageUrl ? await _storageUrlToDataUrl(ev.storageUrl) : ev.url), { trim: !fig.deco });
       if (ev.type === 'error') throw new Error(ev.error);
       if (ev.type === 'cancelled') throw new Error('cancelada');
     }
@@ -13831,7 +13841,8 @@ async function _codeFigure(fig, ctx) {
 
 // The image model paints its "white" as a faint grey/cream, which shows as a box on the white page.
 // Push near-white, colourless pixels to pure white (soft ramp so edges stay smooth). Colours are untouched.
-async function _whitenBackground(url) {
+// trim: also cut the empty white margin around a content figure, so it sits close to its text.
+async function _whitenBackground(url, { trim = false } = {}) {
   try {
     const img = await new Promise((ok, bad) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = bad; i.src = url; });
     const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
@@ -13846,6 +13857,21 @@ async function _whitenBackground(url) {
       px[i] = r + (255 - r) * t; px[i + 1] = gg + (255 - gg) * t; px[i + 2] = b + (255 - b) * t;
     }
     g.putImageData(d, 0, 0);
+    if (trim) {
+      const W = c.width, H = c.height;
+      let x0 = W, y0 = H, x1 = -1, y1 = -1;
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const i = (y * W + x) * 4;
+        if (Math.min(px[i], px[i + 1], px[i + 2]) < 238) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      }
+      if (x1 > x0 && y1 > y0 && (x1 - x0) * (y1 - y0) > W * H * 0.01) {
+        const pad = Math.round(Math.max(W, H) * 0.02);
+        x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(W - 1, x1 + pad); y1 = Math.min(H - 1, y1 + pad);
+        const t = document.createElement('canvas'); t.width = x1 - x0 + 1; t.height = y1 - y0 + 1;
+        t.getContext('2d').drawImage(c, x0, y0, t.width, t.height, 0, 0, t.width, t.height);
+        return t.toDataURL('image/png');
+      }
+    }
     return c.toDataURL('image/png');
   } catch (e) { console.warn('[diagramação] fundo branco não aplicado:', e.message); return url; }
 }
@@ -13883,14 +13909,15 @@ function _codeLayoutStatus(domKey, figReport) {
 }
 
 // Running head (blue tab), folio and footer drawn by the page layout itself.
-function _codeFrame(pageNum) {
+const CODE_DOC_NAMES = { lesson: 'Lesson Guide', notes: 'Guided Notes', practice: 'Worksheet', exitticket: 'Exit Ticket', answerkey: 'Answer Key', lessonplan: 'Lesson Plan' };
+function _codeFrame(pageNum, type = 'lesson') {
   const unit   = document.getElementById('unit')?.value.trim() || '';
   const lesson = document.getElementById('lesson')?.value.trim() || '';
   const ccss   = document.getElementById('ccss')?.value.trim() || '';
   const disc   = document.getElementById('disciplina')?.value.trim() || 'Mathematics';
   const turma  = document.getElementById('turma')?.value.trim() || '6th Grade';
   return {
-    tab: `Unit ${unit} | Lesson ${lesson}`,
+    tab: [unit && `Unit ${unit}`, lesson && `Lesson ${lesson}`, CODE_DOC_NAMES[type]].filter(Boolean).join(' | '),
     pageNum,
     footText: [disc === 'Mathematics' ? 'Math' : disc, turma, ccss].filter(Boolean).join(' · '),
   };
@@ -13906,7 +13933,7 @@ async function _codeLayoutRenderPage(lp, figResults, pageNum) {
     if (!r.checked) checked = false;
     issues.push(...r.issues);
   });
-  const dataUrl = await CodeLayout.renderPage(lp, urls, { frame: _codeFrame(pageNum) });
+  const dataUrl = await CodeLayout.renderPage(lp, urls, { frame: _codeFrame(pageNum, lp.type) });
   return { dataUrl, figReport: { figs: lp.figs.length, checked, issues } };
 }
 

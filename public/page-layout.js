@@ -88,14 +88,24 @@
 .lg-part{padding-left:32px}
 .lg-part p+p{margin-top:3px}
 .lg-name{font-weight:800;margin:0 0 4px 0}
+.lg-fill{display:inline-block;min-width:118px;border-bottom:1.6px solid #1f2937;margin:0 3px;padding:0 6px;color:#c8102e;font-weight:800;text-align:center;line-height:1.25}
+.lg-ans{color:#c8102e;font-weight:700;margin:6px 0 18px 0}
+.lg-ans.lg-ans-q{padding-left:32px}
+.lg-ans p{margin:0 0 4px 0}
+.lg-fig img.lg-fitimg{width:auto;height:auto;max-width:${FIG_W}px;max-height:${FIG_H}px}
+.lg-fig-sm img.lg-fitimg{max-width:${Math.round(FIG_W * 0.75)}px;max-height:${Math.round(FIG_H * 0.75)}px}
 .lg-name .lg-blank{width:300px}
 .lg-space{clear:both}
 `;
 
   // ── Text helpers ─────────────────────────────────────────────────────────
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  // Answers written into the blanks of the Guided Notes answer-key copy (set while parsing).
+  let FILL = null;
   function inline(s) {
-    return esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/_{4,}([.,;:!?)"”']*)/g, '<span style="white-space:nowrap"><span class="lg-blank"></span>$1</span>');
+    return esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      .replace(/_{4,}⟦(\d+)⟧([.,;:!?)"”']*)/g, (_, n, p) => `<span style="white-space:nowrap"><span class="lg-fill">${esc(FILL && FILL[n] || '')}</span>${p}</span>`)
+      .replace(/_{4,}([.,;:!?)"”']*)/g, '<span style="white-space:nowrap"><span class="lg-blank"></span>$1</span>');
   }
   // "Result: When both ..." → bold "Result:" (label of at most 4 words).
   function withLead(s) {
@@ -123,7 +133,7 @@
 
   // ── Parse a document's text into layout blocks ───────────────────────────
   // Block: { kind, html, plainHtml?, keepNext?, box? , fig? }
-  // opts: { type, deco, title, subtitle } — type is the document (lesson, notes, practice,
+  // opts: { type, deco, title, subtitle, lessonName } — type is the document (lesson, notes, practice,
   // exitticket, answerkey, lessonplan); deco turns on the decorative spot pictures.
   function parse(text, opts = {}) {
     const type = opts.type || 'lesson';
@@ -206,6 +216,20 @@
       if (ti >= 0 && !(groups[ti + 1] && groups[ti + 1].type === 'subtitle')) groups.splice(ti + 1, 0, { type: 'subtitle', text: opts.subtitle });
     }
 
+    // The blue tag names the document; the big title is the lesson's own name.
+    const DOC_ONLY = /^(lesson guide|guided notes|worksheet|exit ticket|answer key|lesson plan)$/i;
+    const KEY_TITLE = /^(lesson guide|guided notes|worksheet|exit ticket|lesson plan)\s*[—–:-]+\s*answer key$/i;
+    for (let gi = 0; gi < groups.length; gi++) {
+      const g = groups[gi];
+      if (g.type !== 'title') continue;
+      const t = strip(g.text);
+      if (KEY_TITLE.test(t)) { g.text = 'Answer Key'; continue; }
+      if (!DOC_ONLY.test(t)) continue;
+      const nx = groups[gi + 1];
+      if (nx && nx.type === 'subtitle' && !H2_NAMES.test(strip(nx.text).replace(/:$/, ''))) { g.text = nx.text; groups.splice(gi + 1, 1); }
+      else if (opts.lessonName) g.text = opts.lessonName;
+    }
+
     // "Step by step:" / "Helpful tips:" written on their own line before the list.
     for (let gi = 0; gi + 1 < groups.length; gi++) {
       const a = groups[gi], b = groups[gi + 1];
@@ -265,12 +289,59 @@
     const isPart = g => g && (isOptGroup(g) || g.type === 'image' ||
       (g.type === 'text' && !Q_RE.test(g.lines[0]) && !isHeadingLine(g.lines[0]) && g.lines.length <= 3 && g.lines.every(l => l.length < 90)));
     let section = '', studentPart = true;
-    const spaceHere = () => studentPart && (type === 'exitticket' || (type === 'notes' && /^try it/i.test(section)));
+    const spaceHere = () => (studentPart || keyCopy) && (type === 'exitticket' || (type === 'notes' && /^try it/i.test(section)));
 
     let targetDone = false, titleSeen = false, afterTitle = false, lastQ = null;
     const groupSrc = g => g.type === 'text' || g.type === 'steps' ? g.lines.join('\n') : g.type === 'tryit' ? `${g.head}\n${g.lines.join('\n')}` : g.type === 'table' ? g.rows.join('\n')
       : g.type === 'image' ? `[IMAGE: ${g.desc}]` : g.type === 'title' ? `[TITLE: ${g.text}]` : g.type === 'subtitle' ? `[SUBTITLE: ${g.text}]`
       : g.type === 'h2' ? `[[SECTION]] ${g.text}` : g.type === 'h3' ? `[[SUB]] ${g.text}` : g.type === 'box' ? g.lines.join('\n') : '';
+    // Guided Notes: the teacher's key is the same pages again with the answers written in the blanks.
+    let keyCopy = false, tryAll = [], tryMap = {};
+    FILL = null;
+    if (type === 'notes') {
+      const firstT = groups.findIndex(g => g.type === 'title');
+      const ki = firstT < 0 ? -1 : groups.findIndex((g, k) => k > firstT && g.type === 'title' && /answer key/i.test(g.text));
+      if (ki > 0) {
+        let ke = groups.findIndex((g, k) => k > ki && g.type === 'title');
+        if (ke < 0) ke = groups.length;
+        const ans = {}, tries = [];
+        let inTry = false;
+        groups.slice(ki + 1, ke).map(groupSrc).join('\n').split('\n').forEach(raw => {
+          const l = strip(raw);
+          if (!l || /^--\s*PAGE/i.test(l)) return;
+          const tm = l.match(/^try it\b\s*:?\s*(.*)$/i);
+          if (tm) { inTry = true; if (tm[1]) tries.push(tm[1]); return; }
+          if (inTry && /^[A-Z][^:]{0,40}:\s*\d+\.\s/.test(l)) inTry = false;
+          if (inTry) { tries.push(l); return; }
+          const re = /(?:^|[·:])\s*(\d+)\.\s+(.+?)(?=\s*·|\s*$|\.\s+[A-Z][^:·]{0,30}:)/g;
+          let m;
+          while ((m = re.exec(l))) { const n = +m[1]; if (!(n in ans)) ans[n] = m[2].trim().replace(/\.$/, ''); }
+        });
+        let nB = 0;
+        const mark = s => s.replace(/_{4,}/g, () => `____⟦${++nB}⟧`);
+        const copy = groups.slice(firstT, ki).map(g => {
+          const c = { ...g, orig: g };
+          ['head', 'text', 'label'].forEach(k => { if (typeof g[k] === 'string') c[k] = mark(g[k]); });
+          ['lines', 'rows'].forEach(k => { if (Array.isArray(g[k])) c[k] = g[k].map(mark); });
+          return c;
+        });
+        let ok = nB > 0;
+        for (let n = 1; n <= nB && ok; n++) if (!ans[n]) ok = false;
+        if (ok) {
+          copy[0] = { type: 'title', text: 'Answer Key', keyCopy: true };
+          copy.splice(1, 0, { type: 'subtitle', text: groups[firstT].text });
+          groups.splice(ki, ke - ki, ...copy);
+          FILL = ans;
+          tryAll = tries;
+          let cur = 0;
+          tries.forEach(l => { const m = l.match(/^(\d+)[.)]\s+(.*)$/); if (m) { cur = +m[1]; tryMap[cur] = [m[2]]; } else (tryMap[cur] = tryMap[cur] || []).push(l); });
+        } else {
+          console.warn(`[diagramação] gabarito das Guided Notes: ${nB} lacunas, respostas ${Object.keys(ans).join(',')} — mantido como lista`);
+        }
+      }
+    }
+    const ansBlock = (ls, q) => ({ kind: 'ans', html: `<div class="lg-ans${q ? ' lg-ans-q' : ''}">${ls.map(l => `<p>${inline(l)}</p>`).join('')}</div>` });
+
     const handleGroup = (g, gi) => {
       if (g.type === 'page') { blocks.push({ kind: 'page' }); return; }
       if (g.type !== 'text' && g.type !== 'image') lastQ = null;
@@ -282,6 +353,7 @@
           if (last && last.kind === 'page') last.hard = true; else blocks.push({ kind: 'page', hard: true });
         }
         if (titleSeen && /answer key/i.test(g.text)) studentPart = false;
+        if (g.keyCopy) { keyCopy = true; targetDone = false; }
         section = '';
       }
       if (g.type === 'title') { titleSeen = true; blocks.push({ kind: 'title', html: `<h1 class="lg-title">${inline(g.text)}</h1>`, keepNext: true }); return; }
@@ -307,11 +379,19 @@
       }
       if (g.type === 'tryit') {
         const inner = `<div class="lg-label">${inline(g.head)}</div>${linesHtml(g.lines)}`;
-        blocks.push(boxBlock('green', inner, `<h3 class="lg-h3">${inline(g.head)}</h3>${linesHtml(g.lines)}`));
+        const bx = boxBlock('green', inner, `<h3 class="lg-h3">${inline(g.head)}</h3>${linesHtml(g.lines)}`);
+        blocks.push(bx);
+        if (type === 'notes' && keyCopy && tryAll.length) { bx.keepNext = true; blocks.push(ansBlock(tryAll, false)); }
+        else if (type === 'notes' && studentPart) { bx.keepNext = true; blocks.push({ kind: 'space', html: `<div class="lg-space" style="height:${SPACE_OPEN}px"></div>` }); }
         return;
       }
       if (g.type === 'image') {
-        blocks.push({ kind: 'fig', fig: { n: figN++, desc: g.desc }, html: `<div class="lg-fig${qMode || type === 'notes' ? ' lg-fig-sm' : ''}"><div class="lg-figslot" data-fig="${figN - 1}"></div></div>`, qpart: !!lastQ });
+        const prevB = blocks[blocks.length - 1];
+        if (!lastQ && prevB && prevB.kind !== 'page' && prevB.kind !== 'title') prevB.keepNext = true;
+        // The answer-key copy shows the same picture as the student page (drawn once).
+        const fn = g.orig && g.orig.figN != null ? g.orig.figN : figN++;
+        g.figN = fn;
+        blocks.push({ kind: 'fig', fig: { n: fn, desc: g.desc }, html: `<div class="lg-fig${qMode || type === 'notes' ? ' lg-fig-sm' : ''}"><div class="lg-figslot" data-fig="${fn}"></div></div>`, qpart: !!lastQ });
         return;
       }
       if (g.type === 'table') { blocks.push({ kind: 'table', html: tableHtml(g.rows) }); return; }
@@ -335,7 +415,7 @@
         const items = [];
         ls.forEach(l => { if (Q_RE.test(l) && (allNum || !items.length)) items.push([l]); else items[items.length - 1].push(l); });
         items.forEach((it, k) => {
-          const q = { kind: 'q', html: qHtml(it[0], it.slice(1)), space: spaceHere(), mc: it.slice(1).some(l => OPT_RE.test(l)) };
+          const q = { kind: 'q', html: qHtml(it[0], it.slice(1)), space: spaceHere(), mc: it.slice(1).some(l => OPT_RE.test(l)), num: +it[0].match(Q_RE)[1], keyCopy };
           blocks.push(q);
           lastQ = q;
         });
@@ -420,8 +500,11 @@
       let j = b, mc = blocks[b].mc;
       while (blocks[j + 1] && blocks[j + 1].qpart && (blocks[j].keepNext || j === b)) { j++; if (blocks[j].mc) mc = true; }
       for (let x = b; x <= j; x++) blocks[x].keepNext = true;
-      blocks.splice(j + 1, 0, { kind: 'space', html: `<div class="lg-space" style="height:${mc ? SPACE_MC : SPACE_OPEN}px"></div>`, src: blocks[b].src });
+      const a = blocks[b].keyCopy && tryMap[blocks[b].num];
+      blocks.splice(j + 1, 0, a ? { ...ansBlock(a, true), src: blocks[b].src }
+        : { kind: 'space', html: `<div class="lg-space" style="height:${mc ? SPACE_MC : SPACE_OPEN}px"></div>`, src: blocks[b].src });
     }
+    FILL = null;
     return blocks;
   }
 
@@ -533,7 +616,16 @@
       };
       let nodes = place(cur);
       markFirst(cur);
+      // A content figure that almost fits is drawn a little smaller (down to 55%) instead of moving.
       if (!fits() && cur.childElementCount > nodes.length) {
+        const slot = nodes.map(n => n.querySelector('.lg-fig .lg-figslot')).find(Boolean);
+        if (slot) {
+          const h = slot.offsetHeight, nh = h - (cur.offsetHeight - CONTENT_H) - 2;
+          if (nh >= h * 0.55) { slot.style.height = nh + 'px'; slot.style.width = Math.round(slot.offsetWidth * nh / h) + 'px'; }
+        }
+      }
+      if (!fits() && cur.childElementCount > nodes.length) {
+        nodes.forEach(n => n.querySelectorAll('.lg-figslot').forEach(sl => { sl.style.height = ''; sl.style.width = ''; }));
         nodes.forEach(n => n.remove());
         newPage();
         nodes = place(cur);
@@ -599,6 +691,10 @@
       if (!url) return;
       const img = document.createElement('img');
       img.setAttribute('src', url);
+      if (slot.parentNode && slot.parentNode.classList && slot.parentNode.classList.contains('lg-fig')) {
+        img.setAttribute('class', 'lg-fitimg');
+        if (slot.style.height) img.setAttribute('style', `max-height:${slot.style.height};max-width:${slot.style.width}`);
+      }
       slot.replaceWith(img);
     });
     const xhtml = new XMLSerializer().serializeToString(clone);
