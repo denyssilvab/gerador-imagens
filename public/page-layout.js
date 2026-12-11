@@ -694,7 +694,13 @@
       if (g.type === 'box') {
         const lab = g.label ? `<div class="lg-label">${inline(g.label)}</div>` : '';
         const bb = boxBlock(g.color, lab + linesHtml(g.lines), (g.label ? `<h3 class="lg-h3">${inline(g.label)}</h3>` : '') + linesHtml(g.lines));
-        if (g.card) bb.box = false; // concept cards are always boxed (not counted in the per-page box limit)
+        if (g.card) {
+          bb.box = false; // concept cards are always boxed (not counted in the per-page box limit)
+          // The cards of one "Key Concepts" set stay together (with their heading), so the
+          // last card never ends up alone on a page of its own.
+          const nx = groups[gi + 1];
+          if (nx && nx.type === 'box' && nx.card) bb.keepNext = true;
+        }
         blocks.push(bb);
         return;
       }
