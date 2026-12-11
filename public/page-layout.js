@@ -116,6 +116,7 @@
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   // Answers written into the blanks of the Guided Notes answer-key copy (set while parsing).
   let FILL = null;
+  const BARE = '\u2063'; // an item number with no words of its own (its figure comes first)
   function inline(s) {
     return esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
       .replace(/_{4,}⟦(\d+)⟧([.,;:!?)"”']*)/g, (_, n, p) => `<span style="white-space:nowrap"><span class="lg-fill">${esc(FILL && FILL[n] || '')}</span>${p}</span>`)
@@ -345,6 +346,9 @@
       const t = l.trim();
       if (!t) { i++; continue; }
       if (/^--\s*PAGE\s*\d+\s*--$/i.test(t)) { groups.push({ type: 'page' }); i++; continue; }
+      // "3. [IMAGE: …]": the item starts with its figure — the number alone, then the figure.
+      const qi = t.match(/^(\d+[.)])\s+(\[(?:IMAGE|DIAGRAM):[\s\S]*)$/i);
+      if (qi) { groups.push({ type: 'text', lines: [`${qi[1]} ${BARE}`] }); lines[i] = qi[2]; continue; }
       if (/^\[(TITLE|SUBTITLE):/i.test(t)) {
         const m = t.match(/^\[(TITLE|SUBTITLE):\s*([\s\S]*?)\]$/i);
         groups.push({ type: m && m[1].toUpperCase() === 'TITLE' ? 'title' : 'subtitle', text: m ? m[2] : t });
@@ -389,7 +393,7 @@
       const g = [];
       while (i < lines.length) {
         const u = lines[i].trim();
-        if (!u || /^--\s*PAGE/i.test(u) || /^\[(TITLE|SUBTITLE|IMAGE|DIAGRAM):/i.test(u) || /^\[\[/.test(u) || u.startsWith('|')) break;
+        if (!u || /^--\s*PAGE/i.test(u) || /^\[(TITLE|SUBTITLE|IMAGE|DIAGRAM):/i.test(u) || /^\d+[.)]\s+\[(IMAGE|DIAGRAM):/i.test(u) || /^\[\[/.test(u) || u.startsWith('|')) break;
         g.push(u); i++;
       }
       groups.push({ type: 'text', lines: g });
@@ -486,11 +490,14 @@
     const isOptGroup = g => g && g.type === 'text' && g.lines.every(l => OPT_RE.test(l));
     const qHtml = (first, rest) => {
       const m = first.match(Q_RE);
-      return `<div class="lg-q"><span class="lg-qn">${m[1]}</span><div class="lg-qb"><p>${withLead(m[2])}</p>${rest.map(lineHtml).join('')}</div></div>`;
+      const head = m[2].trim() === BARE ? '' : `<p>${withLead(m[2])}</p>`;
+      return `<div class="lg-q"><span class="lg-qn">${m[1]}</span><div class="lg-qb">${head}${rest.map(lineHtml).join('')}</div></div>`;
     };
     // Groups that belong to the item before them: its choices, its picture, a short follow-up text.
+    let bareQ = false;
     const isPart = g => g && (isOptGroup(g) || g.type === 'image' || g.type === 'diagram' ||
-      (g.type === 'text' && !Q_RE.test(g.lines[0]) && !isHeadingLine(g.lines[0]) && g.lines.length <= 3 && g.lines.every(l => l.length < 90)));
+      (g.type === 'text' && !Q_RE.test(g.lines[0]) && !isHeadingLine(g.lines[0]) &&
+        (bareQ || g.lines.length <= 8 && g.lines.every(l => /^[-*•]\s+/.test(l)) || g.lines.length <= 3 && g.lines.every(l => l.length < 90))));
     let section = '', studentPart = true;
     const spaceHere = () => (keyCopy && type === 'practice') || (studentPart || keyCopy) && (type === 'exitticket' || (type === 'notes' && /^try it/i.test(section)));
 
@@ -603,13 +610,15 @@
     // The answer itself (first line, and each "a) / b)" part) in red; the explanation after it in grey.
     const ansLine = (l, k) => {
       const t = l.replace(/^[-*•]\s+/, '• ');
-      return k === 0 || /^\**\(?[a-h]\)/i.test(strip(l)) || !keyMode ? `<p>${inline(t)}</p>` : `<p class="lg-ans-note">${inline(t)}</p>`;
+      const listed = /:$/.test(strip(ls0)) && /^[-*•]\s+/.test(l);
+      return k === 0 || listed || /^\**\(?[a-h]\)/i.test(strip(l)) || !keyMode ? `<p>${inline(t)}</p>` : `<p class="lg-ans-note">${inline(t)}</p>`;
     };
-    const ansBlock = (ls, q) => ({ kind: 'ans', html: `<div class="lg-ans${q ? ' lg-ans-q' : ''}">${ls.map(ansLine).join('')}</div>` });
+    let ls0 = '';
+    const ansBlock = (ls, q) => { ls0 = ls[0] || ''; return { kind: 'ans', html: `<div class="lg-ans${q ? ' lg-ans-q' : ''}">${ls.map(ansLine).join('')}</div>` }; };
 
     const handleGroup = (g, gi) => {
       if (g.type === 'page') { blocks.push({ kind: 'page' }); return; }
-      if (g.type !== 'text' && g.type !== 'image' && g.type !== 'diagram') lastQ = null;
+      if (g.type !== 'text' && g.type !== 'image' && g.type !== 'diagram') { lastQ = null; bareQ = false; }
       const wasAfterTitle = afterTitle;
       afterTitle = g.type === 'title';
       if (g.type === 'title') {
@@ -695,7 +704,7 @@
         blocks.push({ kind: 'qpart', qpart: true, mc: isOptGroup(g), html: `<div class="lg-part">${linesHtml(ls)}</div>` });
         return;
       }
-      lastQ = null;
+      lastQ = null; bareQ = false;
       // Numbered items: one block per item, its number kept.
       const allNum = ls.every(l => Q_RE.test(l));
       if (Q_RE.test(ls[0]) && (!allNum || ls.length === 1 || qMode)) {
@@ -703,6 +712,7 @@
         ls.forEach(l => { if (Q_RE.test(l) && (allNum || !items.length)) items.push([l]); else items[items.length - 1].push(l); });
         items.forEach((it, k) => {
           const q = { kind: 'q', html: qHtml(it[0], it.slice(1)), space: spaceHere(), mc: it.slice(1).some(l => OPT_RE.test(l)), num: +it[0].match(Q_RE)[1], keyCopy };
+          bareQ = it.length === 1 && it[0].match(Q_RE)[2].trim() === BARE;
           blocks.push(q);
           lastQ = q;
         });
