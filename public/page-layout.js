@@ -33,7 +33,7 @@
 .lg-content *{box-sizing:border-box}
 .lg-content p{margin:0}
 .lg-block{margin:0 0 12px 0}
-.lg-title{font-size:27px;line-height:1.2;font-weight:800;color:#0251af;margin:0 0 4px 0}
+.lg-title{font-size:27px;line-height:1.2;font-weight:800;color:#111827;margin:0 0 4px 0}
 .lg-subtitle{font-size:17px;font-weight:700;color:#4b5563;margin:0 0 14px 0}
 .lg-h2{font-size:20px;line-height:1.25;font-weight:800;color:#0251af;margin:20px 0 8px 0;padding-bottom:5px;border-bottom:2.5px solid #89c13b}
 .lg-h3{font-size:16.5px;line-height:1.3;font-weight:800;color:#1f2937;margin:14px 0 4px 0}
@@ -436,8 +436,8 @@
   function frameHtml(frame) {
     const f = frame || {};
     const pw = PAGE_W - PANEL.left - PANEL.right, ph = PAGE_H - PANEL.top - PANEL.bottom;
-    const tabH = 28, tabTop = Math.round(PANEL.top + PANEL.border / 2 - tabH / 2), whiteTop = PANEL.top;
-    // White left column from the panel's top line down to where the panel's bottom-left curve starts (green only around that curve).
+    const tabH = 28, tabTop = Math.round(PANEL.top + PANEL.border / 2 - tabH / 2), whiteTop = PANEL.top + PANEL.radius;
+    // White left column between the panel's two left curves (green around both curves).
     return `<div style="position:absolute;left:0;top:${whiteTop}px;width:${PANEL.left + PANEL.radius}px;height:${PAGE_H - PANEL.bottom - PANEL.radius - whiteTop}px;background:#fff;"></div>` +
       `<div style="position:absolute;left:${PANEL.left}px;top:${PANEL.top}px;width:${pw}px;height:${ph}px;background:#fff;` +
         `border-left:${PANEL.border}px solid ${BLUE};border-top:${PANEL.border}px solid ${BLUE};border-bottom:${PANEL.border}px solid ${BLUE};` +
