@@ -98,6 +98,9 @@
 .lg-mynotes{border:1.5px solid #d1d5db;border-radius:16px;padding:12px 18px 14px 18px;margin-top:6px}
 .lg-mynotes .lg-label{margin:0 0 4px 0}
 .lg-rules{height:128px;background:repeating-linear-gradient(to bottom,transparent 0,transparent 31px,#cbd5e1 31px,#cbd5e1 32px)}
+.lg-diagram{text-align:center;margin:4px 0}
+.lg-diagram svg{display:inline-block}
+.lg-ratiotable td{min-width:58px;height:24px}
 .lg-fill{display:inline-block;min-width:118px;border-bottom:1.6px solid #1f2937;margin:0 3px;padding:0 6px;color:#c8102e;font-weight:800;text-align:center;line-height:1.25}
 .lg-ans{color:#c8102e;font-weight:700;margin:6px 0 18px 0}
 .lg-ans.lg-ans-q{padding-left:32px}
@@ -141,6 +144,186 @@
     return /^[A-Z0-9"“]/.test(t);
   }
 
+  // ── Math figures drawn by code: [DIAGRAM: type | part | part …] ───────────
+  // tape        [DIAGRAM: tape | Notebooks: 5 | Pens: 3]   (row "Label: n", "Label: n x 4" writes 4 in each box,
+  //                                                         "Label: n = 12 cups" puts a bracket with that label at the right)
+  // doubleline  [DIAGRAM: doubleline | Pounds: 0, 1, 2 | Dollars: 0, , 6 | highlight: 2]
+  // numberline  [DIAGRAM: numberline | -5 to 5 | step: 1 | points: A=-3, 2.5]  or  [DIAGRAM: numberline | ticks: 0, 1/4, 1/2 | points: 1/4]
+  // ratiotable  [DIAGRAM: ratiotable | Cups of flour: 2, 4, ? | Cups of sugar: 3, 6, 9]
+  // An empty entry prints nothing (a blank for the student); "?" prints a question mark.
+  const DG_W = Math.round(CONTENT_W * 0.8);
+  const DG_FONT = `font-family="'Nunito Sans', sans-serif"`;
+  const DG_INK = '#1f2937';
+  const dgNum = s => {
+    const t = String(s).trim().replace(/−/g, '-');
+    let m = t.match(/^(-?)(\d+)\s+(\d+)\/(\d+)$/);
+    if (m) return (m[1] ? -1 : 1) * (+m[2] + m[3] / m[4]);
+    m = t.match(/^(-?\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)$/);
+    if (m) return m[1] / m[2];
+    return /^-?\d+(\.\d+)?$/.test(t) ? +t : NaN;
+  };
+  const dgShow = s => String(s).trim().replace(/^-(?=\d)/, '−');
+  const dgTextW = (s, px = 15) => String(s).length * px * 0.56 + 4;
+  const dgT = (x, y, s, { anchor = 'middle', weight = 600, size = 15, fill = DG_INK } = {}) =>
+    `<text x="${x}" y="${y}" text-anchor="${anchor}" font-size="${size}" font-weight="${weight}" fill="${fill}" ${DG_FONT}>${esc(dgShow(s))}</text>`;
+  const dgSvg = (h, body) => `<svg xmlns="http://www.w3.org/2000/svg" width="${DG_W}" height="${Math.ceil(h)}" viewBox="0 0 ${DG_W} ${Math.ceil(h)}">${body}</svg>`;
+  const dgSplit = spec => spec.split('|').map(p => p.trim());
+  const dgRow = p => { const m = p.match(/^([^:]+):\s*(.*)$/); return m ? { label: m[1].trim(), rest: m[2] } : null; };
+  const dgList = s => s.split(',').map(x => x.trim());
+
+  function parseDiagram(spec) {
+    const parts = dgSplit(spec);
+    const kind = (parts.shift() || '').toLowerCase().replace(/[\s_-]/g, '');
+    if (kind === 'tape' || kind === 'tapediagram') {
+      const rows = parts.map(dgRow).filter(Boolean).map(r => {
+        const m = r.rest.match(/^(\d+)\s*(?:[x×]\s*([^=]+?))?\s*(?:=\s*(.+))?$/i);
+        return m ? { label: r.label, n: +m[1], each: m[2] ? m[2].trim() : '', total: m[3] ? m[3].trim() : '' } : null;
+      });
+      if (!rows.length || rows.some(r => !r || r.n < 1 || r.n > 24)) return null;
+      return { kind: 'tape', rows };
+    }
+    if (kind === 'doubleline' || kind === 'doublenumberline') {
+      let hi = 0;
+      const rows = [];
+      parts.forEach(p => { const r = dgRow(p); if (!r) return; if (/^highlight$/i.test(r.label)) hi = parseInt(r.rest, 10) || 0; else rows.push({ label: r.label, vals: dgList(r.rest) }); });
+      if (rows.length !== 2 || rows[0].vals.length !== rows[1].vals.length || rows[0].vals.length < 2 || rows[0].vals.length > 13) return null;
+      return { kind: 'doubleline', rows, hi };
+    }
+    if (kind === 'numberline') {
+      let ticks = null, min = NaN, max = NaN, step = 1, points = [];
+      parts.forEach(p => {
+        let m = p.match(/^(-?[\d./\s]+?)\s+to\s+(-?[\d./\s]+)$/i);
+        if (m) { min = dgNum(m[1]); max = dgNum(m[2]); return; }
+        const r = dgRow(p);
+        if (!r) return;
+        if (/^step$/i.test(r.label)) step = dgNum(r.rest);
+        else if (/^ticks?$/i.test(r.label)) ticks = dgList(r.rest);
+        else if (/^points?$/i.test(r.label)) points = dgList(r.rest).filter(Boolean).map(x => { const q = x.match(/^([A-Za-z]{1,3})\s*=\s*(.+)$/); return q ? { name: q[1], v: q[2].trim() } : { name: '', v: x }; });
+      });
+      if (!ticks) {
+        if (!isFinite(min) || !isFinite(max) || !(step > 0) || max <= min) return null;
+        const n = Math.round((max - min) / step);
+        if (n < 1 || n > 24 || Math.abs(min + n * step - max) > 1e-9) return null;
+        ticks = Array.from({ length: n + 1 }, (_, k) => String(+(min + k * step).toFixed(6)));
+      }
+      if (ticks.length < 2 || ticks.length > 25) return null;
+      return { kind: 'numberline', ticks, points };
+    }
+    if (kind === 'ratiotable' || kind === 'table') {
+      const rows = parts.map(dgRow).filter(Boolean).map(r => ({ label: r.label, vals: dgList(r.rest) }));
+      if (rows.length < 2 || rows.length > 4 || rows.some(r => r.vals.length !== rows[0].vals.length) || rows[0].vals.length > 10) return null;
+      return { kind: 'ratiotable', rows };
+    }
+    return null;
+  }
+
+  function diagramHtml(spec) {
+    const d = parseDiagram(spec);
+    if (!d) return null;
+    if (d.kind === 'ratiotable') {
+      const body = d.rows.map(r => `<tr><td class="lg-rowhead">${inline(r.label)}</td>${r.vals.map(v => `<td>${esc(dgShow(v))}</td>`).join('')}</tr>`).join('');
+      return `<div class="lg-tablewrap"><table class="lg-table lg-ratiotable"><tbody>${body}</tbody></table></div>`;
+    }
+    let svg = '';
+    if (d.kind === 'tape') {
+      const labW = Math.max(...d.rows.map(r => dgTextW(r.label))) + 12;
+      const totW = d.rows.some(r => r.total) ? Math.max(...d.rows.map(r => dgTextW(r.total))) + 26 : 0;
+      const maxN = Math.max(...d.rows.map(r => r.n));
+      const bw = Math.min(56, (DG_W - labW - totW - 4) / maxN), bh = 38, gap = 16;
+      let body = '';
+      d.rows.forEach((r, i) => {
+        const y = 4 + i * (bh + gap);
+        body += dgT(labW - 12, y + bh / 2 + 5, r.label, { anchor: 'end', weight: 700 });
+        for (let k = 0; k < r.n; k++) {
+          body += `<rect x="${labW + k * bw}" y="${y}" width="${bw}" height="${bh}" fill="#fff" stroke="${DG_INK}" stroke-width="1.8"/>`;
+          if (r.each) body += dgT(labW + k * bw + bw / 2, y + bh / 2 + 5, r.each, { size: bw < 34 ? 12 : 14 });
+        }
+        if (r.total) {
+          const x = labW + r.n * bw + 8;
+          body += `<path d="M${x} ${y + 2} q6 0 6 6 v${bh / 2 - 10} l5 4 l-5 4 v${bh / 2 - 10} q0 6 -6 6" fill="none" stroke="${DG_INK}" stroke-width="1.6"/>`;
+          body += dgT(x + 16, y + bh / 2 + 5, r.total, { anchor: 'start', weight: 700 });
+        }
+      });
+      svg = dgSvg(8 + d.rows.length * (bh + gap) - gap, body);
+    } else if (d.kind === 'doubleline') {
+      const labW = Math.max(...d.rows.map(r => dgTextW(r.label))) + 16;
+      const n = d.rows[0].vals.length;
+      const x0 = labW + 18, x1 = DG_W - 30, dx = (x1 - x0) / (n - 1);
+      const yA = 34, yB = 104;
+      let body = '';
+      [[yA, d.rows[0], -14], [yB, d.rows[1], 28]].forEach(([y, r, off]) => {
+        body += dgT(labW - 6, y + 5, r.label, { anchor: 'end', weight: 700 });
+        body += `<line x1="${x0 - 14}" y1="${y}" x2="${x1 + 16}" y2="${y}" stroke="${DG_INK}" stroke-width="1.8"/>`;
+        body += `<path d="M${x1 + 22} ${y} l-9 -5 v10 z" fill="${DG_INK}"/>`;
+        r.vals.forEach((v, k) => {
+          const x = x0 + k * dx;
+          body += `<line x1="${x}" y1="${y - 8}" x2="${x}" y2="${y + 8}" stroke="${DG_INK}" stroke-width="1.8"/>`;
+          if (v) body += dgT(x, y + off, v);
+        });
+      });
+      if (d.hi >= 1 && d.hi <= n) {
+        const x = x0 + (d.hi - 1) * dx;
+        body += `<rect x="${x - 22}" y="${yA - 34}" width="44" height="${yB - yA + 70}" rx="8" fill="none" stroke="${BLUE}" stroke-width="2"/>`;
+      }
+      svg = dgSvg(yB + 42, body);
+    } else if (d.kind === 'numberline') {
+      const n = d.ticks.length;
+      const x0 = 34, x1 = DG_W - 34, dx = (x1 - x0) / (n - 1), y = 44;
+      const nums = d.ticks.map(dgNum);
+      const numeric = nums.every(isFinite);
+      const posOf = v => {
+        const i = d.ticks.findIndex(t => t.replace(/\s/g, '') === String(v).replace(/\s/g, ''));
+        if (i >= 0) return x0 + i * dx;
+        const nv = dgNum(v);
+        if (!numeric || !isFinite(nv)) return null;
+        const lo = nums[0], hi = nums[n - 1];
+        return x0 + (nv - lo) / (hi - lo) * (x1 - x0);
+      };
+      let body = `<line x1="${x0 - 22}" y1="${y}" x2="${x1 + 22}" y2="${y}" stroke="${DG_INK}" stroke-width="1.8"/>` +
+        `<path d="M${x1 + 30} ${y} l-10 -5.5 v11 z" fill="${DG_INK}"/><path d="M${x0 - 30} ${y} l10 -5.5 v11 z" fill="${DG_INK}"/>`;
+      const small = n > 13;
+      d.ticks.forEach((t, k) => {
+        const x = x0 + k * dx;
+        body += `<line x1="${x}" y1="${y - 8}" x2="${x}" y2="${y + 8}" stroke="${DG_INK}" stroke-width="1.8"/>`;
+        if (t) body += dgT(x, y + 28, t, { size: small ? 13 : 15 });
+      });
+      d.points.forEach(p => {
+        const x = posOf(p.v);
+        if (x == null) return;
+        body += `<circle cx="${x}" cy="${y}" r="6" fill="${BLUE}"/>`;
+        if (p.name) body += dgT(x, y - 14, p.name, { weight: 800, fill: BLUE });
+      });
+      svg = dgSvg(y + 40, body);
+    }
+    return `<div class="lg-diagram">${svg}</div>`;
+  }
+
+  // The same figure as a literal [IMAGE] description, for pages the image model draws.
+  function diagramText(spec) {
+    const d = parseDiagram(spec);
+    if (!d) return spec;
+    const q = s => s ? `"${s}"` : '(no label)';
+    if (d.kind === 'tape') {
+      return `A tape diagram with ${d.rows.length} horizontal row${d.rows.length > 1 ? 's' : ''} of boxes stacked one above the other, left edges aligned, every box exactly the same size, thin black outlines, white fill. ` +
+        d.rows.map(r => `Row labeled "${r.label}" at its left: exactly ${r.n} boxes${r.each ? `, each box labeled "${r.each}"` : ', all boxes empty inside'}${r.total ? `, with a bracket at the right end labeled "${r.total}"` : ''}.`).join(' ') + ' No other text.';
+    }
+    if (d.kind === 'doubleline') {
+      const n = d.rows[0].vals.length;
+      return `A double number line: two parallel horizontal lines, one above the other, each with exactly ${n} evenly spaced tick marks aligned vertically. ` +
+        d.rows.map((r, i) => `${i ? 'Bottom' : 'Top'} line labeled "${r.label}" at the left; its ticks from left to right are labeled ${r.vals.map(q).join(', ')}.`).join(' ') +
+        (d.hi ? ` The tick number ${d.hi} of both lines is enclosed in one rectangle.` : '') + ' No other text.';
+    }
+    if (d.kind === 'numberline') {
+      return `A horizontal number line with arrows at both ends and exactly ${d.ticks.length} evenly spaced tick marks labeled, from left to right, ${d.ticks.map(q).join(', ')}.` +
+        (d.points.length ? ` Solid dots at ${d.points.map(p => (p.name ? `${p.name} = ` : '') + p.v).join(', ')}, each labeled with its letter above.` : '') + ' No other text.';
+    }
+    return `A table with ${d.rows.length} rows and ${d.rows[0].vals.length + 1} columns, thin black borders. ` +
+      d.rows.map(r => `Row "${r.label}": ${r.vals.map(v => v ? v : 'empty cell').join(', ')}.`).join(' ');
+  }
+  function diagramsToImages(text) {
+    return String(text || '').replace(/\[DIAGRAM:\s*([\s\S]*?)\]/gi, (_, spec) => `[IMAGE: Math figure, black-on-white technical drawing, no decoration. ${diagramText(spec.replace(/\s*\n\s*/g, ' '))}]`);
+  }
+
   // ── Parse a document's text into layout blocks ───────────────────────────
   // Block: { kind, html, plainHtml?, keepNext?, box? , fig? }
   // opts: { type, deco, title, subtitle, lessonName } — type is the document (lesson, notes, practice,
@@ -164,6 +347,12 @@
       if (/^\[(TITLE|SUBTITLE):/i.test(t)) {
         const m = t.match(/^\[(TITLE|SUBTITLE):\s*([\s\S]*?)\]$/i);
         groups.push({ type: m && m[1].toUpperCase() === 'TITLE' ? 'title' : 'subtitle', text: m ? m[2] : t });
+        i++; continue;
+      }
+      if (/^\[DIAGRAM:/i.test(t)) {
+        let spec = t;
+        while (!/\]\s*$/.test(spec) && i + 1 < lines.length) { i++; spec += ' ' + lines[i].trim(); }
+        groups.push({ type: 'diagram', spec: spec.replace(/^\[DIAGRAM:\s*/i, '').replace(/\]\s*$/, '').trim() });
         i++; continue;
       }
       if (/^\[IMAGE:/i.test(t)) {
@@ -199,7 +388,7 @@
       const g = [];
       while (i < lines.length) {
         const u = lines[i].trim();
-        if (!u || /^--\s*PAGE/i.test(u) || /^\[(TITLE|SUBTITLE|IMAGE):/i.test(u) || /^\[\[/.test(u) || u.startsWith('|')) break;
+        if (!u || /^--\s*PAGE/i.test(u) || /^\[(TITLE|SUBTITLE|IMAGE|DIAGRAM):/i.test(u) || /^\[\[/.test(u) || u.startsWith('|')) break;
         g.push(u); i++;
       }
       groups.push({ type: 'text', lines: g });
@@ -248,6 +437,9 @@
         a.lines = a.lines.concat(b.lines); groups.splice(gi + 1, 1);
       }
     }
+    // A [DIAGRAM] the code cannot draw goes to the image model as a literal description.
+    groups.forEach((g, k) => { if (g.type === 'diagram' && !diagramHtml(g.spec)) groups[k] = { type: 'image', desc: `Math figure, black-on-white technical drawing. ${diagramText(g.spec)}` }; });
+
     // Consecutive "**Step 1: ...** text" paragraphs → one steps group.
     const STEP_RE = /^\*\*\s*Step\s+(\d+)\s*[.:]?\s*(.*?)\*\*\s*(.*)$/i;
     for (let gi = 0; gi < groups.length; gi++) {
@@ -296,14 +488,14 @@
       return `<div class="lg-q"><span class="lg-qn">${m[1]}</span><div class="lg-qb"><p>${withLead(m[2])}</p>${rest.map(lineHtml).join('')}</div></div>`;
     };
     // Groups that belong to the item before them: its choices, its picture, a short follow-up text.
-    const isPart = g => g && (isOptGroup(g) || g.type === 'image' ||
+    const isPart = g => g && (isOptGroup(g) || g.type === 'image' || g.type === 'diagram' ||
       (g.type === 'text' && !Q_RE.test(g.lines[0]) && !isHeadingLine(g.lines[0]) && g.lines.length <= 3 && g.lines.every(l => l.length < 90)));
     let section = '', studentPart = true;
     const spaceHere = () => (studentPart || keyCopy) && (type === 'exitticket' || (type === 'notes' && /^try it/i.test(section)));
 
     let targetDone = false, titleSeen = false, afterTitle = false, lastQ = null;
     const groupSrc = g => g.type === 'text' || g.type === 'steps' ? g.lines.join('\n') : g.type === 'tryit' ? `${g.head}\n${g.lines.join('\n')}` : g.type === 'table' ? g.rows.join('\n')
-      : g.type === 'image' ? `[IMAGE: ${g.desc}]` : g.type === 'title' ? `[TITLE: ${g.text}]` : g.type === 'subtitle' ? `[SUBTITLE: ${g.text}]`
+      : g.type === 'image' ? `[IMAGE: ${g.desc}]` : g.type === 'diagram' ? `[DIAGRAM: ${g.spec}]` : g.type === 'title' ? `[TITLE: ${g.text}]` : g.type === 'subtitle' ? `[SUBTITLE: ${g.text}]`
       : g.type === 'h2' ? `[[SECTION]] ${g.text}` : g.type === 'h3' ? `[[SUB]] ${g.text}` : g.type === 'box' || g.type === 'vocab' ? g.lines.join('\n') : '';
     // Guided Notes: "**Term:** definition. Example: …" lines under Key Vocabulary → one table.
     const TERM_RE = /^\*\*([^*]{1,40}?):?\*\*:?\s+\S/;
@@ -368,7 +560,7 @@
 
     const handleGroup = (g, gi) => {
       if (g.type === 'page') { blocks.push({ kind: 'page' }); return; }
-      if (g.type !== 'text' && g.type !== 'image') lastQ = null;
+      if (g.type !== 'text' && g.type !== 'image' && g.type !== 'diagram') lastQ = null;
       const wasAfterTitle = afterTitle;
       afterTitle = g.type === 'title';
       if (g.type === 'title') {
@@ -413,15 +605,16 @@
         else if (type === 'notes' && studentPart) { bx.keepNext = true; blocks.push({ kind: 'space', html: `<div class="lg-space" style="height:${SPACE_OPEN}px"></div>` }); }
         return;
       }
-      if (g.type === 'image') {
+      if (g.type === 'image' || g.type === 'diagram') {
         const prevB = blocks[blocks.length - 1];
         if (!lastQ && prevB && prevB.kind !== 'page' && prevB.kind !== 'title') prevB.keepNext = true;
         // The answer-key copy shows the same picture as the student page (drawn once).
-        const fn = g.orig && g.orig.figN != null ? g.orig.figN : figN++;
-        g.figN = fn;
         // …and with the short lines right after it that read from it (a list, a sentence or two).
         const nx = groups[gi + 1];
         const follows = !lastQ && nx && nx.type === 'text' && !isHeadingLine(nx.lines[0]) && !Q_RE.test(nx.lines[0]) && nx.lines.length <= 4;
+        if (g.type === 'diagram') { blocks.push({ kind: 'diagram', html: diagramHtml(g.spec), qpart: !!lastQ, keepNext: follows || undefined }); return; }
+        const fn = g.orig && g.orig.figN != null ? g.orig.figN : figN++;
+        g.figN = fn;
         blocks.push({ kind: 'fig', fig: { n: fn, desc: g.desc }, html: `<div class="lg-fig${qMode || type === 'notes' ? ' lg-fig-sm' : ''}"><div class="lg-figslot" data-fig="${fn}"></div></div>`, qpart: !!lastQ, keepNext: follows || undefined });
         return;
       }
@@ -795,7 +988,7 @@
   function release(pages) { pages.forEach(p => p.node.remove()); }
 
   window.CodeLayout = {
-    parse, paginate, renderPage, release,
+    parse, paginate, renderPage, release, diagramsToImages,
     FIG_ASPECT: '3:2', FIG_W, FIG_H, PAGE_W, PAGE_H,
   };
 })();

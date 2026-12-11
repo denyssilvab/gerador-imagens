@@ -2818,7 +2818,7 @@ HOW TO AUDIT — go through EVERY item and EVERY number; do not spot-check.
 3. Realistic: every quantity is true to life (walking about 3 mph, running 5–8 mph, cycling 10–15 mph, a car 25–35 miles per gallon, a garden hose 5–10 gallons per minute, a muffin about 1/4 cup of flour, everyday prices of today, team sizes).
 4. Fresh practice: no Worksheet or Exit Ticket item copies a Lesson Guide / Guided Notes example, special case, Challenge or Try It — same kind of context with the same rate or answer, the same numbers and answer, or the person of the Guide's error example all count. An item is a copy ONLY if (a) it uses the same given numbers, or (b) it is the same kind of context with the same answer or rate (a hose at 5 gallons per minute again), or (c) it reuses the person of the Guide's error example. Different numbers AND a different answer is never a copy, even in the same kind of context (a hose at 7 gallons per minute after one at 5 is fine). Never report a copy "in spirit" or a "near copy". The Exit Ticket's numbers and contexts appear nowhere else (including the Lesson Plan warm-up and quick check). A Try It never repeats the Challenge.
 5. Scope: items practice only what the spec's Content lists and stay within the grade band and the spec's guardrails.
-6. Figures: every [IMAGE] matches the text; in Worksheet / Exit Ticket / Guided Notes figures the value the student must find is not labeled; no contradictory sentence in a description.
+6. Figures: every [IMAGE] and [DIAGRAM] matches the text (same numbers and labels); in Worksheet / Exit Ticket / Guided Notes figures the value the student must find is not labeled; no contradictory sentence in a description.
 7. Guided Notes: no blank's answer appears after it in the same section (a "Result" line, a sentence, a table, an image label, a parallel line), and no neighboring word hints it.
 8. Items: exactly one reading and one correct answer (one correct option in a single-select item); multiple-choice options of similar length, the correct one not carrying the explanation another item asks for.
 9. Student-facing files never cite a standard code. The misconception item states exactly the spec's misconception.
@@ -2859,7 +2859,7 @@ Rules:
 • Every issue gets edits in EVERY file it touches: a changed Worksheet number also changes the Answer Key entry and any Lesson Plan line that quotes it, plus every dependent number inside the same item.
 • Edit sections use these labels only: LESSON GUIDE, GUIDED NOTES, WORKSHEET, ANSWER KEY, EXIT TICKET, LESSON PLAN. One section per file.
 • FIND is copied character for character from the file as given and occurs exactly once in it (add neighbouring words if needed). Keep each edit small (a sentence, line, item or table row); edits must not overlap.
-• Fix with the smallest change that removes the defect; keep the format, markers ([TITLE: …], [IMAGE: …], [[SECTION]] …) and numbering of the file.
+• Fix with the smallest change that removes the defect; keep the format, markers ([TITLE: …], [IMAGE: …], [DIAGRAM: …], [[SECTION]] …) and numbering of the file.
 • No commentary outside the ISSUE lines and the edit blocks.`;
 
 const REVIEW_PROMPT_ELA_MS = `SUPERVISOR AGENT — ELA Combo Reviewer & Corrector (Grades 6–8, CCSS)
@@ -3154,7 +3154,7 @@ REVIEW DIMENSIONS (check all, in this order)
 FORMAT PRESERVATION
 ==================================================
 
-• Keep every structural marker exactly as the generator wrote it: --PAGE X--, [TITLE: ...], [SUBTITLE: ...], [IMAGE: ...]. Do not add, remove or renumber pages unless a fix strictly requires it.
+• Keep every structural marker exactly as the generator wrote it: --PAGE X--, [TITLE: ...], [SUBTITLE: ...], [IMAGE: ...], [DIAGRAM: ...] (its " | " syntax unchanged). Do not add, remove or renumber pages unless a fix strictly requires it.
 • Keep the language English; correct stray non-English text.
 
 ==================================================
@@ -6197,6 +6197,40 @@ Two kinds of images — classify every image before describing or drawing it:
 - State the exact scale (e.g. "x-axis from 0 to 10, one tick per unit").
 - The figure must match the question and the Answer Key exactly: same numbers, same labels, same orientation.`;
 
+// Math figures the page layout draws by code (exact numbers, no image cost). Appended to the
+// content specs of Math 6-8 documents; pages drawn by the image model get them back as [IMAGE] text.
+const MATH_MS_DIAGRAMS = `
+
+---
+
+# MATH FIGURES DRAWN BY CODE — [DIAGRAM: ...]
+
+This section OVERRIDES earlier [IMAGE: ...] guidance for the four figures below. The layout program draws them exactly from the numbers you give, so write them with a [DIAGRAM: ...] marker on a line of its own — never as [IMAGE: ...] — using exactly this syntax (parts separated by " | "):
+
+1. Tape diagram — rows of equal boxes, left edges aligned:
+   [DIAGRAM: tape | Notebooks: 5 | Pens: 3]
+   One part per row: "Label: number of boxes" (1-24 boxes). Optional "x value" writes that value inside every box of the row, and "= label" adds a bracket with that label at the right end of the row:
+   [DIAGRAM: tape | Flour: 3 x 4 = 12 cups | Sugar: 2 x 4 = ?]
+
+2. Double number line — two lines with aligned tick marks:
+   [DIAGRAM: doubleline | Pounds: 0, 1, 2, 3, 4 | Dollars: 0, 3, 6, 9, 12]
+   Exactly two rows with the same number of entries (2-13). Optional "| highlight: 2" draws a box around the 2nd pair of ticks.
+
+3. Number line:
+   [DIAGRAM: numberline | -5 to 5 | step: 1 | points: A=-3, B=2.5]
+   or with its own tick labels: [DIAGRAM: numberline | ticks: 0, 1/4, 1/2, 3/4, 1 | points: P=3/4]
+   At most 25 ticks. "points" is optional: solid dots, each with an optional letter.
+
+4. Ratio table:
+   [DIAGRAM: ratiotable | Cups of flour: 2, 4, 6, 8 | Cups of sugar: 3, 6, 9, 12]
+   2-4 rows with the same number of entries (at most 10).
+
+Rules:
+- In every entry, an EMPTY value prints nothing (a blank for the student to fill in) and "?" prints a question mark. A value the student must find is always empty or "?", never its answer (in the Answer Key the values may be filled in).
+- The numbers in the marker must match the text and the Answer Key exactly.
+- Do not describe the figure again in words around the marker; the marker IS the figure.
+- Every other figure (graphs, coordinate planes, shapes, scenes, objects) still uses [IMAGE: ...] as described above.`;
+
 // Universal Requirements for Math, grades 6-8 (from the Scope & Sequence).
 // Appended to every content spec (all document types) so they apply even
 // when the "Descrição da Aula" only carries the lesson's own spec block.
@@ -6307,7 +6341,7 @@ function _contentSpecFor(type, discipline, grade) {
     : type;
   let raw = (type === 'lessonplan' && _isMathMS(subject, gradeText)) ? _mathMsLessonPlanSpec() : (CONTENT_SPECS[key] || CONTENT_SPECS.all);
   if (_isMathMS(subject, gradeText)) raw += MATH_MS_UNIVERSAL_REQUIREMENTS;
-  if (type !== 'lessonplan' && _isMathMS(subject, gradeText)) raw += MATH_MS_VISUAL_STYLE;
+  if (type !== 'lessonplan' && _isMathMS(subject, gradeText)) raw += MATH_MS_VISUAL_STYLE + MATH_MS_DIAGRAMS;
   return raw.replace(/\{\{SUBJECT\}\}/g, subject).replace(/\{\{GRADE\}\}/g, gradeText);
 }
 
@@ -12472,6 +12506,8 @@ function toggleSpecs(btn) {
 
 // ── Page parsing ───────────────────────────────────────────────────────────
 function parsePages(text) {
+  // Pages drawn by the image model: code-drawn math figures become literal [IMAGE] descriptions.
+  if (window.CodeLayout && CodeLayout.diagramsToImages) text = CodeLayout.diagramsToImages(text);
   // Formato: --PAGE X-- ou --PAGE X - Título--
   const re = /--PAGE\s+(\d+)\s*(?:[-–]\s*([^\n-][^\n]*?))?--/gi;
   const markers = [];
