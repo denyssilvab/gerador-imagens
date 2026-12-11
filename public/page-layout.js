@@ -391,7 +391,10 @@
         // The answer-key copy shows the same picture as the student page (drawn once).
         const fn = g.orig && g.orig.figN != null ? g.orig.figN : figN++;
         g.figN = fn;
-        blocks.push({ kind: 'fig', fig: { n: fn, desc: g.desc }, html: `<div class="lg-fig${qMode || type === 'notes' ? ' lg-fig-sm' : ''}"><div class="lg-figslot" data-fig="${fn}"></div></div>`, qpart: !!lastQ });
+        // …and with the short lines right after it that read from it (a list, a sentence or two).
+        const nx = groups[gi + 1];
+        const follows = !lastQ && nx && nx.type === 'text' && !isHeadingLine(nx.lines[0]) && !Q_RE.test(nx.lines[0]) && nx.lines.length <= 4;
+        blocks.push({ kind: 'fig', fig: { n: fn, desc: g.desc }, html: `<div class="lg-fig${qMode || type === 'notes' ? ' lg-fig-sm' : ''}"><div class="lg-figslot" data-fig="${fn}"></div></div>`, qpart: !!lastQ, keepNext: follows || undefined });
         return;
       }
       if (g.type === 'table') { blocks.push({ kind: 'table', html: tableHtml(g.rows) }); return; }
