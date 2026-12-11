@@ -2373,10 +2373,6 @@
               <input type="checkbox" id="pagecheck-on" checked onchange="localStorage.setItem('pagecheckOn', this.checked ? '1' : '0')" style="accent-color:var(--primary);margin-top:2px;" />
               <span>🔎 Conferir cada página com o Claude e refazer sozinho se houver erro <span style="color:var(--muted);">(≈ US$ 0,01–0,03 por página; usa a key da Anthropic)</span></span>
             </label>
-            <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-size:12px;line-height:1.35;margin-top:8px;">
-              <input type="checkbox" id="codelayout-on" onchange="localStorage.setItem('codeLayoutOn', this.checked ? '1' : '0')" style="accent-color:var(--primary);margin-top:2px;" />
-              <span>📐 Diagramar pelo código <span style="color:var(--muted);">(Matemática 6º–8º, todos os documentos: o texto sai exato do arquivo e só as ilustrações usam IA)</span></span>
-            </label>
 
             <hr class="sep" />
 
@@ -13793,7 +13789,7 @@ let _codeJobsRunning = 0;
 
 const CODE_LAYOUT_TYPES = ['lesson', 'notes', 'practice', 'answerkey', 'exitticket', 'lessonplan'];
 function _codeLayoutApplies(type) {
-  if (!CODE_LAYOUT_TYPES.includes(type) || !window.CodeLayout || !document.getElementById('codelayout-on')?.checked) return false;
+  if (!CODE_LAYOUT_TYPES.includes(type) || !window.CodeLayout) return false;
   return _isMathMS(document.getElementById('disciplina')?.value || 'Mathematics', document.getElementById('turma')?.value || '');
 }
 
@@ -15657,7 +15653,6 @@ function loadSettings() {
     onModelChange();
     onTextModelChange();
     { const pc = localStorage.getItem('pagecheckOn'); const el = document.getElementById('pagecheck-on'); if (el && pc != null) el.checked = pc === '1'; }
-    { const cl = localStorage.getItem('codeLayoutOn'); const el = document.getElementById('codelayout-on'); if (el && cl != null) el.checked = cl === '1'; }
     // US Letter became the default page size — move saved A4/2:3 settings to it.
     set('resolution-openai', s.resolutionOpenai === '1056x1488' ? '1088x1408' : s.resolutionOpenai);
     set('model-replicate', s.modelReplicate);
