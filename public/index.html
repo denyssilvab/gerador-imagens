@@ -14004,7 +14004,8 @@ function _codeFrame(pageNum, type = 'lesson') {
   const disc   = document.getElementById('disciplina')?.value.trim() || 'Mathematics';
   const turma  = document.getElementById('turma')?.value.trim() || '6th Grade';
   return {
-    tab: [unit && `Unit ${unit}`, lesson && `Lesson ${lesson}`, CODE_DOC_NAMES[type]].filter(Boolean).join(' | '),
+    // The blue tag (Unit | Lesson | document) only on the first page.
+    tab: +pageNum === 1 ? [unit && `Unit ${unit}`, lesson && `Lesson ${lesson}`, CODE_DOC_NAMES[type]].filter(Boolean).join(' | ') : '',
     pageNum,
     footText: [disc === 'Mathematics' ? 'Math' : disc, turma, ccss].filter(Boolean).join(' · '),
   };
