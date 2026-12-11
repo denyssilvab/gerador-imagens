@@ -88,6 +88,16 @@
 .lg-part{padding-left:32px}
 .lg-part p+p{margin-top:3px}
 .lg-name{font-weight:800;margin:0 0 4px 0}
+.lg-namerow{display:flex;gap:22px;font-weight:800;font-size:14.5px;margin:0 0 14px 0;white-space:nowrap}
+.lg-namerow .lg-blank{margin-left:6px}
+.lg-vocab{width:100%;border-collapse:separate;border-spacing:0;font-size:14.5px;line-height:1.5;border:1.5px solid #c9d6ea;border-radius:14px;overflow:hidden}
+.lg-vocab th{background:#e8f1fc;color:${BLUE};font-weight:800;text-align:left;padding:8px 12px}
+.lg-vocab td{padding:9px 12px;border-top:1.2px solid #dbe4f0;vertical-align:top}
+.lg-vocab td.lg-term{font-weight:800}
+.lg-vocab td+td,.lg-vocab th+th{border-left:1.2px solid #dbe4f0}
+.lg-mynotes{border:1.5px solid #d1d5db;border-radius:16px;padding:12px 18px 14px 18px;margin-top:6px}
+.lg-mynotes .lg-label{margin:0 0 4px 0}
+.lg-rules{height:128px;background:repeating-linear-gradient(to bottom,transparent 0,transparent 31px,#cbd5e1 31px,#cbd5e1 32px)}
 .lg-fill{display:inline-block;min-width:118px;border-bottom:1.6px solid #1f2937;margin:0 3px;padding:0 6px;color:#c8102e;font-weight:800;text-align:center;line-height:1.25}
 .lg-ans{color:#c8102e;font-weight:700;margin:6px 0 18px 0}
 .lg-ans.lg-ans-q{padding-left:32px}
@@ -294,7 +304,21 @@
     let targetDone = false, titleSeen = false, afterTitle = false, lastQ = null;
     const groupSrc = g => g.type === 'text' || g.type === 'steps' ? g.lines.join('\n') : g.type === 'tryit' ? `${g.head}\n${g.lines.join('\n')}` : g.type === 'table' ? g.rows.join('\n')
       : g.type === 'image' ? `[IMAGE: ${g.desc}]` : g.type === 'title' ? `[TITLE: ${g.text}]` : g.type === 'subtitle' ? `[SUBTITLE: ${g.text}]`
-      : g.type === 'h2' ? `[[SECTION]] ${g.text}` : g.type === 'h3' ? `[[SUB]] ${g.text}` : g.type === 'box' ? g.lines.join('\n') : '';
+      : g.type === 'h2' ? `[[SECTION]] ${g.text}` : g.type === 'h3' ? `[[SUB]] ${g.text}` : g.type === 'box' || g.type === 'vocab' ? g.lines.join('\n') : '';
+    // Guided Notes: "**Term:** definition. Example: …" lines under Key Vocabulary → one table.
+    const TERM_RE = /^\*\*([^*]{1,40}?):?\*\*:?\s+\S/;
+    if (type === 'notes') {
+      for (let gi = 0; gi < groups.length; gi++) {
+        const h = groups[gi];
+        const ht = h.type === 'subtitle' || h.type === 'h2' || h.type === 'h3' ? strip(h.text) : h.type === 'text' && h.lines.length === 1 ? strip(h.lines[0]) : '';
+        if (!/^(key )?vocabulary:?$/i.test(ht)) continue;
+        let j = gi + 1, rows = [];
+        while (groups[j] && groups[j].type === 'text' && groups[j].lines.every(l => TERM_RE.test(l))) { rows = rows.concat(groups[j].lines); j++; }
+        if (rows.length >= 2) groups.splice(gi + 1, j - gi - 1, { type: 'vocab', lines: rows });
+      }
+    }
+    const hasNameLine = groups.some(g => g.type === 'text' && g.lines.some(l => /^name\b/i.test(strip(l))));
+
     // Guided Notes: the teacher's key is the same pages again with the answers written in the blanks.
     let keyCopy = false, tryAll = [], tryMap = {};
     FILL = null;
@@ -356,6 +380,10 @@
         if (g.keyCopy) { keyCopy = true; targetDone = false; }
         section = '';
       }
+      if (g.type === 'title' && type === 'notes' && !titleSeen && !hasNameLine) {
+        blocks.push({ kind: 'namerow', keepNext: true, html: `<div class="lg-namerow"><span>Name:<span class="lg-blank" style="width:250px"></span></span><span>Date:<span class="lg-blank" style="width:110px"></span></span><span>Period:<span class="lg-blank" style="width:60px"></span></span></div>` });
+      }
+      if (g.type === 'title' && titleSeen && !studentPart) { const pb = blocks[blocks.length - 1]; if (pb && pb.kind === 'page') pb.keyStart = true; }
       if (g.type === 'title') { titleSeen = true; blocks.push({ kind: 'title', html: `<h1 class="lg-title">${inline(g.text)}</h1>`, keepNext: true }); return; }
       if (g.type === 'subtitle') {
         // A real subtitle sits right under the title; any other [SUBTITLE] names a section.
@@ -398,6 +426,20 @@
         return;
       }
       if (g.type === 'table') { blocks.push({ kind: 'table', html: tableHtml(g.rows) }); return; }
+      if (g.type === 'vocab') {
+        const rows = g.lines.map(l => {
+          const m = l.match(/^\*\*([^*]+?):?\*\*:?\s*(.*)$/);
+          let def = m[2], ex = '';
+          const e = def.match(/^(.*?)\s*Examples?:\s*(.*)$/i);
+          if (e) { def = e[1]; ex = e[2]; }
+          return { term: m[1].replace(/:$/, ''), def, ex };
+        });
+        const hasEx = rows.some(r => r.ex);
+        const head = `<tr><th style="width:${hasEx ? 22 : 28}%">Term</th><th>Definition</th>${hasEx ? '<th style="width:30%">Example</th>' : ''}</tr>`;
+        const body = rows.map(r => `<tr><td class="lg-term">${inline(r.term)}</td><td>${inline(r.def)}</td>${hasEx ? `<td>${inline(r.ex)}</td>` : ''}</tr>`).join('');
+        blocks.push({ kind: 'vocab', html: `<table class="lg-vocab"><tbody>${head}${body}</tbody></table>` });
+        return;
+      }
 
       // Text group
       let ls = g.lines.slice();
@@ -506,6 +548,11 @@
       const a = blocks[b].keyCopy && tryMap[blocks[b].num];
       blocks.splice(j + 1, 0, a ? { ...ansBlock(a, true), src: blocks[b].src }
         : { kind: 'space', html: `<div class="lg-space" style="height:${mc ? SPACE_MC : SPACE_OPEN}px"></div>`, src: blocks[b].src });
+    }
+    if (type === 'notes') {
+      const ks = blocks.findIndex(b => b.keyStart);
+      const at = ks >= 0 ? ks : blocks.length;
+      blocks.splice(at, 0, { kind: 'mynotes', optional: true, html: `<div class="lg-mynotes"><div class="lg-label">My Notes &amp; Questions</div><div class="lg-rules"></div></div>` });
     }
     FILL = null;
     return blocks;
@@ -626,6 +673,13 @@
           const h = slot.offsetHeight, nh = h - (cur.offsetHeight - CONTENT_H) - 2;
           if (nh >= h * 0.55) { slot.style.height = nh + 'px'; slot.style.width = Math.round(slot.offsetWidth * nh / h) + 'px'; }
         }
+      }
+      // Optional box (My Notes): fewer writing lines when the page is nearly full, left out below 2 lines.
+      if (!fits() && unit.every(u => u.optional)) {
+        const r = nodes.map(n => n.querySelector('.lg-rules')).find(Boolean);
+        if (r) { const nh = Math.floor((r.offsetHeight - (cur.offsetHeight - CONTENT_H)) / 32) * 32; if (nh >= 64) r.style.height = nh + 'px'; }
+        if (!fits()) nodes.forEach(n => n.remove());
+        k = j + 1; continue;
       }
       if (!fits() && cur.childElementCount > nodes.length) {
         nodes.forEach(n => n.querySelectorAll('.lg-figslot').forEach(sl => { sl.style.height = ''; sl.style.width = ''; }));
