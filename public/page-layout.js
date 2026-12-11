@@ -675,7 +675,7 @@
     const handleGroup = (g, gi) => {
       // Lesson Plan: phases run on one after another (a teacher reads it straight through);
       // the text's --PAGE-- marks only left each phase alone on a half-empty page.
-      if (g.type === 'page') { if (type !== 'lessonplan') blocks.push({ kind: 'page' }); return; }
+      if (g.type === 'page') { if (type !== 'lessonplan' && type !== 'lesson') blocks.push({ kind: 'page' }); return; }
       if (g.type !== 'text' && g.type !== 'image' && g.type !== 'diagram') { lastQ = null; bareQ = false; }
       const wasAfterTitle = afterTitle;
       afterTitle = g.type === 'title';
