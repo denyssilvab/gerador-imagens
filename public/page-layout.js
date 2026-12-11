@@ -123,7 +123,7 @@
   // "Result: When both ..." → bold "Result:" (label of at most 4 words).
   function withLead(s) {
     const m = s.match(/^((?:[A-Z][\w'’()-]*)(?: [\w'’()-]+){0,3}:)(\s+.+)$/);
-    if (m && !/^\d/.test(m[1])) return `<span class="lg-lead">${inline(m[1])}</span>${inline(m[2])}`;
+    if (m && !/^\d/.test(m[1]) && !/__/.test(m[1])) return `<span class="lg-lead">${inline(m[1])}</span>${inline(m[2])}`;
     return inline(s);
   }
   const strip = s => s.replace(/\*\*/g, '').trim();
