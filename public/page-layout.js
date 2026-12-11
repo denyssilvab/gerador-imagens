@@ -397,15 +397,15 @@
 
     // A document whose title is written as plain lines ("Worksheet" + the lesson name).
     const DOC_NAME = /^(worksheet|guided notes|exit ticket|answer key|lesson plan)\b.{0,40}$/i;
-    if (!groups.some(g => g.type === 'title')) {
+    {
       const fi = groups.findIndex(g => g.type !== 'page');
       const g0 = groups[fi];
-      if (g0 && g0.type === 'text' && DOC_NAME.test(strip(g0.lines[0]))) {
+      if (g0 && g0.type === 'text' && DOC_NAME.test(strip(g0.lines[0])) && !/answer key/i.test(g0.lines[0])) {
         const add = [{ type: 'title', text: strip(g0.lines[0]) }];
         let rest = g0.lines.slice(1);
         if (rest.length && rest[0].length <= 70 && !/[.?!]$/.test(rest[0]) && !/^\d+[.)]\s/.test(rest[0])) { add.push({ type: 'subtitle', text: strip(rest[0]) }); rest = rest.slice(1); }
         groups.splice(fi, 1, ...add, ...(rest.length ? [{ type: 'text', lines: rest }] : []));
-      } else if (opts.title) {
+      } else if (opts.title && !groups.some(g => g.type === 'title')) {
         const add = [{ type: 'title', text: opts.title }];
         if (opts.subtitle) add.push({ type: 'subtitle', text: opts.subtitle });
         groups.splice(Math.max(fi, 0), 0, ...add);
@@ -560,13 +560,21 @@
     // Worksheet (answers from its Answer Key text) and Exit Ticket (answers on its own key page):
     // the key is the student pages again, each item followed by its answer in red.
     let keyMode = false;
-    if (!opts.noKey && (type === 'exitticket' || (type === 'practice' && opts.keyText))) {
+    // A Worksheet may also carry its answers pasted at the end, after an "Answer Key" line.
+    const KEY_HEAD = g => g.type === 'title' || g.type === 'subtitle' ? /answer key/i.test(g.text)
+      : g.type === 'text' && /^answer key:?$/i.test(strip(g.lines[0]));
+    const pastedKey = type === 'practice' && groups.findIndex((g, k) => k > 0 && KEY_HEAD(g));
+    if (!opts.noKey && (type === 'exitticket' || (type === 'practice' && (opts.keyText || pastedKey > 0)))) {
       const tFound = groups.findIndex(g => g.type === 'title');
       const firstT = Math.max(0, tFound);
       let ki = groups.length, keyLines = [];
       if (type === 'exitticket') {
         ki = tFound < 0 ? -1 : groups.findIndex((g, k) => k > firstT && g.type === 'title' && /answer key/i.test(g.text));
         if (ki > 0) keyLines = groups.slice(ki + 1).map(groupSrc).join('\n').split('\n');
+      } else if (pastedKey > firstT) {
+        ki = pastedKey;
+        const kg = groups[ki];
+        keyLines = (kg.type === 'text' ? kg.lines.slice(1) : []).concat(groups.slice(ki + 1).map(groupSrc).join('\n').split('\n'));
       } else keyLines = String(opts.keyText).replace(/\r/g, '').split('\n');
       const map = {}, tail = [];
       let cur = 0;
