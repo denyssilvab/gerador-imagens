@@ -125,6 +125,12 @@
 .lg-ld td.lg-ld-ul{border-bottom:1.6px solid #1f2937}
 .lg-ld td.lg-ld-q{color:inherit}
 .lg-ld .lg-ld-m{position:absolute;left:-10px;top:0}
+.lg-pv td{min-width:44px;font-size:17px;font-variant-numeric:tabular-nums}
+.lg-pv td.lg-pv-pt{min-width:14px;padding:6px 2px;font-weight:800}
+.lg-pv td.lg-pv-op{border:none;background:none;min-width:22px;padding:6px 4px;font-weight:800}
+.lg-pv tr.lg-pv-sum td{border-top:3px solid #1f2937}
+.lg-pv td .lg-pv-z{display:inline-block;min-width:16px;border:1.5px dashed #6b7280;border-radius:4px;color:#6b7280;padding:0 3px;line-height:1.2}
+.lg-pv tr.lg-pv-carry td{font-size:12px;color:#6b7280;border-top:none;border-left:none;border-right:none;padding:0 4px;height:14px}
 .lg-pre{font-family:Menlo,Consolas,monospace;font-size:14px;line-height:1.35;white-space:pre;margin:4px 0}
 .lg-ratiotable td{min-width:58px;height:24px}
 .lg-fill{display:inline-block;min-width:118px;border-bottom:1.6px solid #1f2937;margin:0 3px;padding:0 6px;color:#c8102e;font-weight:400;text-align:center;line-height:1.25}
@@ -1023,6 +1029,64 @@
     return `<div class="lg-diagram"><table class="lg-ld"><tbody>${html}</tbody></table></div>`;
   }
 
+  // Place-value chart of a column addition or subtraction ("3.4 + 1.75", "30 − 12.68") or of one
+  // number ("0.482"), worked by the code: decimal points in one column, placeholder zeros in dashed
+  // boxes, the regrouped 1s of an addition above, the answer row. Options: "answer: blank", "zeros: no".
+  const PV_NAMES = { 3: 'Thousands', 2: 'Hundreds', 1: 'Tens', 0: 'Ones', '-1': 'Tenths', '-2': 'Hundredths', '-3': 'Thousandths', '-4': 'Ten-thousandths' };
+  function placeValue(parts) {
+    let expr = '', blank = false, zeros = true;
+    parts.forEach(p => {
+      const o = p.match(/^(answer|sum|difference|zeros?|placeholders?)\s*:\s*(.*)$/i);
+      if (o) { if (/^(answer|sum|difference)/i.test(o[1])) blank = /blank|hide|hidden|empty|no|\?/i.test(o[2]); else zeros = !/^(no|none|hide|false)/i.test(o[2].trim()); return; }
+      if (/\d/.test(p)) expr = p;
+    });
+    expr = expr.replace(/\$/g, '').replace(/,(?=\d{3}\b)/g, '').replace(/\s+/g, ' ').trim();
+    const m = expr.match(/^(\d*\.?\d+)\s*(?:([+\-−–])\s*(\d*\.?\d+))?$/);
+    if (!m) return null;
+    const nums = m[3] ? [m[1], m[3]] : [m[1]];
+    const op = m[2] ? (m[2] === '+' ? '+' : '−') : '';
+    const dec = Math.max(...nums.map(x => (x.split('.')[1] || '').length));
+    if (dec > 4) return null;
+    const scaled = nums.map(x => { const [w, f = ''] = x.split('.'); return BigInt((w || '0') + f.padEnd(dec, '0')); });
+    let res = null;
+    if (op) { res = op === '+' ? scaled[0] + scaled[1] : scaled[0] - scaled[1]; if (res < 0n) return null; }
+    const toDigits = v => { const s = v.toString().padStart(dec + 1, '0'); return { w: s.slice(0, s.length - dec), f: s.slice(s.length - dec) }; };
+    const rows = nums.map((x, i) => { const [w, f = ''] = x.split('.'); return { w: (w || '0').replace(/^0+(?=\d)/, ''), f, given: f.length, op: i ? op : '' }; });
+    const ansD = res != null ? toDigits(res) : null;
+    const intLen = Math.max(...rows.map(r => r.w.length), ansD ? ansD.w.length : 1);
+    if (intLen > 4) return null;
+    // Regrouped 1s of an addition, by place (index from the right of the whole row).
+    const carries = {};
+    if (op === '+') {
+      const a = rows[0], b = rows[1], len = intLen + dec;
+      const da = (a.w.padStart(intLen, '0') + a.f.padEnd(dec, '0')), db = (b.w.padStart(intLen, '0') + b.f.padEnd(dec, '0'));
+      let c = 0;
+      for (let k = len - 1; k >= 0; k--) { const t = +da[k] + +db[k] + c; c = t >= 10 ? 1 : 0; if (c && k > 0) carries[k - 1] = 1; }
+    }
+    return { kind: 'placevalue', rows, ans: ansD, intLen, dec, op, blank, zeros, carries, nums };
+  }
+  function placeValueHtml(P) {
+    const places = [];
+    for (let k = P.intLen - 1; k >= 0; k--) places.push(k);
+    const decPlaces = []; for (let k = 1; k <= P.dec; k++) decPlaces.push(-k);
+    const head = `<tr class="lg-headrow"><td class="lg-pv-op"></td>${places.map(k => `<td>${PV_NAMES[k]}</td>`).join('')}${P.dec ? `<td class="lg-pv-pt">.</td>${decPlaces.map(k => `<td>${PV_NAMES[k]}</td>`).join('')}` : ''}</tr>`;
+    let carry = '';
+    if (Object.keys(P.carries).length && !P.blank) carry = `<tr class="lg-pv-carry"><td class="lg-pv-op"></td>${[...places.map((_, i) => i), ...(P.dec ? ['pt'] : []), ...decPlaces.map((_, i) => P.intLen + i)].map(i => i === 'pt' ? '<td class="lg-pv-pt"></td>' : `<td>${P.carries[i] ? '1' : ''}</td>`).join('')}</tr>`;
+    const row = (w, f, given, opSym, cls) => {
+      const wd = w.padStart(P.intLen, ' ');
+      const cells = places.map((_, i) => `<td>${wd[i] === ' ' ? '' : wd[i]}</td>`).join('');
+      const fd = decPlaces.map((_, i) => {
+        if (i < f.length) return `<td>${f[i]}</td>`;
+        return `<td>${P.zeros && given != null ? '<span class="lg-pv-z">0</span>' : ''}</td>`;
+      }).join('');
+      return `<tr${cls ? ` class="${cls}"` : ''}><td class="lg-pv-op">${opSym || ''}</td>${cells}${P.dec ? `<td class="lg-pv-pt">${given === 0 && !P.zeros ? '' : '.'}</td>${fd}` : ''}</tr>`;
+    };
+    let body = head + carry + P.rows.map(r => row(r.w, r.f, r.given, r.op)).join('');
+    if (P.ans) body += P.blank ? `<tr class="lg-pv-sum"><td class="lg-pv-op"></td>${places.map(() => '<td></td>').join('')}${P.dec ? `<td class="lg-pv-pt">.</td>${decPlaces.map(() => '<td></td>').join('')}` : ''}</tr>`
+      : row(P.ans.w, P.ans.f, null, '', 'lg-pv-sum');
+    return `<div class="lg-tablewrap"><table class="lg-table lg-pv"><tbody>${body}</tbody></table></div>`;
+  }
+
   function parseDiagram(spec) {
     const parts = dgSplit(spec);
     const kind = (parts.shift() || '').toLowerCase().replace(/[\s_-]/g, '');
@@ -1074,6 +1138,7 @@
       if (!rows.length || rows.length > 4 || rows.some(r => !r || r.n < 1 || r.n > 20)) return null;
       return { kind: 'counters', rows };
     }
+    if (kind === 'placevalue' || kind === 'placevaluechart' || kind === 'columnaddition' || kind === 'columnsubtraction' || kind === 'column') return placeValue(parts);
     if (kind === 'longdivision' || kind === 'longdiv' || kind === 'division') {
       const d = longDiv(parts);
       if (d) return d;
@@ -1091,6 +1156,7 @@
     const d = parseDiagram(spec);
     if (!d) return null;
     if (d.kind === 'longdiv') return longDivHtml(d);
+    if (d.kind === 'placevalue') return placeValueHtml(d);
     if (d.kind === 'ratiotable') {
       const body = d.rows.map(r => `<tr><td class="lg-rowhead">${inline(r.label)}</td>${r.vals.map(v => `<td>${esc(dgShow(v))}</td>`).join('')}</tr>`).join('');
       return `<div class="lg-tablewrap"><table class="lg-table lg-ratiotable"><tbody>${body}</tbody></table></div>`;
@@ -1232,6 +1298,7 @@
       return `A horizontal number line with arrows at both ends and exactly ${d.ticks.length} evenly spaced tick marks labeled, from left to right, ${d.ticks.map(q).join(', ')}.` +
         (d.points.length ? ` Solid dots at ${d.points.map(p => (p.name ? `${p.name} = ` : '') + p.v).join(', ')}, each labeled with its letter above.` : '') + ' No other text.';
     }
+    if (d.kind === 'placevalue') return `A place-value chart table for ${d.nums.join(` ${d.op} `)}, decimal points lined up in one column, thin black borders. No other text.`;
     if (d.kind === 'longdiv') return `A long division layout (US style, divisor ${d.d} to the left of the division bracket, dividend ${d.chars.join('')} under it${d.blankQ ? ', quotient left empty' : ''}), digits in neat columns. No other text.`;
     const more = moreText(d);
     if (more) return more;
