@@ -1113,6 +1113,16 @@
           if (nh >= h * 0.55) { slot.style.height = nh + 'px'; slot.style.width = Math.round(slot.offsetWidth * nh / h) + 'px'; }
         }
       }
+      // An answer space at the bottom of the page that almost fits is made shorter (down to 55%)
+      // instead of sending its item to the next page.
+      if (!fits() && cur.childElementCount > nodes.length) {
+        const last = nodes[nodes.length - 1];
+        const sp = last && (last.classList.contains('lg-space') ? last : last.querySelector('.lg-space'));
+        if (sp) {
+          const h = sp.offsetHeight, nh = h - (cur.offsetHeight - CONTENT_H) - 2;
+          if (nh >= h * 0.55) sp.style.height = nh + 'px';
+        }
+      }
       // Optional box (My Notes): fewer writing lines when the page is nearly full, left out below 2 lines.
       if (!fits() && unit.every(u => u.optional)) {
         const r = nodes.map(n => n.querySelector('.lg-rules')).find(Boolean);
