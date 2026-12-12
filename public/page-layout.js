@@ -722,6 +722,7 @@
           // last card never ends up alone on a page of its own.
           const nx = groups[gi + 1];
           if (nx && nx.type === 'box' && nx.card) bb.keepNext = true;
+          bb.card = true;
         }
         blocks.push(bb);
         return;
@@ -903,6 +904,7 @@
       return parse(text, { ...opts, noKey: true });
     }
     blocks.keyMerged = keyMode;
+    blocks.flowSplit = type === 'lesson';
     return blocks;
   }
 
@@ -997,10 +999,10 @@
       const unit = [b];
       let j = k;
       while (blocks[j] && blocks[j].keepNext && blocks[j + 1] && blocks[j + 1].kind !== 'page') { unit.push(blocks[j + 1]); j++; }
-      const place = (page) => {
+      const place = (page, list = unit) => {
         let boxes = page.querySelectorAll('.lg-box').length;
         const nodes = [];
-        unit.forEach(u => {
+        list.forEach(u => {
           // Decorative picture: one per page, MAX_DECO per document.
           if (u.deco && (page.querySelector('.lg-deco') || decoTotal() >= MAX_DECO)) return;
           let html = u.html;
@@ -1032,6 +1034,24 @@
       if (!fits() && cur.childElementCount > nodes.length) {
         nodes.forEach(n => n.querySelectorAll('.lg-figslot').forEach(sl => { sl.style.height = ''; sl.style.width = ''; }));
         nodes.forEach(n => n.remove());
+        // Flowing documents: a long chain that would leave much of this page empty is cut at a
+        // safe point (never right after a heading, a picture or a lead-in line, never leaving one card alone).
+        if (blocks.flowSplit && unit.length > 1 && CONTENT_H - cur.offsetHeight > CONTENT_H * 0.2) {
+          const safeCut = m => {
+            const a = unit[m - 1], b2 = unit[m];
+            if (/^(lg-h2|lg-h3|title|subtitle|deco)$/.test(a.kind) || /:\s*(<\/[^>]+>\s*)*$/.test(a.html.replace(/<\/div>\s*$/, '').trim())) return false;
+            if (!unit.slice(0, m).some(u => !/^(lg-h2|lg-h3|title|subtitle|deco)$/.test(u.kind))) return false;
+            if (a.card && b2.card) { let c = 0; for (let x = m; x < unit.length && unit[x].card; x++) c++; if (c < 2) return false; }
+            return true;
+          };
+          let cut = 0;
+          for (let m = unit.length - 1; m >= 1 && !cut; m--) {
+            if (!safeCut(m)) continue;
+            const part = place(cur, unit.slice(0, m));
+            if (fits()) cut = m; else part.forEach(n => n.remove());
+          }
+          if (cut) { markFirst(cur); k += cut; continue; }
+        }
         newPage();
         nodes = place(cur);
         markFirst(cur);
