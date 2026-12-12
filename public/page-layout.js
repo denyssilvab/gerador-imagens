@@ -1031,24 +1031,48 @@
     } else if (d.kind === 'doubleline') {
       const labW = Math.max(...d.rows.map(r => dgTextW(r.label))) + 16;
       const n = d.rows[0].vals.length;
-      const x0 = labW + 18, x1 = DG_W - 30, dx = (x1 - x0) / (n - 1);
-      const yA = 34, yB = 104;
+      // Crowded labels: use the whole text width, then a smaller font, then stagger every other label.
+      const widest = px => Math.max(...d.rows.flatMap(r => r.vals.map(v => v ? dgTextW(dgShow(v), px) : 0)));
+      let W = DG_W, size = 15;
+      const dxFor = w => (w - 30 - (labW + 18)) / (n - 1);
+      if (widest(15) > dxFor(W) - 6) W = CONTENT_W;
+      while (size > 12 && widest(size) > dxFor(W) - 6) size--;
+      const x0 = labW + 18, x1 = W - 30, dx = (x1 - x0) / (n - 1);
+      const rowW = r => Math.max(...r.vals.map(v => v ? dgTextW(dgShow(v), size) : 0));
+      const stA = rowW(d.rows[0]) > dx - 6, stB = rowW(d.rows[1]) > dx - 6, stagger = stA || stB;
+      const yA = stA ? 50 : 34, yB = yA + 70;
+      // Ticks are evenly spaced; where the values are not (0, 10, 20, 30, 100), the gap gets a break mark.
+      const numRow = d.rows.map(r => r.vals.map(v => dgNum(String(v).replace(/[$%,\s]/g, '')))).find(a => a.every(isFinite));
+      const breaks = [];
+      if (numRow && numRow.every((v, k) => !k || v > numRow[k - 1])) {
+        const steps = numRow.slice(1).map((v, k) => v - numRow[k]);
+        const unit = Math.min(...steps);
+        steps.forEach((st, k) => { if (st > unit * 1.001) breaks.push(k); });
+      }
       let body = '';
-      [[yA, d.rows[0], -14], [yB, d.rows[1], 28]].forEach(([y, r, off]) => {
+      [[yA, d.rows[0], -14, stA ? -16 : 0], [yB, d.rows[1], 28, stB ? 16 : 0]].forEach(([y, r, off, alt]) => {
         body += dgT(labW - 6, y + 5, r.label, { anchor: 'end', weight: 700 });
         body += `<line x1="${x0 - 14}" y1="${y}" x2="${x1 + 16}" y2="${y}" stroke="${DG_INK}" stroke-width="1.8"/>`;
         body += `<path d="M${x1 + 22} ${y} l-9 -5 v10 z" fill="${DG_INK}"/>`;
+        breaks.forEach(k => {
+          const xm = x0 + (k + 0.5) * dx;
+          body += `<rect x="${xm - 4}" y="${y - 3}" width="8" height="6" fill="#fff"/>` +
+            `<line x1="${xm - 7}" y1="${y + 7}" x2="${xm - 1}" y2="${y - 7}" stroke="${DG_INK}" stroke-width="1.8"/>` +
+            `<line x1="${xm + 1}" y1="${y + 7}" x2="${xm + 7}" y2="${y - 7}" stroke="${DG_INK}" stroke-width="1.8"/>`;
+        });
         r.vals.forEach((v, k) => {
           const x = x0 + k * dx;
           body += `<line x1="${x}" y1="${y - 8}" x2="${x}" y2="${y + 8}" stroke="${DG_INK}" stroke-width="1.8"/>`;
-          if (v) body += dgT(x, y + off, v);
+          if (v) body += dgT(x, y + off + (k % 2 ? alt : 0), v, { size });
         });
       });
       if (d.hi >= 1 && d.hi <= n) {
         const x = x0 + (d.hi - 1) * dx;
-        body += `<rect x="${x - 22}" y="${yA - 34}" width="44" height="${yB - yA + 70}" rx="8" fill="none" stroke="${BLUE}" stroke-width="2"/>`;
+        const rw = Math.max(26, Math.min(44, widest(size) + 8, stagger ? 2 * dx - 8 : 44));
+        const top = yA - 34 - (stA ? 16 : 0), bot = yB + 36 + (stB ? 16 : 0);
+        body += `<rect x="${x - rw / 2}" y="${top}" width="${rw}" height="${bot - top}" rx="8" fill="none" stroke="${BLUE}" stroke-width="2"/>`;
       }
-      svg = dgSvg(yB + 42, body);
+      svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${Math.ceil(yB + 42 + (stB ? 16 : 0))}" viewBox="0 0 ${W} ${Math.ceil(yB + 42 + (stB ? 16 : 0))}">${body}</svg>`;
     } else if (d.kind === 'numberline') {
       const n = d.ticks.length;
       const x0 = 34, x1 = DG_W - 34, dx = (x1 - x0) / (n - 1), y = 44;

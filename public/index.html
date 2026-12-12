@@ -7678,11 +7678,55 @@ function _planContextIssues(plan, exit) {
   return out;
 }
 
+// The same Example / Case in the Lesson Guide and the Guided Notes must tell the same problem:
+// every dollar amount the Guide's version uses is also in the Notes' version (or in
+// the Notes' answer key, where the blanks' answers are). Catches a fix made in one file only.
+function _exampleSections(text) {
+  const out = {};
+  let key = null;
+  String(text || '').split('\n').forEach(l => {
+    const h = l.match(/^\s*(?:#+\s*)?\**\s*(Example|Case)\s+(\d+)\b/i);
+    if (h) { key = `${h[1][0].toUpperCase()}${h[1].slice(1).toLowerCase()} ${h[2]}`; out[key] = out[key] || ''; }
+    else if (/^\s*(\[(SUBTITLE|TITLE):|\[\[|#)/i.test(l)) key = null;
+    if (key) out[key] += l + '\n';
+  });
+  return out;
+}
+function _moneySet(text) {
+  const s = new Set();
+  for (const m of String(text || '').matchAll(/\$\s?(\d[\d,]*(?:\.\d+)?)/g)) s.add('$' + Number(m[1].replace(/,/g, '')).toFixed(2));
+  return s;
+}
+function _guideNotesExampleIssues(guide, notes) {
+  if (!guide || !notes) return [];
+  const gKey = guide.search(/\[TITLE:[^\]]*answer key/i), nKey = notes.search(/\[TITLE:[^\]]*answer key/i);
+  const g = _exampleSections(gKey > 0 ? guide.slice(0, gKey) : guide);
+  const n = _exampleSections(nKey > 0 ? notes.slice(0, nKey) : notes);
+  const keyVals = _moneySet(nKey > 0 ? notes.slice(nKey) : '');
+  const out = [];
+  Object.keys(g).forEach(k => {
+    if (!n[k]) return;
+    const nv = _moneySet(n[k]);
+    if (nv.size < 2) return;
+    const miss = [..._moneySet(g[k])].filter(v => !nv.has(v) && !keyVals.has(v));
+    if (miss.length) out.push(`HARD: Lesson Guide | ${k} | it uses ${miss.join(', ')}, which the Guided Notes' ${k} never uses: the two files must tell the same problem with the same numbers (fix the one that is wrong)`);
+  });
+  return out;
+}
+
+// New HARD findings of the code checks that the last round's fixes brought in (that round is
+// not followed by another audit, so the code checks look once more at the fixed text).
+function _postAuditHard(before, after, types) {
+  const had = new Set(_autoChecks(before, types));
+  return _autoChecks(after, types).filter(l => l.startsWith('HARD:') && !had.has(l)).map(l => l.slice(5).trim());
+}
+
 function _autoChecks(files, types) {
   const lines = [];
   if (files.lessonplan && types.includes('lessonplan')) {
     lines.push(..._planTimingIssues(files.lessonplan), ..._planGuideRefIssues(files.lessonplan, files.lesson), ..._planContextIssues(files.lessonplan, files.exitticket));
   }
+  if (files.lesson && files.notes && types.includes('lesson') && types.includes('notes')) lines.push(..._guideNotesExampleIssues(files.lesson, files.notes));
   types.forEach(t => { if (files[t]) lines.push(..._arithIssues(REVIEW_TYPE_LABELS[t], files[t])); });
   if (files.practice && files.answerkey) {
     const ws = _itemCount(files.practice), ak = _itemCount(files.answerkey);
@@ -7783,6 +7827,7 @@ async function _runAudit(lessonSpec, types, disc, grade) {
     const p = _parseAuditOutput(raw);
     console.info(`[auditoria] rodada ${round}: ${p.status}, ${p.issues.length} problema(s)`, p.issues, auto);
     if (p.status === 'pass') { result = { status: 'pass', rounds: round, fixes, issues: [] }; break; }
+    const before = { ...files };
     const { changed, failed } = _applyAuditEdits(files, p.edits);
     changed.forEach(t => changedAll.add(t));
     fixes += p.issues.length;
@@ -7790,8 +7835,11 @@ async function _runAudit(lessonSpec, types, disc, grade) {
     if (failed.length) console.warn('[auditoria] correções que não encaixaram:', failed);
     if (round === AUDIT_MAX_ROUNDS || (!changed.length && p.status !== 'unknown')) {
       // Last round found problems and every fix went in: fixed, just not checked again.
-      const unchecked = !!changed.length && !failed.length && p.status !== 'unknown';
-      result = { status: 'attention', rounds: round, fixes, unchecked, issues: p.issues.length ? p.issues : ['A auditoria não conseguiu aplicar as correções.'] };
+      let unchecked = !!changed.length && !failed.length && p.status !== 'unknown';
+      const issues = p.issues.length ? p.issues : ['A auditoria não conseguiu aplicar as correções.'];
+      const fresh = changed.length ? _postAuditHard(before, files, types) : [];
+      if (fresh.length) { unchecked = false; issues.unshift(...fresh.map(f => `Conferência automática depois da última correção: ${f}`)); }
+      result = { status: 'attention', rounds: round, fixes, unchecked, issues };
       break;
     }
   }
@@ -16374,14 +16422,18 @@ function _applyBatchResults(job, step, results) {
       const prev = L.audit || { fixes: 0, changed: [] };
       console.info(`[auditoria lote] Lesson ${L.num} rodada ${step.round}: ${p.status}, ${p.issues.length} problema(s)`, p.issues);
       if (p.status === 'pass') { L.audit = { ...prev, round: step.round }; _finishBatchAudit(job, L, { status: 'pass', rounds: step.round, issues: [] }); continue; }
-      const { files } = _batchAuditFiles(job, L);
+      const { files, types: aTypes } = _batchAuditFiles(job, L);
+      const before = { ...files };
       const { changed, failed } = _applyAuditEdits(files, p.edits);
       changed.forEach(t => { L.reviewed[t] = files[t]; });
       if (failed.length) console.warn(`[auditoria lote] Lesson ${L.num}: correções que não encaixaram`, failed);
       L.audit = { ...prev, round: step.round, fixes: prev.fixes + p.issues.length, changed: [...new Set([...(prev.changed || []), ...changed])], issues: p.issues, earlier: [...(prev.earlier || []), ...p.issues] };
       if (step.round >= AUDIT_MAX_ROUNDS || (!changed.length && p.status !== 'unknown')) {
-        const unchecked = !!changed.length && !failed.length && p.status !== 'unknown';
-        _finishBatchAudit(job, L, { status: 'attention', rounds: step.round, unchecked, issues: p.issues.length ? p.issues : ['A auditoria não conseguiu aplicar as correções.'] });
+        let unchecked = !!changed.length && !failed.length && p.status !== 'unknown';
+        const issues = p.issues.length ? p.issues : ['A auditoria não conseguiu aplicar as correções.'];
+        const fresh = changed.length ? _postAuditHard(before, files, aTypes) : [];
+        if (fresh.length) { unchecked = false; issues.unshift(...fresh.map(f => `Conferência automática depois da última correção: ${f}`)); }
+        _finishBatchAudit(job, L, { status: 'attention', rounds: step.round, unchecked, issues });
       }
       continue;
     }
