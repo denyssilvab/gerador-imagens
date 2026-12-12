@@ -159,7 +159,7 @@
     const t = strip(line);
     if (/^\*\*[^*]+\*\*$/.test(line.trim()) && t.length <= 64) return true; // a bold line on its own is a heading
     if (!t || t.length > 64) return false;
-    if (/^(\d+\.|-|\*|•|\|)\s/.test(t)) return false;
+    if (/^(\d+\.|[a-hA-H][.)]|-|\*|•|\|)\s/.test(t)) return false; // a list line or a choice ("A. 6 feet")
     // Only numbers and signs ("10%   25%   50%", "3/4, 5/8"): choices or values, never a heading.
     if (!/[A-Za-z]{2,}/.test(t)) return false;
     if (/^example \d+/i.test(t)) return true;
@@ -1215,8 +1215,10 @@
           while (i < lines.length && !lines[i].trim()) i++;
           while (i < lines.length && lines[i].trim() && !/^\[box\]$/i.test(lines[i].trim()) && !/^--\s*PAGE/i.test(lines[i].trim())) { body.push(lines[i].trim()); i++; }
         }
-        if (body.length > 1) body[0] = body[0].replace(/^\*\*(.+)\*\*:?$/, '$1');
-        if (body.length) groups.push({ type: 'box', card: true, color: 'blue', label: body.length > 1 ? body[0] : '', lines: body.length > 1 ? body.slice(1) : body });
+        // The first line is the card's title, unless it is a step or list line like the ones after it.
+        const hasLab = body.length > 1 && !/^(\*\*\s*)?(step\s+\d+|\d+[.)]\s|[-*•]\s)/i.test(body[0]);
+        if (hasLab) body[0] = body[0].replace(/^\*\*(.+)\*\*:?$/, '$1');
+        if (body.length) groups.push({ type: 'box', card: true, color: 'blue', label: hasLab ? body[0] : '', lines: hasLab ? body.slice(1) : body });
         continue;
       }
       if (/^\[\/box\]$/i.test(t)) { i++; continue; } // a stray closing marker: not printed
