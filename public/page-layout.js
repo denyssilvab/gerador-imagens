@@ -1652,6 +1652,9 @@
       for (const raw of keyLines) {
         const l = raw.trim();
         if (tail.length || /^next steps\b/i.test(strip(l))) { if (l) tail.push(l); continue; }
+        // A figure the code can draw (a number line with the answer points) stays in the answer; others are dropped.
+        const dg = l.match(/^\[DIAGRAM:\s*(.*)\]$/i);
+        if (dg && cur && diagramHtml(dg[1])) { map[cur].push(l); continue; }
         if (!l || /^--\s*PAGE/i.test(l) || /^\[(TITLE|SUBTITLE|IMAGE|DIAGRAM)\b/i.test(l) || /^\[\[/.test(l)) continue;
         // "6." alone on its line (its answers a), b), c) below) also opens item 6.
         const m = l.match(/^\**(\d+)[.)]\**(?:\s+(.*))?$/);
@@ -1674,6 +1677,8 @@
     }
     // The answer itself (first line, and each "a) / b)" part) in red; the explanation after it in grey.
     const ansLine = (l, k) => {
+      const dg = l.match(/^\[DIAGRAM:\s*(.*)\]$/i);
+      if (dg) return diagramHtml(dg[1]) || '';
       const t = l.replace(/^[-*•]\s+/, '• ');
       const listed = /:$/.test(strip(ls0)) && /^[-*•]\s+/.test(l);
       // A line that states the answer ("Answer: 7 pieces", "The whole route is **1/2 mile**") is red too.
