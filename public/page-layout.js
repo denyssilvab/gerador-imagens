@@ -135,6 +135,7 @@
   const BARE = '\u2063'; // an item number with no words of its own (its figure comes first)
   function inline(s) {
     return esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      .replace(/\((−?-?\d+(?:[.\/]\d+)?),\s+(−?-?\d+(?:[.\/]\d+)?)\)/g, '<span style="white-space:nowrap">($1, $2)</span>')
       .replace(/_{4,}⟦(\d+)⟧([.,;:!?)"”']*)/g, (_, n, p) => `<span style="white-space:nowrap"><span class="lg-fill">${esc(FILL && FILL[n] || '')}</span>${p}</span>`)
       .replace(/_{4,}([.,;:!?)"”']*)/g, '<span style="white-space:nowrap"><span class="lg-blank"></span>$1</span>');
   }
@@ -255,7 +256,7 @@
         } else if (lab === 'line') line = /^(yes|true|on)$/i.test(r.rest.trim());
       });
       const ok = a => a && a.max > a.min && a.step > 0 && (a.max - a.min) / a.step <= 20 && Math.abs(Math.round((a.max - a.min) / a.step) * a.step - (a.max - a.min)) < 1e-9;
-      if (!ok(ax.x) || !ok(ax.y) || !points.length || points.length > 12) return null;
+      if (!ok(ax.x) || !ok(ax.y) || points.length > 12) return null;
       if (points.some(q => q.x < ax.x.min || q.x > ax.x.max || q.y < ax.y.min || q.y > ax.y.max)) return null;
       return { kind: 'graph', x: ax.x, y: ax.y, points, line };
     }
@@ -417,7 +418,7 @@
     }
     if (d.kind === 'graph') {
       return `A first-quadrant coordinate plane with light grey grid lines. Horizontal axis labeled "${d.x.label}", from ${d.x.min} to ${d.x.max}, labeled every ${d.x.step}. Vertical axis labeled "${d.y.label}", from ${d.y.min} to ${d.y.max}, labeled every ${d.y.step}. ` +
-        `Solid black dots at exactly ${d.points.map(q => `(${q.x}, ${q.y})`).join(', ')}, each labeled with its coordinates.` + (d.line ? ' A straight line joins the dots.' : ' No line joins the dots.') + ' No other text.';
+        (d.points.length ? `Solid black dots at exactly ${d.points.map(q => `(${q.x}, ${q.y})`).join(', ')}, each labeled with its coordinates.` + (d.line ? ' A straight line joins the dots.' : ' No line joins the dots.') : 'No points are plotted (an empty grid for the student).') + ' No other text.';
     }
     return `A table with ${d.rows.length} rows and ${d.rows[0].vals.length + 1} columns, thin black borders. ` +
       d.rows.map(r => `Row "${r.label}": ${r.vals.map(v => v ? v : 'empty cell').join(', ')}.`).join(' ');
