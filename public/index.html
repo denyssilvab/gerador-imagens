@@ -14155,6 +14155,10 @@ function _pagesFor(entries, sent) {
     const all = /to|through|-|–/.test(m[2]) && ns.length === 2 && ns[1] > ns[0] && ns[1] - ns[0] < 10 ? Array.from({ length: ns[1] - ns[0] + 1 }, (_, i) => ns[0] + i) : ns;
     all.forEach(n => named.push(new RegExp(`${kind.replace(' ', '\\s+')}\\s*${n}(?!\\d)`, 'i')));
   }
+  // A section named without a number ("the Try It problems", "Special Cases"): the pages holding its heading.
+  for (const m of sent.matchAll(/\b(try it|special cases|key concepts|examples applied|summary|the challenge|understanding the pattern|the standard method|synthesis and application)\b(?!\s*\d)/gi)) {
+    named.push(new RegExp(`(^|\\n)[#*\\s\\[]*(?:subtitle:\\s*)?${m[1].replace(/\s+/g, '\\s+')}\\b`, 'i'));
+  }
   if (named.length) {
     const hit = new Set();
     entries.forEach((e, i) => {
