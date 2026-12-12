@@ -1202,12 +1202,13 @@
       (f.tab ? `<div style="position:absolute;left:${PANEL.left + PANEL.radius + 8}px;top:${tabTop}px;height:${tabH}px;padding:0 22px;background:${BLUE};` +
         `border-radius:14px;color:#fff;font-family:'Nunito Sans',sans-serif;font-weight:800;font-size:17px;letter-spacing:0.3px;` +
         `line-height:${tabH}px;white-space:nowrap;">${f.tab.split(/\s*\|\s*/).map(esc).join('<span style="display:inline-block;width:1.5px;height:15px;background:#fff;vertical-align:-2px;margin:0 9px;"></span>')}</div>` : '') +
+      // The standard code keeps its own letters (6.RP.A.3.a, not 6.RP.A.3.A); the rest is upper case.
       `<div style="position:absolute;left:${PANEL.left + 6}px;right:40px;top:${PAGE_H - PANEL.bottom + 16}px;height:30px;` +
         `display:flex;align-items:center;gap:14px;font-family:'Nunito Sans',sans-serif;">` +
         (f.pageNum ? `<span style="font-size:22px;font-weight:900;color:#1f2937;min-width:22px;">${esc(f.pageNum)}</span>` : '') +
         (f.footLead ? `<span style="font-size:12.5px;font-weight:900;color:${BLUE};letter-spacing:0.6px;text-transform:uppercase;">${esc(f.footLead)}</span>` : '') +
         (f.footLead && f.footText ? `<span style="width:1.5px;height:16px;background:#6b7280;"></span>` : '') +
-        (f.footText ? `<span style="font-size:12.5px;font-weight:700;color:#374151;letter-spacing:0.5px;text-transform:uppercase;">${esc(f.footText)}</span>` : '') +
+        (f.footText ? `<span style="font-size:12.5px;font-weight:700;color:#374151;letter-spacing:0.5px;text-transform:uppercase;">${esc(f.footText).replace(/\b(\d+\.[A-Za-z]+(?:\.[A-Za-z0-9]+)+)/g, '<span style="text-transform:none">$1</span>')}</span>` : '') +
       `</div>`;
   }
 
