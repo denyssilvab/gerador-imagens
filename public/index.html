@@ -7714,6 +7714,48 @@ function _guideNotesExampleIssues(guide, notes) {
   return out;
 }
 
+// A Try It whose answer is printed in a figure the student already has: a [DIAGRAM] or a table
+// in the Guided Notes or the Lesson Guide pairs one of the Try It's numbers with its answer
+// (Example: a miles/kilometers line with 4 above 6.4, and Try It "4 miles … in kilometers").
+function _figRows(text) {
+  const sets = [];
+  const num = v => { const t = String(v).replace(/[$,%\s*]/g, ''); return /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : NaN; };
+  for (const m of String(text || '').matchAll(/\[DIAGRAM:\s*([\s\S]*?)\]/gi)) {
+    const rows = m[1].split('|').map(p => p.match(/^\s*([^:]+):\s*(.*)$/)).filter(r => r && /,/.test(r[2])).map(r => r[2].split(',').map(num));
+    if (rows.length >= 2) sets.push(rows);
+  }
+  let run = [];
+  const flush = () => { if (run.length >= 2) sets.push(run.map(l => l.split('|').map(c => c.trim()).filter((c, k, a) => !(k === 0 && c === '') && !(k === a.length - 1 && c === '')).slice(1).map(num))); run = []; };
+  String(text || '').split('\n').forEach(l => { if (/^\s*\|.*\|\s*$/.test(l) && !/^\s*\|[\s:|-]+\|\s*$/.test(l)) run.push(l); else if (!/^\s*\|[\s:|-]+\|\s*$/.test(l)) flush(); });
+  flush();
+  return sets;
+}
+function _tryItGiveawayIssues(notes, guide) {
+  if (!notes) return [];
+  const keyAt = notes.search(/\[TITLE:[^\]]*answer key/i);
+  if (keyAt < 0) return [];
+  const body = notes.slice(0, keyAt), key = notes.slice(keyAt);
+  const tAt = body.search(/^\s*(\[SUBTITLE:\s*)?(#+\s*)?\**try it\b/im);
+  const kAt = key.search(/^\s*\**try it\b/im);
+  if (tAt < 0 || kAt < 0) return [];
+  const qs = {}, ans = {};
+  body.slice(tAt).split('\n').slice(1).every(l => { if (/^\s*(\[SUBTITLE:|\[TITLE:|#)/.test(l)) return false; const m = l.match(/^\s*(\d+)[.)]\s+(.*)/); if (m) qs[m[1]] = m[2]; return true; });
+  key.slice(kAt).split('\n').slice(1).every(l => { if (/^\s*(\[SUBTITLE:|\[TITLE:|#)/.test(l)) return false; const m = l.match(/^\s*(\d+)[.)]\s+[^=]*=\s*\$?(\d[\d,]*(?:\.\d+)?)/); if (m && !(m[1] in ans)) ans[m[1]] = Number(m[2].replace(/,/g, '')); return true; });
+  const gKey = guide ? guide.search(/\[TITLE:[^\]]*answer key/i) : -1;
+  const sources = [['Guided Notes', body.slice(0, tAt)], ['Lesson Guide', guide ? (gKey > 0 ? guide.slice(0, gKey) : guide) : '']];
+  const out = [];
+  Object.keys(qs).forEach(n => {
+    const a = ans[n];
+    if (!isFinite(a)) return;
+    const given = new Set([...qs[n].matchAll(/\d[\d,]*(?:\.\d+)?/g)].map(m => Number(m[0].replace(/,/g, ''))).filter(v => v !== a));
+    for (const [doc, txt] of sources) {
+      const hit = _figRows(txt).some(rows => rows.some((r1, i) => rows.some((r2, j) => i !== j && r1.some((v, k) => given.has(v) && r2[k] === a))));
+      if (hit) { out.push(`HARD: Guided Notes | Try It ${n} | its answer (${a}) can be read off a figure or table in the ${doc}, which pairs one of its numbers with ${a}: change the Try It's numbers to a value no figure shows, and update the Notes key and the Lesson Plan`); break; }
+    }
+  });
+  return out;
+}
+
 // New HARD findings of the code checks that the last round's fixes brought in (that round is
 // not followed by another audit, so the code checks look once more at the fixed text).
 function _postAuditHard(before, after, types) {
@@ -7727,6 +7769,7 @@ function _autoChecks(files, types) {
     lines.push(..._planTimingIssues(files.lessonplan), ..._planGuideRefIssues(files.lessonplan, files.lesson), ..._planContextIssues(files.lessonplan, files.exitticket));
   }
   if (files.lesson && files.notes && types.includes('lesson') && types.includes('notes')) lines.push(..._guideNotesExampleIssues(files.lesson, files.notes));
+  if (files.notes && types.includes('notes')) lines.push(..._tryItGiveawayIssues(files.notes, files.lesson));
   types.forEach(t => { if (files[t]) lines.push(..._arithIssues(REVIEW_TYPE_LABELS[t], files[t])); });
   if (files.practice && files.answerkey) {
     const ws = _itemCount(files.practice), ak = _itemCount(files.answerkey);
