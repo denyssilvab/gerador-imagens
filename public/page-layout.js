@@ -1778,6 +1778,12 @@
         blocks.push({ kind: 'qpart', qpart: true, mc: isOptGroup(g), html: `<div class="lg-part">${linesHtml(ls)}</div>` });
         return;
       }
+      // A list numbered 1, 2, 3… right under a later item (a matching list inside item 4) belongs to that item.
+      if (lastQ && lastQ.num > 1 && ls.length >= 2 && ls.every((l, i) => +(l.match(Q_RE) || [])[1] === i + 1) &&
+          gi > 0 && groups[gi - 1].type !== 'page' && !isHeadingLine(ls[0])) {
+        blocks.push({ kind: 'qpart', qpart: true, html: `<div class="lg-part">${linesHtml(ls)}</div>` });
+        return;
+      }
       lastQ = null; bareQ = false;
       // Numbered items: one block per item, its number kept.
       const allNum = ls.every(l => Q_RE.test(l));
