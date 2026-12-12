@@ -1258,10 +1258,16 @@
       let body = `<line x1="${x0 - 22}" y1="${y}" x2="${x1 + 22}" y2="${y}" stroke="${DG_INK}" stroke-width="1.8"/>` +
         `<path d="M${x1 + 30} ${y} l-10 -5.5 v11 z" fill="${DG_INK}"/><path d="M${x0 - 30} ${y} l10 -5.5 v11 z" fill="${DG_INK}"/>`;
       const small = n > 13;
+      // Labels too wide for the gaps (−2 to 2 by 0.2): label every 2nd (or 3rd…) tick, counted from 0, so none overlap.
+      const wMax = Math.max(...d.ticks.map(t => dgTextW(dgShow(t), small ? 13 : 15)));
+      let every = 1;
+      while (every < n && wMax + 6 > dx * every) every++;
+      const z = every > 1 ? Math.max(0, nums.findIndex(v => v === 0)) : 0;
       d.ticks.forEach((t, k) => {
-        const x = x0 + k * dx;
-        body += `<line x1="${x}" y1="${y - 8}" x2="${x}" y2="${y + 8}" stroke="${DG_INK}" stroke-width="1.8"/>`;
-        if (t) body += dgT(x, y + 28, t, { size: small ? 13 : 15 });
+        const x = x0 + k * dx, lab = every === 1 || (k - z) % every === 0;
+        const h = lab ? 8 : 5;
+        body += `<line x1="${x}" y1="${y - h}" x2="${x}" y2="${y + h}" stroke="${DG_INK}" stroke-width="1.8"/>`;
+        if (t && lab) body += dgT(x, y + 28, t, { size: small ? 13 : 15 });
       });
       d.points.forEach(p => {
         const x = posOf(p.v);
