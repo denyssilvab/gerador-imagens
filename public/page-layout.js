@@ -1454,9 +1454,10 @@
         const l = raw.trim();
         if (tail.length || /^next steps\b/i.test(strip(l))) { if (l) tail.push(l); continue; }
         if (!l || /^--\s*PAGE/i.test(l) || /^\[(TITLE|SUBTITLE|IMAGE|DIAGRAM)\b/i.test(l) || /^\[\[/.test(l)) continue;
-        const m = l.match(/^\**(\d+)[.)]\**\s+(.*)$/);
+        // "6." alone on its line (its answers a), b), c) below) also opens item 6.
+        const m = l.match(/^\**(\d+)[.)]\**(?:\s+(.*))?$/);
         // A rubric written at the end of the answer goes on its own (grey) line.
-        const parts = (m && +m[1] === cur + 1 ? m[2] : l).split(/\s+(?=\**(?:Rubric|Scoring)\b\**:)/);
+        const parts = (m && +m[1] === cur + 1 ? (m[2] || '') : l).split(/\s+(?=\**(?:Rubric|Scoring)\b\**:)/).filter(x => x.trim());
         if (m && +m[1] === cur + 1) { cur = +m[1]; map[cur] = parts; }
         else if (cur) map[cur].push(...parts);
       }
