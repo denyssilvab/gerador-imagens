@@ -153,6 +153,8 @@
   const H2_NAMES = /^(motivation and context|the challenge|problem|understanding the pattern|discovering the rule|the standard method|key concepts|essential definitions|examples applied|special cases|important considerations|synthesis and application|warm[- ]?up|vocabulary|practice|try it)$/i;
 
   function isHeadingLine(line) {
+    // "**Case 2:** A percent that is not 10%" — a numbered case/example name, like "Case 1: …" above it.
+    if (/^\**\s*(example|case)\s*\d+\s*[:.]?\s*\**\s*[^.?!]{1,60}$/i.test(line.trim()) && strip(line).length <= 64) return true;
     if (/^\*\*[^*]+\*\*\s*\S/.test(line.trim())) return false; // "**Lead.** text" is a paragraph
     const t = strip(line);
     if (/^\*\*[^*]+\*\*$/.test(line.trim()) && t.length <= 64) return true; // a bold line on its own is a heading
@@ -1721,6 +1723,19 @@
     return d;
   }
 
+  // Words for a figure on the page (its picture has no words a citation could match).
+  const FIG_NAMES = { doubleline: 'double number line', tape: 'tape diagram', ratiotable: 'ratio table', numberline: 'number line',
+    grid: 'hundred grid', graph: 'graph', counters: 'counters tokens', coordinate: 'coordinate plane', dotplot: 'dot plot',
+    histogram: 'histogram', boxplot: 'box plot', bargraph: 'bar graph', scatter: 'scatter plot' };
+  function figWords(src) {
+    const out = [];
+    for (const m of String(src || '').matchAll(/\[(DIAGRAM|IMAGE):\s*([^\]|]*)/gi)) {
+      const k = m[2].trim().toLowerCase().replace(/[^a-z]/g, '');
+      out.push(/diagram/i.test(m[1]) ? (FIG_NAMES[k] || m[2].trim()) : m[2].trim());
+    }
+    return out.join(' ');
+  }
+
   async function paginate(blocks) {
     measureHost();
     await document.fonts.load("15px 'Nunito Sans'");
@@ -1750,7 +1765,7 @@
       [...p.children].forEach(n => {
         if (!n._mark) return;
         markH[n._mark] = (markH[n._mark] || 0) + n.offsetHeight;
-        markT[n._mark] = (markT[n._mark] || '') + ' ' + n.textContent;
+        markT[n._mark] = (markT[n._mark] || '') + ' ' + n.textContent + ' ' + figWords(n._src);
       });
       return { node: p, zoom, figs, src: srcs.join('\n\n'), heading: h ? h.textContent.trim() : '', markH, markT };
     });
