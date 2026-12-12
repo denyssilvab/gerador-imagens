@@ -152,6 +152,8 @@
   const BARE = '\u2063'; // an item number with no words of its own (its figure comes first)
   function inline(s) {
     return esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      // A hyphen used as a minus sign ("-16 < -9", "-$45", "|-282|") prints as the true minus sign −.
+      .replace(/(^|[\s(\[|=,:;\/{>])-(?=\$?\.?\d)/g, '$1−')
       // A calculation like "6 ÷ 8 = 0.75" or "$0.75 × 8" never breaks across lines.
       .replace(/([\d)])\s+([÷×=+−])\s+(?=[$\d(−-])/g, '$1\u00a0$2\u00a0')
       .replace(/\((−?-?\d+(?:[.\/]\d+)?),\s+(−?-?\d+(?:[.\/]\d+)?)\)/g, '<span style="white-space:nowrap">($1, $2)</span>')
