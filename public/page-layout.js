@@ -1289,7 +1289,7 @@
     let bareQ = false;
     const isPart = g => g && (isOptGroup(g) || g.type === 'image' || g.type === 'diagram' || g.type === 'table' ||
       (g.type === 'text' && !Q_RE.test(g.lines[0]) && !isHeadingLine(g.lines[0]) &&
-        (bareQ || g.lines.length <= 8 && g.lines.every(l => /^[-*•]\s+/.test(l)) || g.lines.length <= 3 && g.lines.every(l => l.length < 90))));
+        (bareQ || g.lines.length <= 8 && g.lines.every(l => /^[-*•]\s+/.test(l)) || g.lines.length <= 3 && g.lines.every(l => l.length < 90 || /\?/.test(l) && l.length < 240))));
     let section = '', studentPart = true;
     const spaceHere = () => (keyCopy && type === 'practice') || (studentPart || keyCopy) && (type === 'exitticket' || (type === 'notes' && /^try it/i.test(section)));
 
