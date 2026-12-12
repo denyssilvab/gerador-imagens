@@ -135,6 +135,8 @@
   const BARE = '\u2063'; // an item number with no words of its own (its figure comes first)
   function inline(s) {
     return esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      // "6 ÷ 8" or "0.75 × 8" never breaks across lines.
+      .replace(/([\d)])\s+([÷×])\s+(?=[$\d(−-])/g, '$1\u00a0$2\u00a0')
       .replace(/\((−?-?\d+(?:[.\/]\d+)?),\s+(−?-?\d+(?:[.\/]\d+)?)\)/g, '<span style="white-space:nowrap">($1, $2)</span>')
       .replace(/_{4,}⟦(\d+)⟧([.,;:!?)"”']*)/g, (_, n, p) => `<span style="white-space:nowrap"><span class="lg-fill">${esc(FILL && FILL[n] || '')}</span>${p}</span>`)
       .replace(/_{4,}([.,;:!?)"”']*)/g, '<span style="white-space:nowrap"><span class="lg-blank"></span>$1</span>');
