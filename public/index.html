@@ -6225,15 +6225,66 @@ This section OVERRIDES earlier [IMAGE: ...] guidance for the figures below. The 
    [DIAGRAM: counters | Green tokens: 3 filled | Yellow tokens: 5 empty]
    1-4 rows, 1-20 counters per row. Each row: "Label: number style", style = filled (solid), empty (outline) or shaded (grey).
 
-6. Coordinate graph (first quadrant) — plotted ratio pairs:
+6. Coordinate graph / coordinate plane:
    [DIAGRAM: graph | x: Cups of juice, 0 to 12 by 3 | y: Cups of water, 0 to 16 by 4 | points: (0, 0), (3, 4), (6, 8), (9, 12), (12, 16)]
-   Each axis: "label, min to max by step" (at most 20 steps). 1-12 points written as (x, y). Optional "| line: yes" joins the points with a straight line. For an empty grid the student plots on, leave out "points".
+   [DIAGRAM: graph | x: -10 to 10 by 1 | y: -10 to 10 by 1 | points: A(2, 3), B(-4, 1) | polygon: P(-6, 2), Q(-2, 2), R(-2, 6)]
+   Each axis: "label, min to max by step" (label optional, negatives allowed for all four quadrants, at most 24 steps). Points as (x, y), or with a letter as A(x, y): a lettered point shows only its letter, an unlettered point shows its coordinates ("| labels: no" hides them, "| labels: coords" shows both). Optional: "| line: yes" joins the points; "| polygon: …" draws a closed figure through its vertices (up to 3 polygons, e.g. a figure and its image); "| segment: (x, y), (x, y)" draws a segment. For an empty grid the student plots on, leave out "points".
+
+7. Scatter plot (with an optional line of fit):
+   [DIAGRAM: scatter | x: Hours studied, 0 to 10 by 1 | y: Test score, 50 to 100 by 10 | points: (1, 55), (2, 60), (4, 70) | trend: (0, 51), (10, 97)]
+   Up to 40 points, drawn without coordinate labels. "trend" (optional) = the two end points of the line of fit.
+
+8. Dot plot (one dot per data value, stacked):
+   [DIAGRAM: dotplot | Hours of sleep: 6 to 10 by 1 | data: 7, 8, 8, 9, 6, 7, 8]
+   The first part is the number line ("label: min to max by step"); every value must sit on a tick. To compare groups on the same scale, give up to 3 named rows instead of "data": "| Class A: … | Class B: …".
+
+9. Histogram (touching bars over equal intervals):
+   [DIAGRAM: histogram | x: Minutes spent reading, 0 to 50 by 10 | y: Number of students | counts: 2, 5, 8, 4, 1]
+   One count per interval (here 0-10, 10-20, … → 5 counts). The vertical scale is chosen from the counts (or give "y: label, 0 to 10 by 2").
+
+10. Bar graph (categories):
+   [DIAGRAM: bargraph | x: Favorite fruit | y: Number of votes | Apples: 5 | Bananas: 8 | Grapes: 3]
+   1-10 bars, one part "Category: value" each; an empty value leaves the bar for the student to draw.
+
+11. Box plot (five-number summary):
+   [DIAGRAM: boxplot | Test scores: 50 to 100 by 5 | data: 60, 70, 78, 85, 95]
+   Number line first, then minimum, Q1, median, Q3, maximum in increasing order. Up to 3 named rows on the same scale to compare: "| Team A: … | Team B: …".
+
+12. Plane figures by their measures (drawn in proportion; the labels are printed exactly as written, so a letter or "?" may stand for an unknown):
+   [DIAGRAM: rectangle | 8 cm by 5 cm]        [DIAGRAM: square | side: 4 in]
+   [DIAGRAM: triangle | base: 10 in | height: 6 in]   (dashed height with a right-angle mark; optional "| sides: 7 in, 8 in" labels the left and right sides)
+   [DIAGRAM: triangle | base: 6 ft | height: 8 ft | right: yes | hypotenuse: 10 ft]   (right triangle: the base and height are the legs)
+   [DIAGRAM: parallelogram | base: 12 m | height: 5 m | side: 6 m]
+   [DIAGRAM: trapezoid | bases: 10 cm, 6 cm | height: 4 cm]   (bottom base first)
+   [DIAGRAM: circle | radius: 5 cm | center: O]   or   [DIAGRAM: circle | diameter: 12 in]
+
+13. Any polygon, composite figure or set of similar figures, from vertex coordinates (units are only for drawing; the side labels are what prints):
+   [DIAGRAM: shape | (0, 0) 8 m (8, 0) 3 m (8, 3) 3 m (5, 3) 3 m (5, 6) 5 m (0, 6) 6 m | dashed: (5, 3) to (0, 3)]
+   A label written after a vertex names the side from that vertex to the next (after the last vertex: the closing side); leave it out for an unlabeled side. Vertices may carry a letter: A(0, 0). Options: "| dashed: (x, y) to (x, y) label" (a dashed line, e.g. to split a composite figure), "| height: (x, y) to (x, y) 5 cm" (dashed height with a right-angle mark at its second point), "| right: (0, 0)" (right-angle marks at vertices), "| angles: A = 50°, B = x°" (angle arcs with labels at lettered vertices), "| grid: yes" (unit grid behind the figure, for counting squares).
+   Similar figures / scale drawings: one part per figure, each with a name, drawn side by side at the same scale:
+   [DIAGRAM: shape | Figure A: (0, 0) 4 cm (4, 0) 2 cm (4, 2) (0, 2) | Figure B: (0, 0) 6 cm (6, 0) 3 cm (6, 3) (0, 3)]
+
+14. Angles at a point (rays from one vertex; directions in degrees, 0 = pointing right, counterclockwise):
+   [DIAGRAM: angles | rays: 0, 50, 180 | arcs: 0-50 = 50°, 50-180 = x° | names: A, B, C | vertex: O]
+   "arcs: a-b = label" marks the angle turning counterclockwise from ray a to ray b; "| right: 0-90" draws a right-angle mark instead. Vertical angles: rays 30, 150, 210, 330.
+
+15. Two parallel lines cut by a transversal:
+   [DIAGRAM: transversal | angle: 60 | labels: 1, 2, 3, 4, 5, 6=x°, 7, 8=120°]
+   "angle" = the acute angle (degrees) between the transversal and the lines. Positions: at the top crossing 1 upper-left, 2 upper-right, 3 lower-left, 4 lower-right; at the bottom crossing 5-8 in the same order. "6=x°" prints x° at position 6; a bare number prints that number.
+
+16. Rectangular prism (3-D view, hidden edges dashed):
+   [DIAGRAM: prism | length: 5 cm | width: 3 cm | height: 2 cm]   optional "| cubes: yes" shows the unit cubes (whole-number edges up to 12).
+
+17. Nets:
+   [DIAGRAM: net | rectangular prism | 6 cm, 4 cm, 3 cm]   (length, width, height)
+   [DIAGRAM: net | square pyramid | base: 6 cm | slant height: 5 cm]
+   [DIAGRAM: net | triangular prism | base: 6 cm | height: 4 cm | length: 10 cm | sides: 5 cm]
 
 Rules:
 - In every entry, an EMPTY value prints nothing (a blank for the student to fill in) and "?" prints a question mark. A value the student must find is always empty or "?", never its answer (in the Answer Key the values may be filled in).
 - The numbers in the marker must match the text and the Answer Key exactly.
 - Do not describe the figure again in words around the marker; the marker IS the figure.
-- Every other figure (shapes, scenes, objects, graphs that are not plotted points) still uses [IMAGE: ...] as described above.`;
+- Every math figure listed above MUST use [DIAGRAM: ...]. Only scenes, real-world objects, people and figures not listed here (for example curved 3-D solids like cylinders or cones) still use [IMAGE: ...] as described above.`;
 
 // Universal Requirements for Math, grades 6-8 (from the Scope & Sequence).
 // Appended to every content spec (all document types) so they apply even

@@ -195,6 +195,707 @@
   const dgRow = p => { const m = p.match(/^([^:]+):\s*(.*)$/); return m ? { label: m[1].trim(), rest: m[2] } : null; };
   const dgList = s => s.split(',').map(x => x.trim());
 
+  // ── More figures: statistics, coordinate plane, geometry, solids ─────────
+  // dotplot     [DIAGRAM: dotplot | Hours of sleep: 6 to 10 by 1 | data: 7, 8, 8, 9]   (or several named rows to compare)
+  // histogram   [DIAGRAM: histogram | x: Minutes reading, 0 to 50 by 10 | y: Number of students | counts: 2, 5, 7, 3, 1]
+  // bargraph    [DIAGRAM: bargraph | x: Fruit | y: Number of votes | Apples: 5 | Bananas: 8]
+  // boxplot     [DIAGRAM: boxplot | Test scores: 50 to 100 by 5 | Class A: 60, 70, 78, 85, 95]
+  // scatter     [DIAGRAM: scatter | x: Hours studied, 0 to 10 by 1 | y: Score, 50 to 100 by 10 | points: (1, 55) … | trend: (0, 52), (10, 98)]
+  // shape       [DIAGRAM: shape | (0, 0) 8 m (8, 0) 3 m (8, 3) (5, 3) …]  (a label after a vertex names the side to the next vertex)
+  // rectangle / square / triangle / parallelogram / trapezoid / circle — by their measures
+  // angles      [DIAGRAM: angles | rays: 0, 50, 180 | arcs: 0-50 = 50°, 50-180 = x°]
+  // transversal [DIAGRAM: transversal | angle: 60 | labels: 1=120°, 5=x°]
+  // prism       [DIAGRAM: prism | 5 cm, 3 cm, 2 cm]      net [DIAGRAM: net | rectangular prism | 6 cm, 4 cm, 3 cm]
+  const DG_NUM = '(-?\\d+(?:\\.\\d+)?)';
+  const AXIS_RE = new RegExp(`^(?:(.*?)[,\\s]+)?${DG_NUM}\\s+to\\s+${DG_NUM}(?:\\s*,?\\s*(?:by|step)\\s+(\\d+(?:\\.\\d+)?))?\\s*$`, 'i');
+  const dgMinus = s => String(s).replace(/[−–]/g, '-');
+  const dgAxis = (s, maxN = 24) => {
+    const m = dgMinus(s).trim().match(AXIS_RE);
+    if (!m) return null;
+    const a = { label: (m[1] || '').trim().replace(/,$/, ''), min: +m[2], max: +m[3], step: m[4] ? +m[4] : 1 };
+    const n = (a.max - a.min) / a.step;
+    return a.max > a.min && a.step > 0 && n <= maxN && Math.abs(Math.round(n) - n) < 1e-9 ? a : null;
+  };
+  const dgFmt = v => String(+(+v).toFixed(6));
+  const dgTicks = a => Array.from({ length: Math.round((a.max - a.min) / a.step) + 1 }, (_, k) => +(a.min + k * a.step).toFixed(6));
+  const PT_RE = /([A-Z][′'’]{0,2})?\s*\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)/g;
+  const dgPoints = s => [...dgMinus(s).matchAll(PT_RE)].map(q => ({ name: q[1] || '', x: +q[2], y: +q[3] }));
+  const dgNiceAxis = (maxV, label) => {
+    const top = Math.max(1, maxV);
+    const step = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000].find(s => top / s <= 8) || Math.ceil(top / 8);
+    return { label, min: 0, max: Math.ceil(top / step) * step, step };
+  };
+  // A measure like "8 cm", "4 1/2 ft" or "x" → the number to draw it with (fallback when it is not a number).
+  const dgMeasure = (s, fb) => { const m = String(s || '').match(/^\s*(\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:\.\d+)?)/); const v = m ? dgNum(m[1]) : NaN; return v > 0 ? v : fb; };
+  const dgTextR = (x, y, s, rot, o = {}) => `<text x="${x}" y="${y}" text-anchor="middle" font-size="${o.size || 15}" font-weight="${o.weight || 700}" fill="${DG_INK}" ${DG_FONT} transform="rotate(${rot} ${x} ${y})">${esc(dgShow(s))}</text>`;
+  const ARROW_R = (x, y) => `<path d="M${x + 6} ${y} l-9 -5 v10 z" fill="${DG_INK}"/>`;
+  const ARROW_U = (x, y) => `<path d="M${x} ${y - 6} l-5 9 h10 z" fill="${DG_INK}"/>`;
+  const FILL_SOFT = '#dbe8f8';
+
+  function parseMore(kind, parts) {
+    const rows = () => parts.map(dgRow).filter(Boolean);
+    if (kind === 'graph' || kind === 'coordplane' || kind === 'coordinateplane' || kind === 'coordinate' || kind === 'scatter' || kind === 'scatterplot') {
+      const scatter = /^scatter/.test(kind);
+      const d = { kind: 'graph', points: [], polys: [], trend: null, line: false, labels: scatter ? 'no' : 'auto' };
+      for (const p of parts) {
+        const r = dgRow(p);
+        if (!r) continue;
+        const lab = r.label.toLowerCase().trim();
+        if (lab === 'x' || lab === 'y') { const a = dgAxis(r.rest); if (!a) return null; d[lab] = a; }
+        else if (/^points?$/.test(lab)) d.points = dgPoints(r.rest);
+        else if (/^(polygon|figure|shape|segment|path)s?$/.test(lab)) { const ps = dgPoints(r.rest); if (ps.length >= 2) d.polys.push({ pts: ps, closed: lab !== 'segment' && lab !== 'path' && ps.length > 2 }); }
+        else if (/^(trend|trendline|line of fit|fit)$/.test(lab)) { const ps = dgPoints(r.rest); if (ps.length === 2) d.trend = ps; }
+        else if (lab === 'line') d.line = /^(yes|true|on)$/i.test(r.rest.trim());
+        else if (lab === 'labels') d.labels = /^(no|none|off)$/i.test(r.rest.trim()) ? 'no' : /coord/i.test(r.rest) ? 'coords' : 'auto';
+      }
+      if (!d.x || !d.y || d.points.length > 40 || d.polys.length > 3) return null;
+      const inside = q => q.x >= d.x.min - 1e-9 && q.x <= d.x.max + 1e-9 && q.y >= d.y.min - 1e-9 && q.y <= d.y.max + 1e-9;
+      if (!d.points.every(inside) || !d.polys.every(pg => pg.pts.every(inside)) || (d.trend && !d.trend.every(inside))) return null;
+      return d;
+    }
+    if (kind === 'dotplot' || kind === 'lineplot') {
+      let axis = null; const sets = [];
+      for (const r of rows()) {
+        const a = dgAxis(r.label + ', ' + r.rest, 40);
+        if (!axis && a && /\bto\b/i.test(r.rest)) { axis = a; continue; }
+        const vals = dgList(r.rest).filter(Boolean).map(dgNum);
+        if (!vals.length || vals.some(v => !isFinite(v))) return null;
+        sets.push({ label: /^(data|values?)$/i.test(r.label) ? '' : r.label, vals });
+      }
+      if (!axis) { const a0 = parts.map(p => dgAxis(p, 40)).find(Boolean); axis = a0; }
+      if (!axis || !sets.length || sets.length > 3 || sets.some(s => s.vals.length > 60)) return null;
+      const onTick = v => v >= axis.min - 1e-9 && v <= axis.max + 1e-9 && Math.abs((v - axis.min) / axis.step - Math.round((v - axis.min) / axis.step)) < 1e-6;
+      if (!sets.every(s => s.vals.every(onTick))) return null;
+      return { kind: 'dotplot', axis, sets };
+    }
+    if (kind === 'histogram') {
+      const d = { kind: 'histogram' };
+      for (const r of rows()) {
+        const lab = r.label.toLowerCase().trim();
+        if (lab === 'x') d.x = dgAxis(r.rest);
+        else if (lab === 'y') d.y = dgAxis(r.rest) || { label: r.rest.trim() };
+        else if (/^(counts?|frequency|frequencies|data)$/.test(lab)) d.counts = dgList(r.rest).map(v => v === '' ? null : dgNum(v));
+      }
+      if (!d.x || !d.counts || d.counts.length !== Math.round((d.x.max - d.x.min) / d.x.step) || d.counts.some(v => v != null && !(v >= 0))) return null;
+      const top = Math.max(...d.counts.map(v => v || 0));
+      if (!d.y || d.y.max == null) d.y = dgNiceAxis(top, d.y ? d.y.label : 'Frequency');
+      if (top > d.y.max) return null;
+      return d;
+    }
+    if (kind === 'bargraph' || kind === 'bar' || kind === 'barchart') {
+      const d = { kind: 'bargraph', bars: [], xLabel: '' };
+      for (const r of rows()) {
+        const lab = r.label.toLowerCase().trim();
+        if (lab === 'x') d.xLabel = r.rest.trim();
+        else if (lab === 'y') d.y = dgAxis(r.rest) || { label: r.rest.trim() };
+        else { const v = r.rest.trim() === '' ? null : dgNum(r.rest); if (v != null && !(v >= 0)) return null; d.bars.push({ label: r.label, v }); }
+      }
+      if (d.bars.length < 1 || d.bars.length > 10) return null;
+      const top = Math.max(...d.bars.map(b => b.v || 0));
+      if (!d.y || d.y.max == null) d.y = dgNiceAxis(top, d.y ? d.y.label : '');
+      if (top > d.y.max || d.y.min !== 0) return null;
+      return d;
+    }
+    if (kind === 'boxplot' || kind === 'boxandwhisker') {
+      let axis = null; const sets = [];
+      for (const r of rows()) {
+        if (!axis && /\bto\b/i.test(r.rest)) { axis = dgAxis(r.label + ', ' + r.rest, 40); if (axis) continue; }
+        const v = dgList(r.rest).map(dgNum);
+        if (v.length !== 5 || v.some(x => !isFinite(x)) || v.some((x, i) => i && x < v[i - 1])) return null;
+        sets.push({ label: /^(data|summary|values?)$/i.test(r.label) ? '' : r.label, v });
+      }
+      if (!axis || !sets.length || sets.length > 3 || sets.some(s => s.v[0] < axis.min - 1e-9 || s.v[4] > axis.max + 1e-9)) return null;
+      return { kind: 'boxplot', axis, sets };
+    }
+    if (kind === 'shape' || kind === 'shapes' || kind === 'polygon' || kind === 'figure' || kind === 'compositefigure') return parseShape(parts);
+    if (kind === 'rectangle' || kind === 'square' || kind === 'triangle' || kind === 'righttriangle' || kind === 'parallelogram' || kind === 'trapezoid') return shapeFromMeasures(kind, parts);
+    if (kind === 'circle') {
+      const d = { kind: 'circle', center: '' };
+      for (const r of rows()) {
+        const lab = r.label.toLowerCase().trim();
+        if (lab === 'radius' || lab === 'diameter') { d.what = lab; d.label = r.rest.trim(); }
+        else if (lab === 'center') d.center = r.rest.trim();
+      }
+      return d.what ? d : null;
+    }
+    if (kind === 'angles' || kind === 'angle') {
+      const d = { kind: 'angles', rays: [], arcs: [], rights: [], names: [], vertex: '' };
+      for (const r of rows()) {
+        const lab = r.label.toLowerCase().trim();
+        if (lab === 'rays') d.rays = dgList(r.rest).map(Number);
+        else if (lab === 'arcs' || lab === 'labels') dgList(r.rest).forEach(a => { const m = a.match(/^(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)\s*(?:=\s*(.*))?$/); if (m) d.arcs.push({ a: +m[1], b: +m[2], text: (m[3] || '').trim() }); });
+        else if (lab === 'right') dgList(r.rest).forEach(a => { const m = a.match(/^(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)$/); if (m) d.rights.push({ a: +m[1], b: +m[2] }); });
+        else if (lab === 'names' || lab === 'points') d.names = dgList(r.rest);
+        else if (lab === 'vertex') d.vertex = r.rest.trim();
+      }
+      if (d.rays.length < 2 || d.rays.length > 8 || d.rays.some(a => !isFinite(a))) return null;
+      return d;
+    }
+    if (kind === 'transversal' || kind === 'parallellines') {
+      const d = { kind: 'transversal', angle: 60, labels: [] };
+      for (const r of rows()) {
+        const lab = r.label.toLowerCase().trim();
+        if (lab === 'angle') d.angle = dgNum(r.rest);
+        else if (lab === 'labels' || lab === 'marks') dgList(r.rest).forEach(a => { const m = a.match(/^([1-8])\s*(?:=\s*(.*))?$/); if (m) d.labels.push({ k: +m[1], text: (m[2] || '').trim() || m[1] }); });
+      }
+      return d.angle > 15 && d.angle < 165 ? d : null;
+    }
+    if (kind === 'prism' || kind === 'box' || kind === 'rectangularprism' || kind === 'cube') {
+      const d = { kind: 'prism', cubes: false };
+      for (const p of parts) {
+        const r = dgRow(p);
+        if (r && /^cubes$/i.test(r.label)) { d.cubes = /^(yes|true|on)$/i.test(r.rest.trim()); continue; }
+        if (r && /^(length|l)$/i.test(r.label)) d.l = r.rest.trim(); else if (r && /^(width|w)$/i.test(r.label)) d.w = r.rest.trim(); else if (r && /^(height|h)$/i.test(r.label)) d.h = r.rest.trim();
+        else if (!r) { const v = dgList(p.replace(/\s+by\s+|\s*[×x]\s+/gi, ',')).filter(Boolean); if (v.length === 3) [d.l, d.w, d.h] = v; else if (v.length === 1 && kind === 'cube') d.l = d.w = d.h = v[0]; }
+      }
+      return d.l && d.w && d.h ? d : null;
+    }
+    if (kind === 'net') {
+      const d = { kind: 'net', solid: '' };
+      for (const p of parts) {
+        const r = dgRow(p);
+        if (!r) { if (/pyramid/i.test(p)) d.solid = 'pyramid'; else if (/triang/i.test(p)) d.solid = 'triprism'; else if (/prism|box|cube/i.test(p)) d.solid = d.solid || 'prism'; const v = dgList(p.replace(/\s+by\s+|\s*[×x]\s+/gi, ',')).filter(s => /\d/.test(s)); if (v.length === 3) [d.l, d.w, d.h] = v; if (v.length === 1 && /cube/i.test(parts.join(' '))) d.l = d.w = d.h = v[0]; continue; }
+        const lab = r.label.toLowerCase().trim();
+        if (/pyramid/.test(lab + r.rest) && !d.solid) d.solid = 'pyramid';
+        if (lab === 'base') d.base = r.rest.trim(); else if (/^slant/.test(lab)) d.slant = r.rest.trim(); else if (lab === 'height') d.h = r.rest.trim();
+        else if (lab === 'length') d.l = r.rest.trim(); else if (lab === 'width') d.w = r.rest.trim(); else if (/^sides?$/.test(lab)) d.side = r.rest.trim();
+      }
+      if (d.solid === 'pyramid') return d.base && d.slant ? d : null;
+      if (d.solid === 'triprism') return d.base && d.h && d.l ? d : null;
+      d.solid = 'prism';
+      return d.l && d.w && d.h ? d : null;
+    }
+    return null;
+  }
+
+  // shape: each figure part is "Name: (x, y) side label (x, y) …"; options grid, dashed, right, angles.
+  function parseShape(parts) {
+    const d = { kind: 'shape', figs: [], dashed: [], rights: [], angles: [], grid: false };
+    for (const p of parts) {
+      const r = dgRow(p);
+      const lab = r ? r.label.toLowerCase().trim() : '';
+      if (r && lab === 'grid') { d.grid = /^(yes|true|on)$/i.test(r.rest.trim()); continue; }
+      if (r && /^(dashed|height|line)$/.test(lab)) { const ps = dgPoints(r.rest); if (ps.length === 2) d.dashed.push({ a: ps[0], b: ps[1], text: dgMinus(r.rest).replace(PT_RE, '').replace(/^\s*(to|-)?\s*/i, '').replace(/^\s*to\s*/i, '').trim(), right: lab === 'height' }); continue; }
+      if (r && /^right( angles?)?$/.test(lab)) { d.rights.push(...dgList(r.rest).map(s => s.trim()).filter(Boolean)); continue; }
+      if (r && /^angles?$/.test(lab)) { dgList(r.rest).forEach(a => { const m = a.match(/^(.+?)\s*=\s*(.+)$/); if (m) d.angles.push({ at: m[1].trim(), text: m[2].trim() }); }); continue; }
+      const src = dgMinus(r && !/^\s*\(/.test(p) && !/^[A-Z][′'’]{0,2}\s*\(/.test(p) ? r.rest : p);
+      const name = r && src === dgMinus(r.rest) ? r.label : '';
+      const vs = [], sides = [];
+      let last = 0, m; PT_RE.lastIndex = 0;
+      while ((m = PT_RE.exec(src))) {
+        if (vs.length) sides.push(src.slice(last, m.index).trim().replace(/^[,;]\s*|\s*[,;]$/g, ''));
+        vs.push({ name: m[1] || '', x: +m[2], y: +m[3] });
+        last = m.index + m[0].length;
+      }
+      if (vs.length < 2) continue;
+      sides.push(src.slice(last).trim().replace(/^[,;]\s*/, ''));
+      d.figs.push({ name, vs, sides, closed: vs.length > 2 });
+    }
+    if (!d.figs.length || d.figs.length > 3 || d.figs.some(f => f.vs.length > 16)) return null;
+    return d;
+  }
+
+  function shapeFromMeasures(kind, parts) {
+    const o = {};
+    for (const p of parts) {
+      const r = dgRow(p);
+      if (r) { o[r.label.toLowerCase().trim()] = r.rest.trim(); continue; }
+      const m = p.match(/^(.+?)\s+(?:by|×|x)\s+(.+)$/i);
+      if (m) { o.length = m[1].trim(); o.width = m[2].trim(); }
+      else if (/^right$/i.test(p.trim())) o.right = 'yes';
+      else if (p.trim()) o.side = o.side || p.trim();
+    }
+    const fig = (vs, sides) => ({ kind: 'shape', figs: [{ name: '', vs: vs.map(([x, y]) => ({ name: '', x, y })), sides, closed: true }], dashed: [], rights: [], angles: [], grid: false });
+    if (kind === 'rectangle' || kind === 'square') {
+      const L = o.length || o.base || o.side, W = o.width || o.height || (kind === 'square' ? o.side : '');
+      if (!L || !W) return null;
+      let a = dgMeasure(L, 8), b = dgMeasure(W, 5);
+      if (kind === 'square') b = a; else { if (a / b > 5) b = a / 5; if (b / a > 5) a = b / 5; }
+      return fig([[0, 0], [a, 0], [a, b], [0, b]], [L, kind === 'square' ? '' : W, '', '']);
+    }
+    if (kind === 'triangle' || kind === 'righttriangle') {
+      const B = o.base, H = o.height;
+      if (!B || !H) return null;
+      let b = dgMeasure(B, 10), h = dgMeasure(H, 6);
+      if (h / b > 2) h = b * 2; if (b / h > 4) h = b / 4;
+      const sides = dgList(o.sides || '');
+      if (kind === 'righttriangle' || /^(yes|true)$/i.test(o.right || '')) {
+        const d = fig([[0, 0], [b, 0], [0, h]], [B, sides[0] || o.hypotenuse || '', H]);
+        d.rights.push('(0, 0)');
+        return d;
+      }
+      const ax = b * 0.32;
+      const d = fig([[0, 0], [b, 0], [ax, h]], [B, sides[1] || '', sides[0] || '']);
+      d.dashed.push({ a: { x: ax, y: h }, b: { x: ax, y: 0 }, text: H, right: true });
+      return d;
+    }
+    if (kind === 'parallelogram') {
+      const B = o.base, H = o.height;
+      if (!B || !H) return null;
+      let b = dgMeasure(B, 10), h = dgMeasure(H, 5);
+      if (h / b > 1.5) h = b * 1.5; if (b / h > 5) h = b / 5;
+      const off = Math.max(b * 0.28, h * 0.45);
+      const d = fig([[0, 0], [b, 0], [b + off, h], [off, h]], [B, o.side || '', '', '']);
+      d.dashed.push({ a: { x: off, y: h }, b: { x: off, y: 0 }, text: H, right: true });
+      return d;
+    }
+    if (kind === 'trapezoid') {
+      const bs = dgList(o.bases || ''), H = o.height;
+      const B1 = o.base1 || o['bottom base'] || bs[0], B2 = o.base2 || o['top base'] || bs[1];
+      if (!B1 || !B2 || !H) return null;
+      let b1 = dgMeasure(B1, 10), b2 = dgMeasure(B2, 6), h = dgMeasure(H, 4);
+      if (b2 >= b1) b2 = b1 * 0.6; if (h / b1 > 1.5) h = b1 * 1.5; if (b1 / h > 5) h = b1 / 5;
+      const off = (b1 - b2) / 2;
+      const sides = dgList(o.sides || '');
+      const d = fig([[0, 0], [b1, 0], [off + b2, h], [off, h]], [B1, sides[1] || '', B2, sides[0] || '']);
+      d.dashed.push({ a: { x: off, y: h }, b: { x: off, y: 0 }, text: H, right: true });
+      return d;
+    }
+    return null;
+  }
+
+  // ── Drawing ──
+  function plotAxes(x, y, PW, PH, L, T, opts = {}) {
+    // Grid with x/y tick labels; returns { sx, sy, body }.
+    const sx = v => L + (v - x.min) / (x.max - x.min) * PW;
+    const sy = v => T + PH - (v - y.min) / (y.max - y.min) * PH;
+    const ox = sx(Math.min(Math.max(0, x.min), x.max)), oy = sy(Math.min(Math.max(0, y.min), y.max));
+    const four = x.min < 0 || y.min < 0;
+    const xs = dgTicks(x), ys = dgTicks(y);
+    const cw = PW / (xs.length - 1), ch = PH / (ys.length - 1);
+    const evX = cw < 24 ? 2 : 1, evY = ch < 18 ? 2 : 1;
+    const fs = cw < 20 ? 12 : 14;
+    let body = '';
+    if (opts.grid !== false) {
+      xs.forEach(v => { body += `<line x1="${sx(v)}" y1="${T}" x2="${sx(v)}" y2="${T + PH}" stroke="#d1d5db" stroke-width="1"/>`; });
+      ys.forEach(v => { body += `<line x1="${L}" y1="${sy(v)}" x2="${L + PW}" y2="${sy(v)}" stroke="#d1d5db" stroke-width="1"/>`; });
+    }
+    xs.forEach((v, i) => {
+      if ((i - xs.findIndex(t => t === 0 || t === xs[0])) % evX && i !== 0 && i !== xs.length - 1) return;
+      if (four && v === 0) return;
+      body += `<line x1="${sx(v)}" y1="${oy - 4}" x2="${sx(v)}" y2="${oy + 4}" stroke="${DG_INK}" stroke-width="1.4"/>`;
+      body += dgT(sx(v), oy + 19, dgFmt(v), { size: fs });
+    });
+    ys.forEach((v, i) => {
+      if (i % evY && i !== ys.length - 1) return;
+      if (four && v === 0) return;
+      if (!four && v === y.min && x.min === 0 && y.min === 0) return;
+      body += `<line x1="${ox - 4}" y1="${sy(v)}" x2="${ox + 4}" y2="${sy(v)}" stroke="${DG_INK}" stroke-width="1.4"/>`;
+      body += dgT(ox - 8, sy(v) + 5, dgFmt(v), { size: fs, anchor: 'end' });
+    });
+    if (four) body += dgT(ox - 7, oy + 17, '0', { size: fs, anchor: 'end' });
+    // axes
+    if (four) {
+      body += `<line x1="${L - 10}" y1="${oy}" x2="${L + PW + 10}" y2="${oy}" stroke="${DG_INK}" stroke-width="2"/>${ARROW_R(L + PW + 14, oy)}<path d="M${L - 14} ${oy} l9 -5 v10 z" fill="${DG_INK}"/>`;
+      body += `<line x1="${ox}" y1="${T + PH + 10}" x2="${ox}" y2="${T - 10}" stroke="${DG_INK}" stroke-width="2"/>${ARROW_U(ox, T - 14)}<path d="M${ox} ${T + PH + 14} l-5 -9 h10 z" fill="${DG_INK}"/>`;
+    } else {
+      body += `<line x1="${L}" y1="${oy}" x2="${L + PW + 12}" y2="${oy}" stroke="${DG_INK}" stroke-width="2"/>${ARROW_R(L + PW + 16, oy)}`;
+      body += `<line x1="${ox}" y1="${T + PH}" x2="${ox}" y2="${T - 8}" stroke="${DG_INK}" stroke-width="2"/>${ARROW_U(ox, T - 14)}`;
+    }
+    if (x.label) body += dgT(L + PW / 2, T + PH + 46, x.label, { weight: 700 });
+    else if (four) body += dgT(L + PW + 26, oy + 5, 'x', { weight: 800, anchor: 'start' });
+    if (y.label) body += dgTextR(L - 50, T + PH / 2, y.label, -90);
+    else if (four) body += dgT(ox, T - 24, 'y', { weight: 800 });
+    return { sx, sy, body };
+  }
+
+  function graphSvg(d) {
+    const nx = Math.round((d.x.max - d.x.min) / d.x.step), ny = Math.round((d.y.max - d.y.min) / d.y.step);
+    const square = !d.x.label && !d.y.label || (d.x.min < 0 || d.y.min < 0) && d.x.step === d.y.step;
+    let PW = 380, PH = 300;
+    if (square) { const c = Math.min(34, 400 / nx, 330 / ny); PW = c * nx; PH = c * ny; }
+    const L = Math.round((DG_W - PW) / 2) + (d.y.label ? 22 : 0), T = 30;
+    const ax = plotAxes(d.x, d.y, PW, PH, L, T);
+    let body = ax.body;
+    const P = q => `${ax.sx(q.x).toFixed(1)},${ax.sy(q.y).toFixed(1)}`;
+    d.polys.forEach(pg => {
+      body += pg.closed ? `<polygon points="${pg.pts.map(P).join(' ')}" fill="${BLUE}" fill-opacity="0.12" stroke="${BLUE}" stroke-width="2.2" stroke-linejoin="round"/>`
+        : `<polyline points="${pg.pts.map(P).join(' ')}" fill="none" stroke="${BLUE}" stroke-width="2.2"/>`;
+    });
+    if (d.line && d.points.length > 1) body += `<polyline points="${[...d.points].sort((a, b) => a.x - b.x).map(P).join(' ')}" fill="none" stroke="${BLUE}" stroke-width="2"/>`;
+    if (d.trend) body += `<line x1="${ax.sx(d.trend[0].x)}" y1="${ax.sy(d.trend[0].y)}" x2="${ax.sx(d.trend[1].x)}" y2="${ax.sy(d.trend[1].y)}" stroke="${BLUE}" stroke-width="2.2"/>`;
+    const dot = (q, polyPt) => {
+      const x = ax.sx(q.x), y = ax.sy(q.y);
+      let s = `<circle cx="${x}" cy="${y}" r="${d.points.length > 20 ? 4.2 : 5.5}" fill="${DG_INK}"/>`;
+      let t = '';
+      if (d.labels === 'coords') t = `${q.name}(${dgFmt(q.x)}, ${dgFmt(q.y)})`;
+      else if (q.name) t = q.name;
+      else if (d.labels === 'auto' && !polyPt && (q.x !== 0 || q.y !== 0)) t = `(${dgFmt(q.x)}, ${dgFmt(q.y)})`;
+      if (t) { const right = x + dgTextW(t, 13) + 12 < L + PW + 30; s += dgT(right ? x + 8 : x - 8, y - 8, t, { size: 13, anchor: right ? 'start' : 'end', weight: 800 }); }
+      return s;
+    };
+    d.polys.forEach(pg => pg.pts.forEach(q => { body += dot(q, true); }));
+    d.points.forEach(q => { body += dot(q, false); });
+    return dgSvg(T + PH + (d.x.label ? 58 : 30), body);
+  }
+
+  function dotplotSvg(d) {
+    const labW = d.sets.some(s => s.label) ? Math.max(...d.sets.map(s => dgTextW(s.label))) + 16 : 0;
+    const x0 = labW + 24, x1 = DG_W - 24;
+    const ticks = dgTicks(d.axis), n = ticks.length;
+    const dx = (x1 - x0) / (n - 1);
+    const counts = d.sets.map(s => { const c = {}; s.vals.forEach(v => { const k = Math.round((v - d.axis.min) / d.axis.step); c[k] = (c[k] || 0) + 1; }); return c; });
+    const maxC = Math.max(...counts.map(c => Math.max(...Object.values(c))));
+    const r = Math.min(7, dx * 0.36), gap = Math.min(r * 2 + 3, 150 / maxC);
+    const ev = dx < 26 ? 2 : 1;
+    const shared = d.sets.length > 1;
+    let body = '', y = 0;
+    d.sets.forEach((s, si) => {
+      const top = y + 10, lineY = top + maxC * gap + 8;
+      Object.entries(counts[si]).forEach(([k, c]) => { for (let j = 0; j < c; j++) body += `<circle cx="${x0 + k * dx}" cy="${lineY - 4 - r - j * gap}" r="${r}" fill="${DG_INK}"/>`; });
+      if (s.label) body += dgT(labW, lineY - 10, s.label, { anchor: 'end', weight: 700 });
+      body += `<line x1="${x0 - 14}" y1="${lineY}" x2="${x1 + 14}" y2="${lineY}" stroke="${DG_INK}" stroke-width="1.8"/>`;
+      ticks.forEach((v, k) => {
+        body += `<line x1="${x0 + k * dx}" y1="${lineY - 6}" x2="${x0 + k * dx}" y2="${lineY + 6}" stroke="${DG_INK}" stroke-width="1.6"/>`;
+        if (k % ev === 0 || k === n - 1) body += dgT(x0 + k * dx, lineY + 24, dgFmt(v), { size: 14 });
+      });
+      y = lineY + (shared ? 36 : 30);
+    });
+    if (d.axis.label) { body += dgT((x0 + x1) / 2, y + 16, d.axis.label, { weight: 700 }); y += 24; }
+    return dgSvg(y + 4, body);
+  }
+
+  function barsSvg(d, hist) {
+    const PW = 380, PH = 240, T = 24, L = Math.round((DG_W - PW) / 2) + 22;
+    const y = d.y;
+    const sy = v => T + PH - (v - y.min) / (y.max - y.min) * PH;
+    let body = '';
+    dgTicks(y).forEach(v => {
+      body += `<line x1="${L}" y1="${sy(v)}" x2="${L + PW}" y2="${sy(v)}" stroke="#d1d5db" stroke-width="1"/>`;
+      body += dgT(L - 8, sy(v) + 5, dgFmt(v), { size: 14, anchor: 'end' });
+    });
+    let xLabel = '', extra = 0;
+    if (hist) {
+      const n = d.counts.length, bw = PW / n;
+      d.counts.forEach((c, i) => { if (c) body += `<rect x="${L + i * bw}" y="${sy(c)}" width="${bw}" height="${T + PH - sy(c)}" fill="${FILL_SOFT}" stroke="${BLUE}" stroke-width="1.8"/>`; });
+      dgTicks(d.x).forEach((v, i) => { body += `<line x1="${L + i * bw}" y1="${T + PH}" x2="${L + i * bw}" y2="${T + PH + 6}" stroke="${DG_INK}" stroke-width="1.6"/>` + dgT(L + i * bw, T + PH + 22, dgFmt(v), { size: 14 }); });
+      xLabel = d.x.label;
+    } else {
+      const n = d.bars.length, slot = PW / n, bw = slot * 0.6;
+      const fs = Math.max(10, Math.min(14, slot / (Math.max(...d.bars.map(b => b.label.length)) * 0.56)));
+      d.bars.forEach((b, i) => {
+        const cx = L + slot * (i + 0.5);
+        if (b.v) body += `<rect x="${cx - bw / 2}" y="${sy(b.v)}" width="${bw}" height="${T + PH - sy(b.v)}" fill="${FILL_SOFT}" stroke="${BLUE}" stroke-width="1.8"/>`;
+        const words = b.label.split(/\s+/), lines = [];
+        words.forEach(w => { if (lines.length && (lines[lines.length - 1] + ' ' + w).length * fs * 0.56 < slot - 4) lines[lines.length - 1] += ' ' + w; else lines.push(w); });
+        lines.slice(0, 2).forEach((ln, k) => { body += dgT(cx, T + PH + 20 + k * (fs + 2), ln, { size: fs }); });
+        extra = Math.max(extra, (Math.min(lines.length, 2) - 1) * (fs + 2));
+      });
+      xLabel = d.xLabel;
+    }
+    body += `<line x1="${L}" y1="${T + PH}" x2="${L + PW}" y2="${T + PH}" stroke="${DG_INK}" stroke-width="2"/><line x1="${L}" y1="${T + PH}" x2="${L}" y2="${T - 6}" stroke="${DG_INK}" stroke-width="2"/>`;
+    if (xLabel) body += dgT(L + PW / 2, T + PH + 46 + extra, xLabel, { weight: 700 });
+    if (y.label) body += dgTextR(L - 50, T + PH / 2, y.label, -90);
+    return dgSvg(T + PH + (xLabel ? 56 : 32) + extra, body);
+  }
+
+  function boxplotSvg(d) {
+    const labW = d.sets.some(s => s.label) ? Math.max(...d.sets.map(s => dgTextW(s.label))) + 16 : 0;
+    const x0 = labW + 24, x1 = DG_W - 24;
+    const ticks = dgTicks(d.axis), n = ticks.length;
+    const sx = v => x0 + (v - d.axis.min) / (d.axis.max - d.axis.min) * (x1 - x0);
+    const bh = 36, rowH = 58;
+    let body = '';
+    d.sets.forEach((s, i) => {
+      const cy = 10 + bh / 2 + i * rowH;
+      const [mn, q1, md, q3, mx] = s.v.map(sx);
+      if (s.label) body += dgT(labW, cy + 5, s.label, { anchor: 'end', weight: 700 });
+      body += `<line x1="${mn}" y1="${cy}" x2="${q1}" y2="${cy}" stroke="${DG_INK}" stroke-width="1.8"/><line x1="${q3}" y1="${cy}" x2="${mx}" y2="${cy}" stroke="${DG_INK}" stroke-width="1.8"/>`;
+      body += `<line x1="${mn}" y1="${cy - 10}" x2="${mn}" y2="${cy + 10}" stroke="${DG_INK}" stroke-width="1.8"/><line x1="${mx}" y1="${cy - 10}" x2="${mx}" y2="${cy + 10}" stroke="${DG_INK}" stroke-width="1.8"/>`;
+      body += `<rect x="${q1}" y="${cy - bh / 2}" width="${q3 - q1}" height="${bh}" fill="${FILL_SOFT}" stroke="${BLUE}" stroke-width="2"/>`;
+      body += `<line x1="${md}" y1="${cy - bh / 2}" x2="${md}" y2="${cy + bh / 2}" stroke="${BLUE}" stroke-width="2.4"/>`;
+    });
+    const lineY = 10 + d.sets.length * rowH;
+    const dx = (x1 - x0) / (n - 1), ev = dx < 26 ? 2 : 1;
+    body += `<line x1="${x0 - 14}" y1="${lineY}" x2="${x1 + 14}" y2="${lineY}" stroke="${DG_INK}" stroke-width="1.8"/>`;
+    ticks.forEach((v, k) => {
+      body += `<line x1="${x0 + k * dx}" y1="${lineY - 6}" x2="${x0 + k * dx}" y2="${lineY + 6}" stroke="${DG_INK}" stroke-width="1.6"/>`;
+      if (k % ev === 0 || k === n - 1) body += dgT(x0 + k * dx, lineY + 24, dgFmt(v), { size: 14 });
+    });
+    let h = lineY + 32;
+    if (d.axis.label) { body += dgT((x0 + x1) / 2, h + 14, d.axis.label, { weight: 700 }); h += 22; }
+    return dgSvg(h + 4, body);
+  }
+
+  const inPoly = (p, vs) => { let c = false; for (let i = 0, j = vs.length - 1; i < vs.length; j = i++) { const a = vs[i], b = vs[j]; if ((a.y > p.y) !== (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) c = !c; } return c; };
+  const dgPlace = (x, y, nx, ny, text, o = {}) => {
+    // Text placed beside the point (x, y) on the side of the unit vector (nx, ny).
+    const w = dgTextW(text, o.size || 15) / 2 + 3;
+    const px = x + nx * (o.gap || 10) + nx * w * Math.abs(nx), py = y + ny * (o.gap || 10) + ny * 9 * Math.abs(ny) + 5;
+    return dgT(px, py, text, { weight: 700, ...o });
+  };
+
+  function shapeSvg(d) {
+    // Figures side by side, all at the same scale (similar figures compare at sight).
+    const box = f => ({ x0: Math.min(...f.vs.map(v => v.x)), x1: Math.max(...f.vs.map(v => v.x)), y0: Math.min(...f.vs.map(v => v.y)), y1: Math.max(...f.vs.map(v => v.y)) });
+    const boxes = d.figs.map(box);
+    const H = Math.max(...boxes.map(b => b.y1 - b.y0)) || 1;
+    const gapU = H * 0.9;
+    const totW = boxes.reduce((s, b) => s + (b.x1 - b.x0), 0) + gapU * (d.figs.length - 1) || 1;
+    const named = d.figs.some(f => f.name);
+    const s = Math.min((DG_W - 150) / totW, (named ? 250 : 270) / H, 70);
+    const W = totW * s;
+    let offU = 0;
+    const tr = d.figs.map((f, i) => { const b = boxes[i]; const o = offU - b.x0; offU += b.x1 - b.x0 + gapU; return o; });
+    const X0 = (DG_W - W) / 2, Y0 = 34 + H * s;
+    const figOf = p => { const k = d.figs.findIndex(f => f.vs.some(v => Math.abs(v.x - p.x) < 1e-9 && Math.abs(v.y - p.y) < 1e-9)); if (k >= 0) return k; const k2 = boxes.findIndex(b => p.x >= b.x0 - 1e-9 && p.x <= b.x1 + 1e-9 && p.y >= b.y0 - 1e-9 && p.y <= b.y1 + 1e-9); return k2 >= 0 ? k2 : 0; };
+    const S = (p, k) => ({ x: X0 + (p.x + tr[k]) * s, y: Y0 - (p.y - 0) * s - (0) });
+    // Lift so the lowest point sits at the bottom of the drawing.
+    const minY = Math.min(...boxes.map(b => b.y0));
+    const SP = (p, k) => { const q = S(p, k); return { x: q.x, y: q.y + minY * s }; };
+    let body = '';
+    if (d.grid && s >= 12) d.figs.forEach((f, k) => {
+      const b = boxes[k];
+      for (let x = Math.ceil(b.x0); x <= Math.floor(b.x1); x++) { const a = SP({ x, y: b.y0 }, k), c = SP({ x, y: b.y1 }, k); body += `<line x1="${a.x}" y1="${a.y}" x2="${c.x}" y2="${c.y}" stroke="#cbd5e1" stroke-width="1"/>`; }
+      for (let y = Math.ceil(b.y0); y <= Math.floor(b.y1); y++) { const a = SP({ x: b.x0, y }, k), c = SP({ x: b.x1, y }, k); body += `<line x1="${a.x}" y1="${a.y}" x2="${c.x}" y2="${c.y}" stroke="#cbd5e1" stroke-width="1"/>`; }
+    });
+    let labels = '';
+    d.figs.forEach((f, k) => {
+      const pts = f.vs.map(v => SP(v, k));
+      body += f.closed ? `<polygon points="${pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}" fill="${BLUE}" fill-opacity="${d.grid ? 0.1 : 0.08}" stroke="${DG_INK}" stroke-width="2.2" stroke-linejoin="round"/>`
+        : `<polyline points="${pts.map(p => `${p.x},${p.y}`).join(' ')}" fill="none" stroke="${DG_INK}" stroke-width="2.2"/>`;
+      // orientation on screen: area sign decides which normal points outward
+      let area = 0; pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length]; area += p.x * q.y - q.x * p.y; });
+      const sign = area > 0 ? 1 : -1;
+      const cx = pts.reduce((a, p) => a + p.x, 0) / pts.length, cy = pts.reduce((a, p) => a + p.y, 0) / pts.length;
+      const nEdges = f.closed ? pts.length : pts.length - 1;
+      for (let i = 0; i < nEdges; i++) {
+        const t = f.sides[i];
+        if (!t) continue;
+        const a = pts[i], b = pts[(i + 1) % pts.length];
+        const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+        let nx = sign * (b.y - a.y) / len, ny = -sign * (b.x - a.x) / len;
+        if (!f.closed) { if (ny > 0) { nx = -nx; ny = -ny; } }
+        labels += dgPlace((a.x + b.x) / 2, (a.y + b.y) / 2, nx, ny, t);
+      }
+      f.vs.forEach((v, i) => {
+        if (!v.name) return;
+        const p = pts[i], dx = p.x - cx, dy = p.y - cy, l = Math.hypot(dx, dy) || 1;
+        labels += dgPlace(p.x, p.y, dx / l, dy / l, v.name, { weight: 800, gap: 8 });
+      });
+      if (f.name) labels += dgT(X0 + (boxes[k].x0 + tr[k] + (boxes[k].x1 - boxes[k].x0) / 2) * s, Y0 + 50, f.name, { weight: 800 });
+    });
+    const cOf = k => { const pts = d.figs[k].vs.map(v => SP(v, k)); return { x: pts.reduce((a, p) => a + p.x, 0) / pts.length, y: pts.reduce((a, p) => a + p.y, 0) / pts.length }; };
+    const square = (p, u, v, sz = 11) => `<path d="M${p.x + u.x * sz} ${p.y + u.y * sz} L${p.x + (u.x + v.x) * sz} ${p.y + (u.y + v.y) * sz} L${p.x + v.x * sz} ${p.y + v.y * sz}" fill="none" stroke="${DG_INK}" stroke-width="1.5"/>`;
+    const unit = (a, b) => { const l = Math.hypot(b.x - a.x, b.y - a.y) || 1; return { x: (b.x - a.x) / l, y: (b.y - a.y) / l }; };
+    d.dashed.forEach(ln => {
+      const k = figOf(ln.a), a = SP(ln.a, k), b = SP(ln.b, k);
+      body += `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${DG_INK}" stroke-width="1.8" stroke-dasharray="7 5"/>`;
+      const u = unit(b, a);
+      let v = { x: -u.y, y: u.x };
+      const c = cOf(k);
+      if ((c.x - b.x) * v.x + (c.y - b.y) * v.y < 0) v = { x: -v.x, y: -v.y };
+      if (ln.right) body += square(b, u, v);
+      if (ln.text) labels += dgPlace((a.x + b.x) / 2, (a.y + b.y) / 2, v.x, v.y, ln.text, { gap: 8 });
+    });
+    const findVertex = at => {
+      const pt = dgPoints(at)[0];
+      for (let k = 0; k < d.figs.length; k++) {
+        const i = d.figs[k].vs.findIndex(v => pt ? Math.abs(v.x - pt.x) < 1e-9 && Math.abs(v.y - pt.y) < 1e-9 : v.name && v.name === at.trim());
+        if (i >= 0) return { k, i };
+      }
+      return null;
+    };
+    const corner = (k, i) => {
+      const f = d.figs[k], n = f.vs.length;
+      const p = SP(f.vs[i], k), a = SP(f.vs[(i - 1 + n) % n], k), b = SP(f.vs[(i + 1) % n], k);
+      const u1 = unit(p, a), u2 = unit(p, b);
+      let bis = { x: u1.x + u2.x, y: u1.y + u2.y }; const bl = Math.hypot(bis.x, bis.y) || 1; bis = { x: bis.x / bl, y: bis.y / bl };
+      const inner = inPoly({ x: f.vs[i].x + (bis.x) * 1e-3, y: f.vs[i].y - (bis.y) * 1e-3 }, f.vs);
+      return { p, u1, u2, bis: inner ? bis : { x: -bis.x, y: -bis.y }, reflex: !inner };
+    };
+    d.rights.forEach(at => { const v = findVertex(at); if (v) { const c = corner(v.k, v.i); body += square(c.p, c.u1, c.u2); } });
+    d.angles.forEach(an => {
+      const v = findVertex(an.at);
+      if (!v) return;
+      const c = corner(v.k, v.i);
+      const a1 = Math.atan2(c.u1.y, c.u1.x), a2 = Math.atan2(c.u2.y, c.u2.x);
+      let th = Math.acos(Math.max(-1, Math.min(1, c.u1.x * c.u2.x + c.u1.y * c.u2.y)));
+      if (c.reflex) th = 2 * Math.PI - th;
+      const ab = Math.atan2(c.bis.y, c.bis.x);
+      const dir = Math.abs(((a1 + th / 2 - ab) % (2 * Math.PI) + 3 * Math.PI) % (2 * Math.PI) - Math.PI) < 1e-3 ? 1 : -1;
+      const R = 22, pts = [];
+      for (let j = 0; j <= 24; j++) { const t = a1 + dir * th * j / 24; pts.push(`${(c.p.x + R * Math.cos(t)).toFixed(1)},${(c.p.y + R * Math.sin(t)).toFixed(1)}`); }
+      body += `<polyline points="${pts.join(' ')}" fill="none" stroke="${BLUE}" stroke-width="1.8"/>`;
+      const lr = R + 8 + dgTextW(an.text, 14) / 2;
+      labels += dgT(c.p.x + c.bis.x * lr, c.p.y + c.bis.y * lr + 5, an.text, { size: 14, weight: 800, fill: BLUE });
+    });
+    return dgSvg(Y0 + (named ? 62 : 34), body + labels);
+  }
+
+  function circleSvg(d) {
+    const R = 92, cx = DG_W / 2, cy = 12 + R;
+    let body = `<circle cx="${cx}" cy="${cy}" r="${R}" fill="${BLUE}" fill-opacity="0.08" stroke="${DG_INK}" stroke-width="2.2"/><circle cx="${cx}" cy="${cy}" r="3.5" fill="${DG_INK}"/>`;
+    if (d.what === 'radius') { body += `<line x1="${cx}" y1="${cy}" x2="${cx + R}" y2="${cy}" stroke="${DG_INK}" stroke-width="1.8"/>` + dgT(cx + R / 2, cy - 9, d.label); }
+    else { body += `<line x1="${cx - R}" y1="${cy}" x2="${cx + R}" y2="${cy}" stroke="${DG_INK}" stroke-width="1.8"/>` + dgT(cx + R / 2, cy - 9, d.label); }
+    if (d.center) body += dgT(cx - 6, cy + 20, d.center, { weight: 800, anchor: 'end' });
+    return dgSvg(cy + R + 12, body);
+  }
+
+  function anglesSvg(d) {
+    const len = 150, rad = a => a * Math.PI / 180;
+    const ends = d.rays.map(a => ({ x: Math.cos(rad(a)) * len, y: -Math.sin(rad(a)) * len }));
+    const ys = [0, ...ends.map(e => e.y)], xs = [0, ...ends.map(e => e.x)];
+    const cx = DG_W / 2 - (Math.max(...xs) + Math.min(...xs)) / 2, cy = 26 - Math.min(...ys);
+    let body = '';
+    d.rays.forEach((a, i) => {
+      const e = ends[i], ex = cx + e.x, ey = cy + e.y, ux = Math.cos(rad(a)), uy = -Math.sin(rad(a));
+      body += `<line x1="${cx}" y1="${cy}" x2="${ex}" y2="${ey}" stroke="${DG_INK}" stroke-width="2"/>`;
+      body += `<path d="M${ex + ux * 6} ${ey + uy * 6} L${ex - ux * 6 - uy * 5} ${ey - uy * 6 + ux * 5} L${ex - ux * 6 + uy * 5} ${ey - uy * 6 - ux * 5} z" fill="${DG_INK}"/>`;
+      if (d.names[i]) body += dgPlace(ex, ey, ux, uy, d.names[i], { weight: 800, gap: 10 });
+    });
+    body += `<circle cx="${cx}" cy="${cy}" r="3.5" fill="${DG_INK}"/>`;
+    if (d.vertex) body += dgT(cx - 8, cy + 20, d.vertex, { weight: 800, anchor: 'end' });
+    d.rights.forEach(r => {
+      const u = { x: Math.cos(rad(r.a)), y: -Math.sin(rad(r.a)) }, v = { x: Math.cos(rad(r.b)), y: -Math.sin(rad(r.b)) }, s = 14;
+      body += `<path d="M${cx + u.x * s} ${cy + u.y * s} L${cx + (u.x + v.x) * s} ${cy + (u.y + v.y) * s} L${cx + v.x * s} ${cy + v.y * s}" fill="none" stroke="${DG_INK}" stroke-width="1.5"/>`;
+    });
+    d.arcs.forEach((r, i) => {
+      let b = r.b; while (b <= r.a) b += 360;
+      const R = 30 + (i % 2) * 6, pts = [];
+      for (let j = 0; j <= 30; j++) { const t = rad(r.a + (b - r.a) * j / 30); pts.push(`${(cx + R * Math.cos(t)).toFixed(1)},${(cy - R * Math.sin(t)).toFixed(1)}`); }
+      body += `<polyline points="${pts.join(' ')}" fill="none" stroke="${BLUE}" stroke-width="1.8"/>`;
+      if (r.text) { const m = rad((r.a + b) / 2), lr = R + 14 + dgTextW(r.text, 14) / 2.2; body += dgT(cx + lr * Math.cos(m), cy - lr * Math.sin(m) + 5, r.text, { size: 14, weight: 800, fill: BLUE }); }
+    });
+    return dgSvg(cy + Math.max(...ys) + 30, body);
+  }
+
+  function transversalSvg(d) {
+    const W = Math.min(DG_W, 440), X = (DG_W - W) / 2, yA = 60, yB = 170, a = d.angle * Math.PI / 180;
+    const cxA = X + W / 2 + (yB - yA) / 2 / Math.tan(a), cxB = X + W / 2 - (yB - yA) / 2 / Math.tan(a);
+    const ext = 50, ux = Math.cos(a), uy = -Math.sin(a);
+    const t0 = { x: cxB - ux * ext / Math.sin(a), y: yB - uy * ext / Math.sin(a) }, t1 = { x: cxA + ux * ext / Math.sin(a), y: yA + uy * ext / Math.sin(a) };
+    let body = '';
+    [yA, yB].forEach(y => {
+      body += `<line x1="${X}" y1="${y}" x2="${X + W}" y2="${y}" stroke="${DG_INK}" stroke-width="2"/>${ARROW_R(X + W + 4, y)}<path d="M${X - 4} ${y} l9 -5 v10 z" fill="${DG_INK}"/>`;
+      body += `<path d="M${X + 40} ${y - 5} l7 5 l-7 5" fill="none" stroke="${BLUE}" stroke-width="2"/>`;
+    });
+    body += `<line x1="${t0.x}" y1="${t0.y}" x2="${t1.x}" y2="${t1.y}" stroke="${DG_INK}" stroke-width="2"/>`;
+    // positions: 1 upper-left, 2 upper-right, 3 lower-left, 4 lower-right (top crossing); 5-8 the same at the bottom crossing
+    d.labels.forEach(l => {
+      const top = l.k <= 4, j = (l.k - 1) % 4, c = top ? { x: cxA, y: yA } : { x: cxB, y: yB };
+      const th = [(a + Math.PI) / 2, a / 2, Math.PI + a / 2, (3 * Math.PI + a) / 2][j];
+      const r = 24 + dgTextW(l.text, 14) / 2.4;
+      body += dgT(c.x + r * Math.cos(th), c.y - r * Math.sin(th) + 5, l.text, { size: 14, weight: 800, fill: BLUE });
+    });
+    return dgSvg(yB + 60, body);
+  }
+
+  function prismSvg(d) {
+    const l = dgMeasure(d.l, 5), w = dgMeasure(d.w, 3), h = dgMeasure(d.h, 2);
+    const k = 0.55, cs = Math.cos(Math.PI / 6) * k, sn = Math.sin(Math.PI / 6) * k;
+    const s = Math.min((DG_W - 160) / (l + w * cs), 210 / (h + w * sn), 60);
+    const dx = w * cs * s, dy = w * sn * s, L = l * s, H = h * s;
+    const x0 = (DG_W - L - dx) / 2, y0 = 14 + dy;
+    const F = [[x0, y0], [x0 + L, y0], [x0 + L, y0 + H], [x0, y0 + H]];
+    const P = pts => pts.map(p => p.join(',')).join(' ');
+    let body = '';
+    body += `<polygon points="${P([[x0, y0], [x0 + dx, y0 - dy], [x0 + L + dx, y0 - dy], [x0 + L, y0]])}" fill="${BLUE}" fill-opacity="0.14" stroke="${DG_INK}" stroke-width="2" stroke-linejoin="round"/>`;
+    body += `<polygon points="${P([[x0 + L, y0], [x0 + L + dx, y0 - dy], [x0 + L + dx, y0 + H - dy], [x0 + L, y0 + H]])}" fill="${BLUE}" fill-opacity="0.2" stroke="${DG_INK}" stroke-width="2" stroke-linejoin="round"/>`;
+    body += `<polygon points="${P(F)}" fill="${BLUE}" fill-opacity="0.06" stroke="${DG_INK}" stroke-width="2" stroke-linejoin="round"/>`;
+    const hid = `stroke="${DG_INK}" stroke-width="1.4" stroke-dasharray="6 5"`;
+    body += `<line x1="${x0 + dx}" y1="${y0 - dy}" x2="${x0 + dx}" y2="${y0 + H - dy}" ${hid}/><line x1="${x0 + dx}" y1="${y0 + H - dy}" x2="${x0 + L + dx}" y2="${y0 + H - dy}" ${hid}/><line x1="${x0 + dx}" y1="${y0 + H - dy}" x2="${x0}" y2="${y0 + H}" ${hid}/>`;
+    if (d.cubes && [l, w, h].every(v => Number.isInteger(v) && v <= 12)) {
+      const ln = (a, b) => `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${DG_INK}" stroke-width="0.9"/>`;
+      for (let i = 1; i < l; i++) { body += ln([x0 + i * s, y0], [x0 + i * s, y0 + H]) + ln([x0 + i * s, y0], [x0 + i * s + dx, y0 - dy]); }
+      for (let j = 1; j < h; j++) { body += ln([x0, y0 + j * s], [x0 + L, y0 + j * s]) + ln([x0 + L, y0 + j * s], [x0 + L + dx, y0 + j * s - dy]); }
+      for (let m = 1; m < w; m++) { const ox = m * cs * s, oy = m * sn * s; body += ln([x0 + ox, y0 - oy], [x0 + L + ox, y0 - oy]) + ln([x0 + L + ox, y0 - oy], [x0 + L + ox, y0 + H - oy]); }
+    }
+    body += dgT(x0 + L / 2, y0 + H + 24, d.l);
+    body += dgT(x0 - 10, y0 + H / 2 + 5, d.h, { anchor: 'end', weight: 700 });
+    body += dgT(x0 + L + dx / 2 + 10, y0 + H - dy / 2 + 14, d.w, { anchor: 'start', weight: 700 });
+    return dgSvg(y0 + H + 34, body);
+  }
+
+  function netSvg(d) {
+    const R = (x, y, w, h) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${BLUE}" fill-opacity="0.08" stroke="${DG_INK}" stroke-width="2"/>`;
+    const Pg = pts => `<polygon points="${pts.map(p => p.join(',')).join(' ')}" fill="${BLUE}" fill-opacity="0.08" stroke="${DG_INK}" stroke-width="2" stroke-linejoin="round"/>`;
+    let body = '', Ht = 0;
+    if (d.solid === 'prism') {
+      const l = dgMeasure(d.l, 6), w = dgMeasure(d.w, 4), h = dgMeasure(d.h, 3);
+      const s = Math.min((DG_W - 130) / (2 * l + 2 * w), 300 / (h + 2 * w), 40);
+      const Wd = (2 * l + 2 * w) * s, x0 = (DG_W - Wd) / 2 + 20, y0 = 30 + w * s;
+      const cols = [w, l, w, l]; let x = x0;
+      cols.forEach(c => { body += R(x, y0, c * s, h * s); x += c * s; });
+      body += R(x0 + w * s, y0 - w * s, l * s, w * s) + R(x0 + w * s, y0 + h * s, l * s, w * s);
+      body += dgT(x0 + w * s + l * s / 2, y0 - w * s - 8, d.l);
+      body += dgT(x0 + w * s - 8, y0 - w * s / 2 + 5, d.w, { anchor: 'end', weight: 700 });
+      body += dgT(x0 - 8, y0 + h * s / 2 + 5, d.h, { anchor: 'end', weight: 700 });
+      Ht = y0 + h * s + w * s + 12;
+    } else if (d.solid === 'pyramid') {
+      const b = dgMeasure(d.base, 6), sl = dgMeasure(d.slant, 5);
+      const s = Math.min(320 / (b + 2 * sl), 40), B = b * s, S = sl * s;
+      const x0 = (DG_W - B) / 2, y0 = 12 + S;
+      body += R(x0, y0, B, B);
+      body += Pg([[x0, y0], [x0 + B, y0], [x0 + B / 2, y0 - S]]) + Pg([[x0, y0 + B], [x0 + B, y0 + B], [x0 + B / 2, y0 + B + S]]);
+      body += Pg([[x0, y0], [x0, y0 + B], [x0 - S, y0 + B / 2]]) + Pg([[x0 + B, y0], [x0 + B, y0 + B], [x0 + B + S, y0 + B / 2]]);
+      body += `<line x1="${x0 + B / 2}" y1="${y0}" x2="${x0 + B / 2}" y2="${y0 - S}" stroke="${DG_INK}" stroke-width="1.6" stroke-dasharray="6 5"/>`;
+      body += dgT(x0 + B / 2 + 6, y0 - S * 0.22 + 5, d.slant, { anchor: 'start', weight: 700, size: 14 });
+      body += dgT(x0 + B / 2, y0 + B - 10, d.base, { weight: 700 });
+      Ht = y0 + B + S + 12;
+    } else {
+      const b = dgMeasure(d.base, 6), h = dgMeasure(d.h, 4), L = dgMeasure(d.l, 10);
+      const sd = d.side ? dgMeasure(d.side, Math.hypot(b / 2, h)) : Math.hypot(b / 2, h);
+      const s = Math.min((DG_W - 80) / (2 * sd + b), 330 / (L + 2 * h), 36);
+      const x0 = (DG_W - (2 * sd + b) * s) / 2, y0 = 12 + h * s;
+      body += R(x0, y0, sd * s, L * s) + R(x0 + sd * s, y0, b * s, L * s) + R(x0 + (sd + b) * s, y0, sd * s, L * s);
+      const mx = x0 + (sd + b / 2) * s;
+      body += Pg([[x0 + sd * s, y0], [x0 + (sd + b) * s, y0], [mx, y0 - h * s]]) + Pg([[x0 + sd * s, y0 + L * s], [x0 + (sd + b) * s, y0 + L * s], [mx, y0 + (L + h) * s]]);
+      body += `<line x1="${mx}" y1="${y0}" x2="${mx}" y2="${y0 - h * s}" stroke="${DG_INK}" stroke-width="1.6" stroke-dasharray="6 5"/>`;
+      body += dgT(mx + 6, y0 - h * s * 0.22 + 4, d.h, { anchor: 'start', weight: 700, size: 14 });
+      body += dgT(mx, y0 + 22, d.base, { weight: 700 });
+      body += dgT(x0 - 8, y0 + L * s / 2 + 5, d.l, { anchor: 'end', weight: 700 });
+      if (d.side) body += dgT(x0 + sd * s / 2, y0 - 8, d.side, { weight: 700 });
+      Ht = y0 + (L + h) * s + 12;
+    }
+    return dgSvg(Ht, body);
+  }
+
+  function moreSvg(d) {
+    if (d.kind === 'graph') return graphSvg(d);
+    if (d.kind === 'dotplot') return dotplotSvg(d);
+    if (d.kind === 'histogram') return barsSvg(d, true);
+    if (d.kind === 'bargraph') return barsSvg(d, false);
+    if (d.kind === 'boxplot') return boxplotSvg(d);
+    if (d.kind === 'shape') return shapeSvg(d);
+    if (d.kind === 'circle') return circleSvg(d);
+    if (d.kind === 'angles') return anglesSvg(d);
+    if (d.kind === 'transversal') return transversalSvg(d);
+    if (d.kind === 'prism') return prismSvg(d);
+    if (d.kind === 'net') return netSvg(d);
+    return '';
+  }
+
+  function moreText(d) {
+    const pt = q => `${q.name}(${dgFmt(q.x)}, ${dgFmt(q.y)})`;
+    const ax = (a, w) => `${w} axis${a.label ? ` labeled "${a.label}"` : ''}, from ${dgFmt(a.min)} to ${dgFmt(a.max)}, labeled every ${dgFmt(a.step)}`;
+    if (d.kind === 'graph') {
+      const four = d.x.min < 0 || d.y.min < 0;
+      return `A ${four ? 'coordinate plane with all four quadrants' : 'first-quadrant coordinate plane'} with light grey grid lines. ${ax(d.x, 'Horizontal')}. ${ax(d.y, 'Vertical')}. ` +
+        (d.points.length ? `Solid black dots at exactly ${d.points.map(pt).join(', ')}${d.labels === 'no' ? ', with no labels' : ''}.` + (d.line ? ' A straight line joins the dots.' : '') : '') +
+        d.polys.map(pg => ` A ${pg.closed ? 'closed polygon' : 'segment'} through ${pg.pts.map(pt).join(', ')}.`).join('') +
+        (d.trend ? ` A straight trend line from ${pt(d.trend[0])} to ${pt(d.trend[1])}.` : '') +
+        (!d.points.length && !d.polys.length ? ' No points are plotted (an empty grid for the student).' : '') + ' No other text.';
+    }
+    if (d.kind === 'dotplot') return `A dot plot over a number line from ${dgFmt(d.axis.min)} to ${dgFmt(d.axis.max)}, ticks every ${dgFmt(d.axis.step)}${d.axis.label ? `, labeled "${d.axis.label}"` : ''}. ` +
+      d.sets.map(s => `${s.label ? `Row "${s.label}": ` : ''}stacked dots for the values ${s.vals.map(dgFmt).join(', ')} (one dot per value).`).join(' ') + ' No other text.';
+    if (d.kind === 'histogram') return `A histogram with touching bars. Horizontal axis "${d.x.label}" with bin edges ${dgTicks(d.x).map(dgFmt).join(', ')}; vertical axis "${d.y.label}" from 0 to ${dgFmt(d.y.max)}. Bar heights from left to right: ${d.counts.map(c => c == null ? 'blank' : dgFmt(c)).join(', ')}. No other text.`;
+    if (d.kind === 'bargraph') return `A vertical bar graph${d.y.label ? `, vertical axis "${d.y.label}" from 0 to ${dgFmt(d.y.max)}` : ''}. Bars: ${d.bars.map(b => `"${b.label}" = ${b.v == null ? 'blank' : dgFmt(b.v)}`).join(', ')}. No other text.`;
+    if (d.kind === 'boxplot') return `A box plot over a number line from ${dgFmt(d.axis.min)} to ${dgFmt(d.axis.max)}, ticks every ${dgFmt(d.axis.step)}${d.axis.label ? `, labeled "${d.axis.label}"` : ''}. ` +
+      d.sets.map(s => `${s.label ? `"${s.label}": ` : ''}minimum ${s.v[0]}, first quartile ${s.v[1]}, median ${s.v[2]}, third quartile ${s.v[3]}, maximum ${s.v[4]}.`).join(' ') + ' No other text.';
+    if (d.kind === 'shape') return `A flat geometric figure, black outlines, light fill${d.grid ? ', on a square unit grid' : ''}. ` +
+      d.figs.map(f => `${f.name ? `Figure "${f.name}": ` : ''}vertices ${f.vs.map(pt).join(', ')}; side labels ${f.sides.map(s => s ? `"${s}"` : '(none)').join(', ')}.`).join(' ') +
+      d.dashed.map(l => ` A dashed line from ${pt(l.a)} to ${pt(l.b)}${l.text ? ` labeled "${l.text}"` : ''}.`).join('') + ' No other text.';
+    if (d.kind === 'circle') return `A circle with its center marked${d.center ? ` "${d.center}"` : ''} and its ${d.what} drawn and labeled "${d.label}". No other text.`;
+    if (d.kind === 'angles') return `Rays from one point at directions ${d.rays.join('°, ')}° (0° pointing right, counterclockwise). ` + d.arcs.map(a => `Arc from ${a.a}° to ${a.b}° labeled "${a.text}".`).join(' ') + ' No other text.';
+    if (d.kind === 'transversal') return `Two parallel horizontal lines cut by a transversal at ${d.angle}°. Angle labels: ${d.labels.map(l => `position ${l.k} = "${l.text}"`).join(', ')}. No other text.`;
+    if (d.kind === 'prism') return `A rectangular prism drawn in perspective, hidden edges dashed, labeled length "${d.l}", width "${d.w}", height "${d.h}". No other text.`;
+    if (d.kind === 'net') return d.solid === 'pyramid' ? `The net of a square pyramid: a square base labeled "${d.base}" with four triangles, slant height "${d.slant}". No other text.`
+      : d.solid === 'triprism' ? `The net of a triangular prism: three rectangles of length "${d.l}" and two triangles with base "${d.base}" and height "${d.h}". No other text.`
+      : `The net of a rectangular prism (six rectangles in a cross shape) labeled "${d.l}", "${d.w}", "${d.h}". No other text.`;
+    return '';
+  }
+
   function parseDiagram(spec) {
     const parts = dgSplit(spec);
     const kind = (parts.shift() || '').toLowerCase().replace(/[\s_-]/g, '');
@@ -243,31 +944,12 @@
       if (!rows.length || rows.length > 4 || rows.some(r => !r || r.n < 1 || r.n > 20)) return null;
       return { kind: 'counters', rows };
     }
-    if (kind === 'graph' || kind === 'coordplane' || kind === 'coordinateplane') {
-      const ax = {};
-      let points = [], line = false;
-      parts.forEach(p => {
-        const r = dgRow(p);
-        if (!r) return;
-        const lab = r.label.toLowerCase();
-        if (lab === 'x' || lab === 'y') {
-          const m = r.rest.match(/^(.*?)[,\s]+(\d+(?:\.\d+)?)\s+to\s+(\d+(?:\.\d+)?)(?:\s*,?\s*(?:by|step)\s+(\d+(?:\.\d+)?))?\s*$/i);
-          if (m) ax[lab] = { label: m[1].trim().replace(/,$/, ''), min: +m[2], max: +m[3], step: m[4] ? +m[4] : 1 };
-        } else if (/^points?$/.test(lab)) {
-          points = [...r.rest.matchAll(/\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*\)/g)].map(q => ({ x: +q[1], y: +q[2] }));
-        } else if (lab === 'line') line = /^(yes|true|on)$/i.test(r.rest.trim());
-      });
-      const ok = a => a && a.max > a.min && a.step > 0 && (a.max - a.min) / a.step <= 20 && Math.abs(Math.round((a.max - a.min) / a.step) * a.step - (a.max - a.min)) < 1e-9;
-      if (!ok(ax.x) || !ok(ax.y) || points.length > 12) return null;
-      if (points.some(q => q.x < ax.x.min || q.x > ax.x.max || q.y < ax.y.min || q.y > ax.y.max)) return null;
-      return { kind: 'graph', x: ax.x, y: ax.y, points, line };
-    }
     if (kind === 'ratiotable' || kind === 'table') {
       const rows = parts.map(dgRow).filter(Boolean).map(r => ({ label: r.label, vals: dgList(r.rest) }));
       if (rows.length < 2 || rows.length > 4 || rows.some(r => r.vals.length !== rows[0].vals.length) || rows[0].vals.length > 10) return null;
       return { kind: 'ratiotable', rows };
     }
-    return null;
+    return parseMore(kind, parts);
   }
 
   function diagramHtml(spec) {
@@ -334,35 +1016,6 @@
         body += `<rect x="${x - 22}" y="${yA - 34}" width="44" height="${yB - yA + 70}" rx="8" fill="none" stroke="${BLUE}" stroke-width="2"/>`;
       }
       svg = dgSvg(yB + 42, body);
-    } else if (d.kind === 'graph') {
-      const PW = 380, PH = 300, L = Math.round((DG_W - PW) / 2) + 20, T = 28;
-      const sx = v => L + (v - d.x.min) / (d.x.max - d.x.min) * PW;
-      const sy = v => T + PH - (v - d.y.min) / (d.y.max - d.y.min) * PH;
-      let body = '';
-      const nx = Math.round((d.x.max - d.x.min) / d.x.step), ny = Math.round((d.y.max - d.y.min) / d.y.step);
-      for (let i = 0; i <= nx; i++) { const v = +(d.x.min + i * d.x.step).toFixed(6), x = sx(v);
-        body += `<line x1="${x}" y1="${T}" x2="${x}" y2="${T + PH}" stroke="#d1d5db" stroke-width="1"/>`;
-        body += dgT(x, T + PH + 22, String(v), { size: 14 }); }
-      for (let i = 0; i <= ny; i++) { const v = +(d.y.min + i * d.y.step).toFixed(6), y = sy(v);
-        body += `<line x1="${L}" y1="${y}" x2="${L + PW}" y2="${y}" stroke="#d1d5db" stroke-width="1"/>`;
-        body += dgT(L - 10, y + 5, String(v), { size: 14, anchor: 'end' }); }
-      body += `<line x1="${L}" y1="${T + PH}" x2="${L + PW + 14}" y2="${T + PH}" stroke="${DG_INK}" stroke-width="2"/><path d="M${L + PW + 20} ${T + PH} l-9 -5 v10 z" fill="${DG_INK}"/>`;
-      body += `<line x1="${L}" y1="${T + PH}" x2="${L}" y2="${T - 8}" stroke="${DG_INK}" stroke-width="2"/><path d="M${L} ${T - 14} l-5 9 h10 z" fill="${DG_INK}"/>`;
-      body += dgT(L + PW / 2, T + PH + 48, d.x.label, { weight: 700 });
-      body += `<text x="${L - 48}" y="${T + PH / 2}" text-anchor="middle" font-size="15" font-weight="700" fill="${DG_INK}" ${DG_FONT} transform="rotate(-90 ${L - 48} ${T + PH / 2})">${esc(d.y.label)}</text>`;
-      if (d.line && d.points.length > 1) {
-        const ps = [...d.points].sort((a, b) => a.x - b.x);
-        body += `<polyline points="${ps.map(q => `${sx(q.x)},${sy(q.y)}`).join(' ')}" fill="none" stroke="${BLUE}" stroke-width="2"/>`;
-      }
-      d.points.forEach(q => {
-        const x = sx(q.x), y = sy(q.y);
-        body += `<circle cx="${x}" cy="${y}" r="5.5" fill="${DG_INK}"/>`;
-        if (q.x !== 0 || q.y !== 0) {
-          const right = x + 90 < L + PW;
-          body += dgT(right ? x + 9 : x - 9, y - 9, `(${q.x}, ${q.y})`, { size: 13, anchor: right ? 'start' : 'end', weight: 700 });
-        }
-      });
-      svg = dgSvg(T + PH + 58, body);
     } else if (d.kind === 'numberline') {
       const n = d.ticks.length;
       const x0 = 34, x1 = DG_W - 34, dx = (x1 - x0) / (n - 1), y = 44;
@@ -391,7 +1044,8 @@
         if (p.name) body += dgT(x, y - 14, p.name, { weight: 800, fill: BLUE });
       });
       svg = dgSvg(y + 40, body);
-    }
+    } else svg = moreSvg(d);
+    if (!svg) return null;
     return `<div class="lg-diagram">${svg}</div>`;
   }
 
@@ -418,10 +1072,8 @@
       return `A horizontal number line with arrows at both ends and exactly ${d.ticks.length} evenly spaced tick marks labeled, from left to right, ${d.ticks.map(q).join(', ')}.` +
         (d.points.length ? ` Solid dots at ${d.points.map(p => (p.name ? `${p.name} = ` : '') + p.v).join(', ')}, each labeled with its letter above.` : '') + ' No other text.';
     }
-    if (d.kind === 'graph') {
-      return `A first-quadrant coordinate plane with light grey grid lines. Horizontal axis labeled "${d.x.label}", from ${d.x.min} to ${d.x.max}, labeled every ${d.x.step}. Vertical axis labeled "${d.y.label}", from ${d.y.min} to ${d.y.max}, labeled every ${d.y.step}. ` +
-        (d.points.length ? `Solid black dots at exactly ${d.points.map(q => `(${q.x}, ${q.y})`).join(', ')}, each labeled with its coordinates.` + (d.line ? ' A straight line joins the dots.' : ' No line joins the dots.') : 'No points are plotted (an empty grid for the student).') + ' No other text.';
-    }
+    const more = moreText(d);
+    if (more) return more;
     return `A table with ${d.rows.length} rows and ${d.rows[0].vals.length + 1} columns, thin black borders. ` +
       d.rows.map(r => `Row "${r.label}": ${r.vals.map(v => v ? v : 'empty cell').join(', ')}.`).join(' ');
   }
@@ -1268,7 +1920,7 @@
   function release(pages) { pages.forEach(p => p.node.remove()); }
 
   window.CodeLayout = {
-    parse, paginate, renderPage, release, diagramsToImages,
+    parse, paginate, renderPage, release, diagramsToImages, diagramHtml,
     FIG_ASPECT: '3:2', FIG_W, FIG_H, PAGE_W, PAGE_H,
   };
 })();
