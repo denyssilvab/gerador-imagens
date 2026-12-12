@@ -115,6 +115,17 @@
 .lg-rules{height:128px;background:repeating-linear-gradient(to bottom,transparent 0,transparent 31px,#cbd5e1 31px,#cbd5e1 32px)}
 .lg-diagram{text-align:center;margin:4px 0}
 .lg-diagram svg{display:inline-block}
+.lg-ld{border-collapse:collapse;display:inline-table;margin:4px auto;font-size:17px;font-variant-numeric:tabular-nums;line-height:1.38}
+.lg-ld td{width:15px;min-width:15px;padding:0 1.5px;text-align:center;position:relative;white-space:nowrap}
+.lg-ld td.lg-ld-pt{width:5px;min-width:5px;padding:0}
+.lg-ld td.lg-ld-dvs{width:auto;text-align:right;padding-right:7px}
+.lg-ld td.lg-ld-r{width:auto;text-align:left;padding-left:10px}
+.lg-ld td.lg-ld-top{border-top:2px solid #1f2937}
+.lg-ld td.lg-ld-brk{border-left:2px solid #1f2937;border-top-left-radius:14px}
+.lg-ld td.lg-ld-ul{border-bottom:1.6px solid #1f2937}
+.lg-ld td.lg-ld-q{color:inherit}
+.lg-ld .lg-ld-m{position:absolute;left:-10px;top:0}
+.lg-pre{font-family:Menlo,Consolas,monospace;font-size:14px;line-height:1.35;white-space:pre;margin:4px 0}
 .lg-ratiotable td{min-width:58px;height:24px}
 .lg-fill{display:inline-block;min-width:118px;border-bottom:1.6px solid #1f2937;margin:0 3px;padding:0 6px;color:#c8102e;font-weight:400;text-align:center;line-height:1.25}
 .lg-ans{color:#c8102e;font-weight:400;margin:6px 0 18px 0}
@@ -930,6 +941,88 @@
     return '';
   }
 
+  // Long division worked by the code from the two numbers: "1,344 ÷ 12" (or "12 ) 1344").
+  // A decimal divisor is first made whole (both numbers times 10, 100…). A decimal dividend
+  // goes on with zeros (up to 3) until nothing is left; a whole one keeps its remainder (R).
+  // Options: "quotient: blank" (no quotient digits), "work: no" (only the set-up).
+  function longDiv(parts) {
+    let a = '', b = '', blankQ = false, noWork = false;
+    parts.forEach(p => {
+      const o = p.match(/^(quotient|work|steps)\s*:\s*(.*)$/i);
+      if (o) { if (/^quotient/i.test(o[1])) blankQ = /blank|hide|hidden|empty|no/i.test(o[2]); else noWork = /^(no|none|hide|hidden|false)/i.test(o[2].trim()); return; }
+      let m = p.match(/^([\d,.\s]*\d)\s*(?:÷|\/|divided by)\s*([\d,.\s]*\d)$/i);
+      if (m) { a = m[1]; b = m[2]; return; }
+      m = p.match(/^([\d,.\s]*\d)\s*(?:\)|⟌|\|)\s*([\d,.\s]*\d)$/);
+      if (m) { a = m[2]; b = m[1]; }
+    });
+    a = a.replace(/[,\s]/g, ''); b = b.replace(/[,\s]/g, '');
+    if (!/^\d*\.?\d+$/.test(a) || !/^\d*\.?\d+$/.test(b) || !(+b > 0)) return null;
+    // Whole divisor: move both decimal points.
+    const sh = (b.split('.')[1] || '').length;
+    const move = (x, k) => { let [w, f = ''] = x.split('.'); f = f.padEnd(k, '0'); w = (w + f.slice(0, k)).replace(/^0+(?=\d)/, ''); f = f.slice(k); return f ? `${w}.${f}` : w; };
+    a = move(a, sh); b = move(b, sh);
+    const d = +b;
+    if (!Number.isInteger(d) || d < 1 || d > 9999) return null;
+    const hasPt = a.includes('.');
+    const chars = a.split('');
+    if (chars.filter(c => c !== '.').length > 9) return null;
+    const D = [], col = [];
+    chars.forEach((c, k) => { if (c !== '.') { D.push(+c); col.push(k); } });
+    const onesIdx = hasPt ? chars.indexOf('.') - 1 : D.length - 1;
+    let k0 = 0, cur = D[0];
+    while (cur < d && k0 < D.length - 1) { k0++; cur = cur * 10 + D[k0]; }
+    const qd = [], rows = [];
+    let added = 0, i = k0, rem = 0;
+    for (;;) {
+      const q = Math.floor(cur / d), prod = q * d;
+      rem = cur - prod; qd[i] = q;
+      if (q > 0) { rows.push({ end: i, val: prod, minus: true, ul: true }); rows.push({ end: i, val: rem }); }
+      else if (!rows.length) rows.push({ end: i, val: cur, hidden: true });
+      if (i === D.length - 1) {
+        if (!(hasPt && rem > 0 && added < 3)) break;
+        D.push(0); chars.push('0'); col.push(chars.length - 1); added++;
+      }
+      cur = rem * 10 + D[i + 1];
+      const last = rows[rows.length - 1];
+      last.end = i + 1; last.val = cur;
+      i++;
+    }
+    const qStart = Math.min(k0, onesIdx);
+    for (let k = qStart; k < D.length; k++) if (qd[k] == null) qd[k] = 0;
+    return { kind: 'longdiv', chars, D, col, rows, qd, qStart, d, rem: !hasPt && rem > 0 ? rem : 0, ptCol: hasPt ? chars.indexOf('.') : -1, onesIdx, blankQ, noWork, a, b };
+  }
+  function longDivHtml(L) {
+    const n = L.chars.length;
+    const isPt = c => c === L.ptCol;
+    const cellsOf = (map, ul, minusAt) => Array.from({ length: n }, (_, c) => {
+      const cls = [isPt(c) ? 'lg-ld-pt' : '', ul && ul.has(c) ? 'lg-ld-ul' : ''].filter(Boolean).join(' ');
+      const m = c === minusAt ? '<span class="lg-ld-m">\u2212</span>' : '';
+      return `<td${cls ? ` class="${cls}"` : ''}>${m}${map[c] != null ? map[c] : ''}</td>`;
+    }).join('');
+    // Quotient row.
+    const qmap = {};
+    if (!L.blankQ) {
+      for (let k = L.qStart; k < L.D.length; k++) qmap[L.col[k]] = L.qd[k];
+      if (L.ptCol >= 0 && L.D.length - 1 > L.onesIdx) qmap[L.ptCol] = '.';
+    }
+    const rCell = `<td class="lg-ld-r">${L.rem && !L.blankQ ? `R ${L.rem}` : ''}</td>`;
+    let html = `<tr><td class="lg-ld-dvs"></td>${cellsOf(qmap)}${rCell}</tr>`;
+    // Dividend row under the bracket.
+    const dv = Array.from({ length: n }, (_, c) => `<td class="lg-ld-top${c === 0 ? ' lg-ld-brk' : ''}${isPt(c) ? ' lg-ld-pt' : ''}">${L.chars[c]}</td>`).join('');
+    html += `<tr><td class="lg-ld-dvs">${L.d.toLocaleString('en-US')}</td>${dv}<td></td></tr>`;
+    if (!L.noWork) {
+      L.rows.forEach(r => {
+        if (r.hidden) return;
+        const s = String(r.val), map = {}, ul = new Set();
+        const first = r.end - s.length + 1;
+        s.split('').forEach((ch, j) => { map[L.col[first + j]] = ch; });
+        if (r.ul) for (let c = L.col[Math.max(0, first)]; c <= L.col[r.end]; c++) ul.add(c);
+        html += `<tr><td></td>${cellsOf(map, ul, r.minus ? L.col[Math.max(0, first)] : -1)}<td></td></tr>`;
+      });
+    }
+    return `<div class="lg-diagram"><table class="lg-ld"><tbody>${html}</tbody></table></div>`;
+  }
+
   function parseDiagram(spec) {
     const parts = dgSplit(spec);
     const kind = (parts.shift() || '').toLowerCase().replace(/[\s_-]/g, '');
@@ -981,6 +1074,11 @@
       if (!rows.length || rows.length > 4 || rows.some(r => !r || r.n < 1 || r.n > 20)) return null;
       return { kind: 'counters', rows };
     }
+    if (kind === 'longdivision' || kind === 'longdiv' || kind === 'division') {
+      const d = longDiv(parts);
+      if (d) return d;
+      return null;
+    }
     if (kind === 'ratiotable' || kind === 'table') {
       const rows = parts.map(dgRow).filter(Boolean).map(r => ({ label: r.label, vals: dgList(r.rest) }));
       if (rows.length < 2 || rows.length > 4 || rows.some(r => r.vals.length !== rows[0].vals.length) || rows[0].vals.length > 10) return null;
@@ -992,6 +1090,7 @@
   function diagramHtml(spec) {
     const d = parseDiagram(spec);
     if (!d) return null;
+    if (d.kind === 'longdiv') return longDivHtml(d);
     if (d.kind === 'ratiotable') {
       const body = d.rows.map(r => `<tr><td class="lg-rowhead">${inline(r.label)}</td>${r.vals.map(v => `<td>${esc(dgShow(v))}</td>`).join('')}</tr>`).join('');
       return `<div class="lg-tablewrap"><table class="lg-table lg-ratiotable"><tbody>${body}</tbody></table></div>`;
@@ -1133,6 +1232,7 @@
       return `A horizontal number line with arrows at both ends and exactly ${d.ticks.length} evenly spaced tick marks labeled, from left to right, ${d.ticks.map(q).join(', ')}.` +
         (d.points.length ? ` Solid dots at ${d.points.map(p => (p.name ? `${p.name} = ` : '') + p.v).join(', ')}, each labeled with its letter above.` : '') + ' No other text.';
     }
+    if (d.kind === 'longdiv') return `A long division layout (US style, divisor ${d.d} to the left of the division bracket, dividend ${d.chars.join('')} under it${d.blankQ ? ', quotient left empty' : ''}), digits in neat columns. No other text.`;
     const more = moreText(d);
     if (more) return more;
     return `A table with ${d.rows.length} rows and ${d.rows[0].vals.length + 1} columns, thin black borders. ` +
@@ -1179,6 +1279,19 @@
       const t = l.trim();
       if (!t) { i++; continue; }
       if (/^--\s*PAGE\s*\d+\s*--$/i.test(t)) { groups.push({ type: 'page', mark: +t.match(/\d+/)[0] }); i++; continue; }
+      // A fenced block (``` … ```): a long division in it ("12 ) 1 3 4 4") is worked and drawn by the
+      // code from its two numbers; anything else is printed as it is, spaces kept, without the fences.
+      if (/^`{3}/.test(t)) {
+        const raw = [];
+        i++;
+        while (i < lines.length && !/^\s*`{3}/.test(lines[i]) && !/^--\s*PAGE/i.test(lines[i].trim())) { raw.push(lines[i]); i++; }
+        if (i < lines.length && /^\s*`{3}/.test(lines[i])) i++;
+        const dl = raw.map(x => x.trim().match(/^([\d\s,.]*\d)\s*(?:\)|⟌)\s*(\d[\d\s,.]*)$/)).find(Boolean);
+        const spec = dl ? `long division | ${dl[2].replace(/[\s,]/g, '')} ÷ ${dl[1].replace(/[\s,]/g, '')}` : '';
+        if (spec && diagramHtml(spec)) groups.push({ type: 'diagram', spec });
+        else if (raw.some(x => x.trim())) groups.push({ type: 'pre', lines: raw });
+        continue;
+      }
       // "3. [IMAGE: …]": the item starts with its figure — the number alone, then the figure.
       const qi = t.match(/^(\d+[.)])\s+(\[(?:IMAGE|DIAGRAM):[\s\S]*)$/i);
       if (qi) { groups.push({ type: 'text', lines: [`${qi[1]} ${BARE}`] }); lines[i] = qi[2]; continue; }
@@ -1248,7 +1361,7 @@
       const g = [];
       while (i < lines.length) {
         const u = lines[i].trim();
-        if (!u || /^--\s*PAGE/i.test(u) || /^\[(TITLE|SUBTITLE|IMAGE|DIAGRAM):/i.test(u) || /^\d+[.)]\s+\[(IMAGE|DIAGRAM):/i.test(u) || /^\[\[/.test(u) || u.startsWith('|')) break;
+        if (!u || /^`{3}/.test(u) || /^--\s*PAGE/i.test(u) || /^\[(TITLE|SUBTITLE|IMAGE|DIAGRAM):/i.test(u) || /^\d+[.)]\s+\[(IMAGE|DIAGRAM):/i.test(u) || /^\[\[/.test(u) || u.startsWith('|')) break;
         g.push(u); i++;
       }
       groups.push({ type: 'text', lines: g });
@@ -1315,6 +1428,19 @@
     for (let gi = groups.length - 1; gi > 0; gi--) {
       const a = headText(groups[gi - 1]), b = headText(groups[gi]);
       if (a && b && a.replace(/[:\s]+$/, '').toLowerCase() === b.replace(/[:\s]+$/, '').toLowerCase()) groups.splice(gi, 1);
+    }
+    // A section heading that repeats the section it is already in ("Examples Applied" again
+    // before Example 3) is printed once.
+    {
+      let cur = null;
+      for (let gi = 0; gi < groups.length; gi++) {
+        const g = groups[gi];
+        if (g.type === 'title') { cur = null; continue; }
+        const h = g.type === 'h2' || g.type === 'subtitle' || (g.type === 'text' && g.lines.length === 1 && isHeadingLine(g.lines[0])) ? strip(g.type === 'text' ? g.lines[0] : g.text).replace(/[:\s]+$/, '').toLowerCase() : null;
+        if (!h || !H2_NAMES.test(h)) continue;
+        if (h === cur && h !== 'try it' && h !== 'practice') { groups.splice(gi, 1); gi--; continue; }
+        cur = h;
+      }
     }
     // "Try it" heading + the text after it (up to the next heading) → one group.
     for (let gi = 0; gi < groups.length; gi++) {
@@ -1555,6 +1681,7 @@
         blocks.push({ kind: 'fig', fig: { n: fn, desc: g.desc }, html: `<div class="lg-fig${qMode || type === 'notes' ? ' lg-fig-sm' : ''}"><div class="lg-figslot" data-fig="${fn}"></div></div>`, qpart: !!lastQ, keepNext: follows || undefined });
         return;
       }
+      if (g.type === 'pre') { blocks.push({ kind: 'text', html: `<div class="lg-pre">${esc(g.lines.join('\n').replace(/^\n+|\s+$/g, ''))}</div>` }); return; }
       // A table inside an item (its data) belongs to the item: the parts after it stay with it.
       if (g.type === 'table') { blocks.push({ kind: 'table', html: tableHtml(g.rows), qpart: !!lastQ || undefined }); return; }
       if (g.type === 'vocab') {
