@@ -1477,7 +1477,9 @@
     const ansLine = (l, k) => {
       const t = l.replace(/^[-*•]\s+/, '• ');
       const listed = /:$/.test(strip(ls0)) && /^[-*•]\s+/.test(l);
-      return k === 0 || listed || /^\**\(?[a-h]\)/i.test(strip(l)) || !keyMode ? `<p>${inline(t)}</p>` : `<p class="lg-ans-note">${inline(t)}</p>`;
+      // A line that states the answer ("Answer: 7 pieces", "The whole route is **1/2 mile**") is red too.
+      const states = /^\**\s*(answer|result)s?\b/i.test(l) || /\*\*[^*:]+\*\*(?!:)/.test(l);
+      return k === 0 || listed || states || /^\**\(?[a-h]\)/i.test(strip(l)) || !keyMode ? `<p>${inline(t)}</p>` : `<p class="lg-ans-note">${inline(t)}</p>`;
     };
     let ls0 = '';
     const ansBlock = (ls, q) => { ls0 = ls[0] || ''; return { kind: 'ans', html: `<div class="lg-ans${q ? ' lg-ans-q' : ''}">${ls.map(ansLine).join('')}</div>` }; };
