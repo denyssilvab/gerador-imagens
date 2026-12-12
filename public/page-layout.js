@@ -935,7 +935,10 @@
     const kind = (parts.shift() || '').toLowerCase().replace(/[\s_-]/g, '');
     if (kind === 'tape' || kind === 'tapediagram') {
       const rows = parts.map(dgRow).filter(Boolean).map(r => {
-        const m = r.rest.match(/^(\d+)\s*(?:[x×]\s*([^=]+?))?\s*(?:=\s*(.+))?$/i);
+        // "3 boxes = 3/5 mile", "3 equal parts, labeled 3/5 mile", "3 parts (3/5 mile)" → "3 = 3/5 mile"
+        const rest = r.rest.trim().replace(/^(\d+)\s+(?:equal\s+)?(?:boxes|box|parts|part|units|unit|sections|section|pieces|piece|equal)\b/i, '$1')
+          .replace(/^(\d+)\s*\(([^)]*)\)$/, '$1 = $2').replace(/^(\d+)\s*,\s*(?:labeled|label|total|bracket)?\s*:?\s*(.+)$/i, '$1 = $2');
+        const m = rest.match(/^(\d+)\s*(?:[x×]\s*([^=]+?))?\s*(?:=\s*(.+))?$/i);
         return m ? { label: r.label, n: +m[1], each: m[2] ? m[2].trim() : '', total: m[3] ? m[3].trim() : '' } : null;
       });
       if (!rows.length || rows.some(r => !r || r.n < 1 || r.n > 24)) return null;
@@ -1150,7 +1153,9 @@
     let decoK = 0;
     const qMode = type === 'practice' || type === 'answerkey' || type === 'exitticket';
     // A plain "Step 1. text" line is a method step like "**Step 1.** text".
-    const lines0 = String(text || '').replace(/\r/g, '').split('\n').map(l => l.replace(/^(\s*)Step\s+(\d+)\s*[.:]\s+(?=\S)/i, '$1**Step $2.** '));
+    // An item number alone on its line ("6." before its parts a), b), c)) is an item with no words of its own.
+    const lines0 = String(text || '').replace(/\r/g, '').split('\n').map(l => l.replace(/^(\s*)Step\s+(\d+)\s*[.:]\s+(?=\S)/i, '$1**Step $2.** ')
+      .replace(/^\s*(\d{1,2}[.)])\s*$/, `$1 ${BARE}`));
     // Markdown quotes ("> …"): a run that opens with a bold title line alone is a card ([BOX] … [/BOX]);
     // any other quote line is printed as ordinary text, without the ">".
     const lines = [];
@@ -1776,14 +1781,17 @@
     await document.fonts.load("15px 'Nunito Sans'");
     await document.fonts.load("800 15px 'Nunito Sans'");
     let pages = layoutOnce(blocks, SOFT_BREAK_FILL);
+    // A nearly empty page: the last one, or one in the middle that holds a line or two before
+    // a section that starts a new page (a sentence pushed off the page before it).
+    const sparse = ps => ps.length > 1 && ps.some((p, k) => p.offsetHeight < CONTENT_H * (k === ps.length - 1 ? 0.3 : 0.12));
     // A nearly empty last page: lay out again, honoring fewer of the text's page breaks.
     if (pages.length > 1 && pages[pages.length - 1].offsetHeight < CONTENT_H * 0.3) {
       const tight = layoutOnce(blocks, 0.9);
       if (tight.length < pages.length) { pages.forEach(p => p.remove()); pages = tight; }
       else tight.forEach(p => p.remove());
     }
-    // Still a nearly empty last page: try once with slightly less space between blocks.
-    if (pages.length > 1 && pages[pages.length - 1].offsetHeight < CONTENT_H * 0.3) {
+    // Still a nearly empty page: try once with slightly less space between blocks.
+    if (sparse(pages)) {
       const tight = layoutOnce(blocks, 0.9, true);
       if (tight.length < pages.length) { pages.forEach(p => p.remove()); pages = tight; }
       else tight.forEach(p => p.remove());

@@ -7779,6 +7779,16 @@ function _autoChecks(files, types) {
     const hints = _notesGiveawayHints(files.notes).split('\n').filter(l => l.startsWith('- Blank'));
     hints.forEach(h => lines.push(`HINT: Guided Notes | ${h.slice(2)}`));
   }
+  // A [DIAGRAM] the code cannot draw goes to the image model, which draws it loosely (wrong box
+  // counts, cut labels): it must be rewritten in a form the code draws.
+  if (window.CodeLayout?.diagramHtml) types.forEach(t => {
+    for (const m of (files[t] || '').matchAll(/\[DIAGRAM:\s*([\s\S]*?)\]/gi)) {
+      const spec = m[1].replace(/\s*\n\s*/g, ' ');
+      let ok = false;
+      try { ok = !!window.CodeLayout.diagramHtml(spec); } catch (e) { ok = true; }
+      if (!ok) lines.push(`HARD: ${REVIEW_TYPE_LABELS[t]} | figure "[DIAGRAM: ${spec.slice(0, 90)}]" | the app cannot draw it in this form, so it would be drawn loosely by the image model: rewrite it exactly in one of the [DIAGRAM] forms of the content rules (for a tape: "[DIAGRAM: tape | Label: 3 = 3/5 mile | Label: 4 = ?]", a row "Label: number" or "Label: number = bracket label")`);
+    }
+  });
   types.forEach(t => {
     for (const m of (files[t] || '').matchAll(/\[IMAGE:[^\]]*\]/g)) {
       if (/\bis not used\b|\binstead\b|shown as labeled above|\bignore (this|the)\b/i.test(m[0])) {
