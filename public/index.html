@@ -6201,7 +6201,7 @@ const MATH_MS_DIAGRAMS = `
 
 # MATH FIGURES DRAWN BY CODE — [DIAGRAM: ...]
 
-This section OVERRIDES earlier [IMAGE: ...] guidance for the four figures below. The layout program draws them exactly from the numbers you give, so write them with a [DIAGRAM: ...] marker on a line of its own — never as [IMAGE: ...] — using exactly this syntax (parts separated by " | "):
+This section OVERRIDES earlier [IMAGE: ...] guidance for the figures below. The layout program draws them exactly from the numbers you give, so write them with a [DIAGRAM: ...] marker on a line of its own — never as [IMAGE: ...] — using exactly this syntax (parts separated by " | "):
 
 1. Tape diagram — rows of equal boxes, left edges aligned:
    [DIAGRAM: tape | Notebooks: 5 | Pens: 3]
@@ -6225,11 +6225,15 @@ This section OVERRIDES earlier [IMAGE: ...] guidance for the four figures below.
    [DIAGRAM: counters | Green tokens: 3 filled | Yellow tokens: 5 empty]
    1-4 rows, 1-20 counters per row. Each row: "Label: number style", style = filled (solid), empty (outline) or shaded (grey).
 
+6. Coordinate graph (first quadrant) — plotted ratio pairs:
+   [DIAGRAM: graph | x: Cups of juice, 0 to 12 by 3 | y: Cups of water, 0 to 16 by 4 | points: (0, 0), (3, 4), (6, 8), (9, 12), (12, 16)]
+   Each axis: "label, min to max by step" (at most 20 steps). 1-12 points written as (x, y). Optional "| line: yes" joins the points with a straight line.
+
 Rules:
 - In every entry, an EMPTY value prints nothing (a blank for the student to fill in) and "?" prints a question mark. A value the student must find is always empty or "?", never its answer (in the Answer Key the values may be filled in).
 - The numbers in the marker must match the text and the Answer Key exactly.
 - Do not describe the figure again in words around the marker; the marker IS the figure.
-- Every other figure (graphs, coordinate planes, shapes, scenes, objects) still uses [IMAGE: ...] as described above.`;
+- Every other figure (shapes, scenes, objects, graphs that are not plotted points) still uses [IMAGE: ...] as described above.`;
 
 // Universal Requirements for Math, grades 6-8 (from the Scope & Sequence).
 // Appended to every content spec (all document types) so they apply even

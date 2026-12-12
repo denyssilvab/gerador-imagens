@@ -44,6 +44,7 @@
 .lg-content *{box-sizing:border-box}
 .lg-content p{margin:0}
 .lg-block{margin:0 0 12px 0}
+.lg-tight .lg-block{margin-bottom:7px}
 .lg-title{font-size:27px;line-height:1.2;font-weight:800;color:#111827;margin:0 0 4px 0}
 .lg-subtitle{font-size:17px;font-weight:700;color:#4b5563;margin:0 0 14px 0}
 .lg-h2{font-size:20px;line-height:1.25;font-weight:800;color:#0251af;margin:20px 0 8px 0;padding-bottom:5px;border-bottom:2.5px solid var(--acc,#89c13b)}
@@ -154,6 +155,7 @@
   // doubleline  [DIAGRAM: doubleline | Pounds: 0, 1, 2 | Dollars: 0, , 6 | highlight: 2]
   // numberline  [DIAGRAM: numberline | -5 to 5 | step: 1 | points: A=-3, 2.5]  or  [DIAGRAM: numberline | ticks: 0, 1/4, 1/2 | points: 1/4]
   // ratiotable  [DIAGRAM: ratiotable | Cups of flour: 2, 4, ? | Cups of sugar: 3, 6, 9]
+  // graph       [DIAGRAM: graph | x: Cups of juice, 0 to 12 by 3 | y: Cups of water, 0 to 16 by 4 | points: (3, 4), (6, 8) | line: no]
   // counters    [DIAGRAM: counters | Green tokens: 3 filled | Yellow tokens: 5 empty]  (rows of identical round counters;
   //                                                         filled = solid, empty = outline, shaded = grey)
   // An empty entry prints nothing (a blank for the student); "?" prints a question mark.
@@ -224,6 +226,25 @@
       });
       if (!rows.length || rows.length > 4 || rows.some(r => !r || r.n < 1 || r.n > 20)) return null;
       return { kind: 'counters', rows };
+    }
+    if (kind === 'graph' || kind === 'coordplane' || kind === 'coordinateplane') {
+      const ax = {};
+      let points = [], line = false;
+      parts.forEach(p => {
+        const r = dgRow(p);
+        if (!r) return;
+        const lab = r.label.toLowerCase();
+        if (lab === 'x' || lab === 'y') {
+          const m = r.rest.match(/^(.*?)[,\s]+(\d+(?:\.\d+)?)\s+to\s+(\d+(?:\.\d+)?)(?:\s*,?\s*(?:by|step)\s+(\d+(?:\.\d+)?))?\s*$/i);
+          if (m) ax[lab] = { label: m[1].trim().replace(/,$/, ''), min: +m[2], max: +m[3], step: m[4] ? +m[4] : 1 };
+        } else if (/^points?$/.test(lab)) {
+          points = [...r.rest.matchAll(/\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*\)/g)].map(q => ({ x: +q[1], y: +q[2] }));
+        } else if (lab === 'line') line = /^(yes|true|on)$/i.test(r.rest.trim());
+      });
+      const ok = a => a && a.max > a.min && a.step > 0 && (a.max - a.min) / a.step <= 20 && Math.abs(Math.round((a.max - a.min) / a.step) * a.step - (a.max - a.min)) < 1e-9;
+      if (!ok(ax.x) || !ok(ax.y) || !points.length || points.length > 12) return null;
+      if (points.some(q => q.x < ax.x.min || q.x > ax.x.max || q.y < ax.y.min || q.y > ax.y.max)) return null;
+      return { kind: 'graph', x: ax.x, y: ax.y, points, line };
     }
     if (kind === 'ratiotable' || kind === 'table') {
       const rows = parts.map(dgRow).filter(Boolean).map(r => ({ label: r.label, vals: dgList(r.rest) }));
@@ -297,6 +318,35 @@
         body += `<rect x="${x - 22}" y="${yA - 34}" width="44" height="${yB - yA + 70}" rx="8" fill="none" stroke="${BLUE}" stroke-width="2"/>`;
       }
       svg = dgSvg(yB + 42, body);
+    } else if (d.kind === 'graph') {
+      const PW = 380, PH = 300, L = Math.round((DG_W - PW) / 2) + 20, T = 28;
+      const sx = v => L + (v - d.x.min) / (d.x.max - d.x.min) * PW;
+      const sy = v => T + PH - (v - d.y.min) / (d.y.max - d.y.min) * PH;
+      let body = '';
+      const nx = Math.round((d.x.max - d.x.min) / d.x.step), ny = Math.round((d.y.max - d.y.min) / d.y.step);
+      for (let i = 0; i <= nx; i++) { const v = +(d.x.min + i * d.x.step).toFixed(6), x = sx(v);
+        body += `<line x1="${x}" y1="${T}" x2="${x}" y2="${T + PH}" stroke="#d1d5db" stroke-width="1"/>`;
+        body += dgT(x, T + PH + 22, String(v), { size: 14 }); }
+      for (let i = 0; i <= ny; i++) { const v = +(d.y.min + i * d.y.step).toFixed(6), y = sy(v);
+        body += `<line x1="${L}" y1="${y}" x2="${L + PW}" y2="${y}" stroke="#d1d5db" stroke-width="1"/>`;
+        body += dgT(L - 10, y + 5, String(v), { size: 14, anchor: 'end' }); }
+      body += `<line x1="${L}" y1="${T + PH}" x2="${L + PW + 14}" y2="${T + PH}" stroke="${DG_INK}" stroke-width="2"/><path d="M${L + PW + 20} ${T + PH} l-9 -5 v10 z" fill="${DG_INK}"/>`;
+      body += `<line x1="${L}" y1="${T + PH}" x2="${L}" y2="${T - 8}" stroke="${DG_INK}" stroke-width="2"/><path d="M${L} ${T - 14} l-5 9 h10 z" fill="${DG_INK}"/>`;
+      body += dgT(L + PW / 2, T + PH + 48, d.x.label, { weight: 700 });
+      body += `<text x="${L - 48}" y="${T + PH / 2}" text-anchor="middle" font-size="15" font-weight="700" fill="${DG_INK}" ${DG_FONT} transform="rotate(-90 ${L - 48} ${T + PH / 2})">${esc(d.y.label)}</text>`;
+      if (d.line && d.points.length > 1) {
+        const ps = [...d.points].sort((a, b) => a.x - b.x);
+        body += `<polyline points="${ps.map(q => `${sx(q.x)},${sy(q.y)}`).join(' ')}" fill="none" stroke="${BLUE}" stroke-width="2"/>`;
+      }
+      d.points.forEach(q => {
+        const x = sx(q.x), y = sy(q.y);
+        body += `<circle cx="${x}" cy="${y}" r="5.5" fill="${DG_INK}"/>`;
+        if (q.x !== 0 || q.y !== 0) {
+          const right = x + 90 < L + PW;
+          body += dgT(right ? x + 9 : x - 9, y - 9, `(${q.x}, ${q.y})`, { size: 13, anchor: right ? 'start' : 'end', weight: 700 });
+        }
+      });
+      svg = dgSvg(T + PH + 58, body);
     } else if (d.kind === 'numberline') {
       const n = d.ticks.length;
       const x0 = 34, x1 = DG_W - 34, dx = (x1 - x0) / (n - 1), y = 44;
@@ -351,6 +401,10 @@
     if (d.kind === 'numberline') {
       return `A horizontal number line with arrows at both ends and exactly ${d.ticks.length} evenly spaced tick marks labeled, from left to right, ${d.ticks.map(q).join(', ')}.` +
         (d.points.length ? ` Solid dots at ${d.points.map(p => (p.name ? `${p.name} = ` : '') + p.v).join(', ')}, each labeled with its letter above.` : '') + ' No other text.';
+    }
+    if (d.kind === 'graph') {
+      return `A first-quadrant coordinate plane with light grey grid lines. Horizontal axis labeled "${d.x.label}", from ${d.x.min} to ${d.x.max}, labeled every ${d.x.step}. Vertical axis labeled "${d.y.label}", from ${d.y.min} to ${d.y.max}, labeled every ${d.y.step}. ` +
+        `Solid black dots at exactly ${d.points.map(q => `(${q.x}, ${q.y})`).join(', ')}, each labeled with its coordinates.` + (d.line ? ' A straight line joins the dots.' : ' No line joins the dots.') + ' No other text.';
     }
     return `A table with ${d.rows.length} rows and ${d.rows[0].vals.length + 1} columns, thin black borders. ` +
       d.rows.map(r => `Row "${r.label}": ${r.vals.map(v => v ? v : 'empty cell').join(', ')}.`).join(' ');
@@ -958,6 +1012,12 @@
       if (tight.length < pages.length) { pages.forEach(p => p.remove()); pages = tight; }
       else tight.forEach(p => p.remove());
     }
+    // Still a nearly empty last page: try once with slightly less space between blocks.
+    if (pages.length > 1 && pages[pages.length - 1].offsetHeight < CONTENT_H * 0.3) {
+      const tight = layoutOnce(blocks, 0.9, true);
+      if (tight.length < pages.length) { pages.forEach(p => p.remove()); pages = tight; }
+      else tight.forEach(p => p.remove());
+    }
     return pages.map(p => {
       // Safety net: a single block taller than a page is shrunk to fit.
       const ph = p.offsetHeight;
@@ -970,13 +1030,13 @@
     });
   }
 
-  function layoutOnce(blocks, softFill) {
+  function layoutOnce(blocks, softFill, tightGaps = false) {
     const host = measureHost();
     const pages = [];
     let cur = null;
     const newPage = () => {
       cur = document.createElement('div');
-      cur.className = 'lg-content';
+      cur.className = 'lg-content' + (tightGaps ? ' lg-tight' : '');
       host.appendChild(cur);
       pages.push(cur);
     };
