@@ -1014,10 +1014,14 @@
   let _measureHost = null;
   function measureHost() {
     if (_measureHost) return _measureHost;
+    // A newer copy of this code (loaded without reloading the page) replaces the older one's styles.
+    document.querySelectorAll('style[data-lg-layout], div[data-lg-layout]').forEach(n => n.remove());
     const st = document.createElement('style');
+    st.dataset.lgLayout = '1';
     st.textContent = fontFaceCss('/fonts/NunitoSans-latin.woff2', '/fonts/NunitoSans-latin-italic.woff2') + CSS;
     document.head.appendChild(st);
     _measureHost = document.createElement('div');
+    _measureHost.dataset.lgLayout = '1';
     _measureHost.style.cssText = 'position:fixed;left:-20000px;top:0;visibility:hidden;pointer-events:none;';
     document.body.appendChild(_measureHost);
     return _measureHost;

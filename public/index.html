@@ -13818,7 +13818,26 @@ function _codeLessonName() {
   return any ? any[1].trim() : '';
 }
 
+// The layout code may have been updated on the server after this page was opened: load the
+// new version before laying out, so a fix works without reloading the page.
+let _codeLayoutSrc = null;
+async function _codeLayoutRefresh() {
+  try {
+    const r = await fetch('/page-layout.js', { cache: 'no-store' });
+    if (!r.ok) return;
+    const src = await r.text();
+    if (src === _codeLayoutSrc) return;
+    const s = document.createElement('script');
+    s.textContent = src;
+    document.head.appendChild(s);
+    s.remove();
+    _codeLayoutSrc = src;
+    console.log('[diagramação] código de diagramação atualizado sem recarregar a página');
+  } catch (e) { /* offline: keep the loaded version */ }
+}
+
 async function _codeLayoutPrepare(text, type = 'lesson', keyText = '') {
+  await _codeLayoutRefresh();
   // The blue tag says which document it is; the big title is the lesson's name.
   const opts = { type, lessonName: _codeLessonName() };
   if (type === 'answerkey') opts.title = opts.lessonName || 'Answer Key';
