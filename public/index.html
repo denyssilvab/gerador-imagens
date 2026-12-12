@@ -7639,10 +7639,49 @@ function _planGuideRefIssues(plan, guide) {
   return out;
 }
 
+// Lesson Plan warm-up and Quick check must not use the Exit Ticket's context (its things,
+// people and places): students would meet the Exit Ticket's situation before it.
+const _CTX_STOP = new Set(('student students percent percents whole part parts many much total number numbers answer answers show work check ratio table tables ' +
+  'double line lines tape diagram diagrams each equal find what which more fewer same group groups step steps item items explain reasonable words word statement ' +
+  'correct true false there these those that this have with from your they their them then than into only also every other another some most least greater less ' +
+  'larger smaller bigger amount amounts quantity quantities value values unit units rate rates price prices cost costs half quarter times minutes minute hours hour ' +
+  'name date period learning target lesson exit ticket answer key next scoring sample accept reasoning strategy error response complete incomplete computational ' +
+  'given know known use using write tell does will would could should about after before because when where while start count counts jump jumps box boxes ' +
+  'all ask look board pose solve solving paper represent representation equivalent build builds compare choose chooses common term terms justification ' +
+  'sentence sentences mean means both dollar dollars cent cents sell sells sold buy buys bought make makes made need needs take takes give gives like ' +
+  'pair pairs order first second third last part-to-part part-to-whole label labels model models problem problems question questions situation').split(' '));
+function _ctxWords(text) {
+  return new Set((String(text || '').toLowerCase().match(/[a-z]{4,}/g) || [])
+    .map(w => w.replace(/(ies)$/, 'y').replace(/(?<=[^s])s$/, '')).filter(w => w.length >= 4 && !_CTX_STOP.has(w) && !_CTX_STOP.has(w + 's')));
+}
+function _planContextIssues(plan, exit) {
+  if (!plan || !exit) return [];
+  // The Exit Ticket's own items (before its answer key).
+  const et = exit.split(/answer key/i)[0].split('\n').filter(l => !/^\s*(\[|--)/.test(l) && !/learning target/i.test(l)).join('\n');
+  // Its context words: the things/people/places it names at least twice (books, songs, phone).
+  const etAll = (et.toLowerCase().match(/[a-z]{4,}/g) || []).map(w => w.replace(/(ies)$/, 'y').replace(/(?<=[^s])s$/, ''));
+  const etWords = new Set([..._ctxWords(et)].filter(w => etAll.filter(x => x === w).length >= 2));
+  const out = [];
+  const sections = [];
+  const lines = plan.split('\n');
+  let cur = null;
+  lines.forEach(l => {
+    if (/^\s*\[\[(SECTION|SUB)\]\]/i.test(l) || /^\s*\[\[\/?CALLOUT/i.test(l) && !/quick check/i.test(l)) cur = null;
+    if (/warm-?up/i.test(l) && /\[\[(SECTION|SUB)\]\]/i.test(l)) { cur = { name: 'Warm-up', text: '' }; sections.push(cur); return; }
+    if (/quick check/i.test(l) && /\[\[CALLOUT/i.test(l)) { cur = { name: 'Quick check', text: '' }; sections.push(cur); return; }
+    if (cur) cur.text += l + '\n';
+  });
+  sections.forEach(sec => {
+    const shared = [..._ctxWords(sec.text)].filter(w => etWords.has(w));
+    if (shared.length) out.push(`HARD: Lesson Plan | ${sec.name} | it uses the Exit Ticket's context (${shared.join(', ')}): rewrite it with a different situation and different numbers, so students do not meet the Exit Ticket's situation before the Exit Ticket`);
+  });
+  return out;
+}
+
 function _autoChecks(files, types) {
   const lines = [];
   if (files.lessonplan && types.includes('lessonplan')) {
-    lines.push(..._planTimingIssues(files.lessonplan), ..._planGuideRefIssues(files.lessonplan, files.lesson));
+    lines.push(..._planTimingIssues(files.lessonplan), ..._planGuideRefIssues(files.lessonplan, files.lesson), ..._planContextIssues(files.lessonplan, files.exitticket));
   }
   types.forEach(t => { if (files[t]) lines.push(..._arithIssues(REVIEW_TYPE_LABELS[t], files[t])); });
   if (files.practice && files.answerkey) {
