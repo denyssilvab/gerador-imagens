@@ -151,7 +151,7 @@ async function uploadDataUrlToSupabase(userToken, userId, key, dataUrl) {
 
   const ext         = mime === 'image/jpeg' ? 'jpg' : 'png';
   const safeName    = key.replace(/[^a-z0-9_-]/gi, '_');
-  const storagePath = `${userId}/${safeName}_${Date.now()}.${ext}`;
+  const storagePath = `${userId}/${safeName}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}.${ext}`;
 
   const res = await fetch(`${SUPABASE_URL}/storage/v1/object/images/${storagePath}`, {
     method:  'POST',

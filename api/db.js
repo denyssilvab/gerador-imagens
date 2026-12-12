@@ -55,7 +55,7 @@ module.exports = async function handler(req, res) {
         const buffer = Buffer.from(base64, 'base64');
         const mime   = dataUrl.split(';')[0].split(':')[1];
         const ext    = mime === 'image/jpeg' ? 'jpg' : mime === 'application/pdf' ? 'pdf' : mime === 'text/plain' ? 'txt' : 'png';
-        const path   = `${userId}/${key.replace(/[^a-z0-9_-]/gi, '_')}_${Date.now()}.${ext}`;
+        const path   = `${userId}/${key.replace(/[^a-z0-9_-]/gi, '_')}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}.${ext}`;
 
         const { data: upData, error: upErr } = await sb.storage
           .from('images')
@@ -103,7 +103,7 @@ module.exports = async function handler(req, res) {
       if (!userId) return res.status(401).json({ error: 'Não autenticado' });
       const rawName  = req.query.filename || 'image.png';
       const safeName = rawName.replace(/[^a-z0-9_.-]/gi, '_');
-      const path     = `${userId}/${safeName}_${Date.now()}`;
+      const path     = `${userId}/${safeName}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
       const { data, error } = await sb.storage.from('images').createSignedUploadUrl(path);
       if (error) throw error;
       const { data: pubData } = sb.storage.from('images').getPublicUrl(path);

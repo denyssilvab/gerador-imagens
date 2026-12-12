@@ -12036,7 +12036,9 @@ async function _clientUploadToStorage(dataUrl, filename, overridePath = null) {
     const blob = await fetch(dataUrl).then(r => r.blob());
     const ext  = blob.type === 'image/jpeg' ? 'jpg' : blob.type === 'application/pdf' ? 'pdf' : 'png';
     // overridePath: reuse path from server-uploaded raw file so the overlay overwrites it in-place.
-    const path = overridePath || `${userId}/${filename.replace(/[^a-z0-9_.-]/gi, '_')}_${Date.now()}.${ext}`;
+    // Random part: two documents saving the same page number in the same millisecond must not
+    // share a file (the second upload would overwrite the first one's picture).
+    const path = overridePath || `${userId}/${filename.replace(/[^a-z0-9_.-]/gi, '_')}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}.${ext}`;
 
     const { data, error } = await _sb.storage.from('images').upload(path, blob, {
       contentType: blob.type,
@@ -12877,7 +12879,7 @@ async function handleEvent(ev) {
         displayUrl = await applyHeaderFooter(displayUrl, header, footer, pageDocType, { isElaLesson, isElaWorksheet, isElaAnswerKey, isElaLessonPlan, elaLabelWord, unit, lesson, title, fullPage: !!ev.codeLayout });
       } catch (e) { console.warn('Overlay header/footer falhou:', e); }
       // Stable key for this image — reused in refazer/retry so we update, not duplicate
-      const sbKey = `img_${evGen}_p${ev.pageNum || ev.index}_${Date.now()}`;
+      const sbKey = `img_${evGen}_${ev.docType || 'x'}_p${ev.pageNum || ev.index}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       const filename = ev.filename || `page_${String(ev.pageNum).padStart(2,'0')}.png`;
       const result = {
         url: displayUrl,
