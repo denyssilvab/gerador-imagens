@@ -155,6 +155,7 @@
   function isHeadingLine(line) {
     // "**Case 2:** A percent that is not 10%" — a numbered case/example name, like "Case 1: …" above it.
     if (/^\**\s*(example|case)\s*\d+\s*[:.]?\s*\**\s*[^.?!]{1,60}$/i.test(line.trim()) && strip(line).length <= 64) return true;
+    if (/_{3,}/.test(line)) return false; // a line with a blank to fill is a sentence, never a heading
     if (/^\*\*[^*]+\*\*\s*\S/.test(line.trim())) return false; // "**Lead.** text" is a paragraph
     const t = strip(line);
     if (/^\*\*[^*]+\*\*$/.test(line.trim()) && t.length <= 64) return true; // a bold line on its own is a heading
@@ -164,7 +165,7 @@
     if (!/[A-Za-z]{2,}/.test(t)) return false;
     if (/^example \d+/i.test(t)) return true;
     if (/:\s+\S/.test(t) && /\d/.test(t.slice(t.indexOf(':') + 1))) return false; // "Label: 1. unit · 2. …" is a line of text
-    if (/[.?!]$/.test(t)) return false;
+    if (/[.?!]["”')]*$/.test(t)) return false;
     if (t.split(/\s+/).length > 10) return false;
     return /^[A-Z0-9"“]/.test(t);
   }
@@ -1303,6 +1304,13 @@
       while (isStep(groups[j])) { lines = lines.concat(groups[j].lines); j++; }
       groups.splice(gi, j - gi, { type: 'steps', lines });
     }
+    // The same heading twice in a row ("[SUBTITLE: Try It]" then "Try It") is printed once.
+    const headText = g => !g ? null : (g.type === 'subtitle' || g.type === 'h2' || g.type === 'h3') ? strip(g.text)
+      : g.type === 'text' && g.lines.length === 1 && isHeadingLine(g.lines[0]) ? strip(g.lines[0]) : null;
+    for (let gi = groups.length - 1; gi > 0; gi--) {
+      const a = headText(groups[gi - 1]), b = headText(groups[gi]);
+      if (a && b && a.replace(/[:\s]+$/, '').toLowerCase() === b.replace(/[:\s]+$/, '').toLowerCase()) groups.splice(gi, 1);
+    }
     // "Try it" heading + the text after it (up to the next heading) → one group.
     for (let gi = 0; gi < groups.length; gi++) {
       const g = groups[gi];
@@ -1348,7 +1356,8 @@
     let bareQ = false;
     const isPart = g => g && (isOptGroup(g) || g.type === 'image' || g.type === 'diagram' || g.type === 'table' ||
       (g.type === 'text' && !Q_RE.test(g.lines[0]) && !isHeadingLine(g.lines[0]) &&
-        (bareQ || g.lines.length <= 8 && g.lines.every(l => /^[-*•]\s+/.test(l)) || g.lines.length <= 3 && g.lines.every(l => l.length < 90 || /\?/.test(l) && l.length < 240))));
+        (bareQ || g.lines.length <= 12 && g.lines.every(l => /^_{2,}\s*\S/.test(l)) ||
+          g.lines.length <= 2 && /^\**\s*(misconception check|hint|remember)\b/i.test(g.lines[0]) && g.lines.every(l => l.length < 220) || g.lines.length <= 8 && g.lines.every(l => /^[-*•]\s+/.test(l)) || g.lines.length <= 3 && g.lines.every(l => l.length < 90 || /\?/.test(l) && l.length < 240))));
     let section = '', studentPart = true;
     const spaceHere = () => (keyCopy && type === 'practice') || (studentPart || keyCopy) && (type === 'exitticket' || (type === 'notes' && /^try it/i.test(section)));
 
