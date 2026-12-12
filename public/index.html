@@ -6376,7 +6376,7 @@ HOW EACH PHASE IS WRITTEN (what US teachers expect to glance at mid-lesson):
 
 Do NOT write separate "Prior knowledge", "Key vocabulary", "Formative assessment moments" or "Common misconceptions" sections: checkpoints live at the end of the phase where they occur, and misconceptions live in the callout of the phase where they arise. Never explain the same misconception, definition or routine twice — refer back to it in a few words.
 
-Every item number, page number, quantity and context you cite must match the Lesson Guide, Worksheet and Exit Ticket exactly. Do not reuse the Exit Ticket's context or numbers in the warm-up or an in-class quick check (if the Exit Ticket is about pencils, the warm-up is not about pencils).
+Every item number, page number, quantity and context you cite must match the Lesson Guide, Worksheet and Exit Ticket exactly. A Lesson Guide or Guided Notes page is cited by the number of its --PAGE N-- mark in the text you were given (the app turns it into the printed page number when the Plan is printed), so cite the mark where the thing you name really is. Do not reuse the Exit Ticket's context or numbers in the warm-up or an in-class quick check (if the Exit Ticket is about pencils, the warm-up is not about pencils).
 `;
 
 function _mathMsLessonPlanSpec() {
@@ -7583,8 +7583,67 @@ function _itemCount(text) {
   return expected - 1;
 }
 
+// Lesson Plan minutes: the pacing in the box's Duration line adds up to its total, and the
+// phase headings' "(N min)" add up to that pacing (transitions apart).
+function _planTimingIssues(text) {
+  const out = [];
+  const d = (text || '').match(/^[ \t]*\**Duration:?\**\s*(\d+)\s*min[a-z]*\.?([^\n]*)/im);
+  if (!d) return out;
+  const total = +d[1];
+  const segs = (d[2].match(/\d+/g) || []).map(Number);
+  const trans = +((d[2].match(/transitions?\D{0,12}(\d+)|(\d+)\s*min[a-z]*\s*(?:of|for)?\s*transitions?/i) || []).slice(1).find(Boolean) || 0);
+  const segSum = segs.reduce((a, b) => a + b, 0);
+  if (segs.length >= 3 && segSum !== total) {
+    out.push(`HARD: Lesson Plan | "${d[0].trim().slice(0, 140)}" | the segments add up to ${segSum} minutes, not ${total}: make the total and the segments agree (if extra minutes are for transitions, list them as a segment)`);
+  }
+  const heads = [...(text || '').matchAll(/^\s*\[\[(?:SECTION|SUB)\]\][^\n]*?\((\d+)\s*min[a-z]*\)/gim)].map(m => +m[1]);
+  const headSum = heads.reduce((a, b) => a + b, 0);
+  const pace = segs.length >= 3 ? segSum - trans : total - trans;
+  if (heads.length >= 3 && headSum !== pace) {
+    out.push(`HARD: Lesson Plan | phase headings | their minutes add up to ${headSum}, but the Duration line gives ${pace} minutes of class segments: the headings' minutes must be exactly the Duration line's pacing`);
+  }
+  return out;
+}
+
+// Lesson Plan citations of the Guide: "Example 3 on Guide page 6" when Example 3 is in the
+// Guide text's page 7 (the --PAGE N-- numbers; the printed pages are set at layout).
+function _planGuideRefIssues(plan, guide) {
+  const out = [];
+  if (!plan || !guide) return out;
+  const pages = {};
+  let cur = 1;
+  guide.split('\n').forEach(l => { const m = l.match(/^\s*--\s*PAGE\s*(\d+)\s*--\s*$/i); if (m) cur = +m[1]; else pages[cur] = (pages[cur] || '') + l + '\n'; });
+  const where = (kind, n) => {
+    const re = new RegExp(`(^|\\n)[*#\\s]*${kind}\\s*${n}(?!\\d)`, 'i');
+    return Object.keys(pages).map(Number).filter(p => re.test(pages[p]));
+  };
+  plan.split('\n').forEach(line => {
+    if (/^\s*--\s*PAGE/i.test(line)) return;
+    line.split(/(?<=[.!?])\s+(?=[A-Z"“(])/).forEach(sent => {
+      if (/\b(Guided\s+Notes|Notes|Worksheet|Exit\s+Ticket|Answer\s+Key)\b/i.test(sent)) return;
+      const refs = [...sent.matchAll(/\bpages?\s+(\d+(?:\s*(?:,\s*(?:and\s+)?|\s+and\s+|\s*[-–]\s*|\s+to\s+|\s+through\s+)\d+)*)/gi)];
+      if (refs.length !== 1) return;
+      const ns = refs[0][1].match(/\d+/g).map(Number);
+      const cited = /[-–]|to|through/.test(refs[0][1]) && ns.length === 2 && ns[1] > ns[0] ? Array.from({ length: ns[1] - ns[0] + 1 }, (_, i) => ns[0] + i) : ns;
+      for (const m of sent.matchAll(/\b(Examples?|Try\s+It)\s+(\d+(?:\s*(?:,|and|&)\s*\d+)*)/gi)) {
+        const kind = /try/i.test(m[1]) ? 'Try\\s+It' : 'Example';
+        m[2].match(/\d+/g).map(Number).forEach(n => {
+          const at = where(kind, n);
+          if (at.length && !at.some(p => cited.includes(p))) {
+            out.push(`HARD: Lesson Plan | "${sent.trim().slice(0, 120)}" | ${m[1].replace(/s$/, '')} ${n} is on Lesson Guide page ${at.join(' and ')} (the --PAGE-- marks), not page ${cited.join(' and ')}`);
+          }
+        });
+      }
+    });
+  });
+  return out;
+}
+
 function _autoChecks(files, types) {
   const lines = [];
+  if (files.lessonplan && types.includes('lessonplan')) {
+    lines.push(..._planTimingIssues(files.lessonplan), ..._planGuideRefIssues(files.lessonplan, files.lesson));
+  }
   types.forEach(t => { if (files[t]) lines.push(..._arithIssues(REVIEW_TYPE_LABELS[t], files[t])); });
   if (files.practice && files.answerkey) {
     const ws = _itemCount(files.practice), ak = _itemCount(files.answerkey);
@@ -12747,7 +12806,16 @@ async function startGeneration() {
     try {
       const keyText = type !== 'practice' ? ''
         : (docType === 'all' && document.getElementById('prompt-answerkey')?.value.trim()) || reviewedContent.answerkey || savedContent.answerkey || '';
-      const job = await _codeLayoutPrepare(text, type, keyText);
+      let layText = text;
+      if (type === 'lessonplan') {
+        try {
+          layText = _fixPlanPageRefs(text, {
+            lesson: await _printedPageMap('lesson', text, docType === 'all'),
+            notes: await _printedPageMap('notes', text, docType === 'all'),
+          });
+        } catch (e) { console.warn('[diagramação] páginas citadas no Lesson Plan', e); }
+      }
+      const job = await _codeLayoutPrepare(layText, type, keyText);
       if (job.keyMerged && type === 'practice') keyInWorksheet = true;
       else if (type === 'practice' && keyText) toast('As respostas da Answer Key não batem com as questões da Worksheet: o gabarito não foi juntado.', 'warn');
       const firstIdx = pages.findIndex(p => p.docType === type);
@@ -13897,6 +13965,108 @@ async function _codeLayoutRefresh() {
     _codeLayoutSrc = src;
     console.log('[diagramação] código de diagramação atualizado sem recarregar a página');
   } catch (e) { /* offline: keep the loaded version */ }
+}
+
+// ── Lesson Plan page citations ─────────────────────────────────────────────
+// The Lesson Plan is written from the Guide's text, so it cites the text's own page marks
+// (--PAGE N--). The Guide is laid out by code and its text pages run on (a printed page holds
+// more than one text page), so those numbers never matched the PDF. Before the Plan is laid out,
+// each "page N" it cites from the Lesson Guide or the Guided Notes becomes the printed page.
+function _docTitleOf(text) {
+  const m = String(text || '').match(/\[\[TITLE\]\]\s*([^\n]+)|\[SUBTITLE:\s*([^\]]+)\]|\[TITLE:\s*([^\]]+)\]/i);
+  return m ? (m[1] || m[2] || m[3]).trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() : '';
+}
+
+async function _printedPageMap(type, planText, fromAll) {
+  await _codeLayoutRefresh();
+  if (!_codeLayoutApplies(type) || !CodeLayout.pageMarks) return null;
+  const pick = [fromAll ? document.getElementById(`prompt-${type}`)?.value : '', reviewedContent[type], savedContent[type]];
+  const planTitle = _docTitleOf(planText);
+  // Only the same lesson's document (its title or subtitle is the Plan's title).
+  const text = pick.find(t => {
+    if (!t || !t.trim()) return false;
+    const own = type === 'notes' ? _docTitleOf((String(t).match(/\[SUBTITLE:[^\]]+\]/i) || [''])[0]) : _docTitleOf(t);
+    return own && planTitle ? own === planTitle : fromAll && t === document.getElementById(`prompt-${type}`)?.value;
+  });
+  if (!text) return null;
+  const opts = { type, lessonName: _codeLessonName() };
+  const laid = await CodeLayout.paginate(CodeLayout.parse(text, opts));
+  const map = CodeLayout.pageMarks(laid);
+  CodeLayout.release(laid);
+  return map;
+}
+
+// Printed page(s) for text page n of a document, for a citation made in `sent`: when the text
+// page was split over two printed pages, the one whose words the sentence names (the necklace
+// table, Example 3); with no such clue, every page holding at least 30% of it.
+const _CITE_STOP = new Set('about after again also because before being both does each from have here into just like make more most must once only other over same show some such than that their them then there these they this those through under very what when where which while with work would your page pages lesson guide guided notes students student teacher their ask look'.split(' '));
+function _pagesFor(entries, sent) {
+  if (!entries || !entries.length) return null;
+  if (entries.length === 1) return [entries[0].page];
+  // Numbered parts named in the sentence (Examples 1 and 2, Try It 2, Step 3): the pages holding them.
+  const named = [];
+  for (const m of sent.matchAll(/\b(examples?|try\s+its?|steps?|cases?)\s+(\d+(?:\s*(?:,|and|&|to|through|-|–)\s*\d+)*)/gi)) {
+    const kind = m[1].toLowerCase().replace(/s$/, '').replace(/\s+/g, ' ');
+    const ns = m[2].match(/\d+/g).map(Number);
+    const all = /to|through|-|–/.test(m[2]) && ns.length === 2 && ns[1] > ns[0] && ns[1] - ns[0] < 10 ? Array.from({ length: ns[1] - ns[0] + 1 }, (_, i) => ns[0] + i) : ns;
+    all.forEach(n => named.push(new RegExp(`${kind.replace(' ', '\\s+')}\\s*${n}(?!\\d)`, 'i')));
+  }
+  if (named.length) {
+    const hit = new Set();
+    entries.forEach((e, i) => {
+      if (!named.some(re => re.test(e.text))) return;
+      hit.add(e.page);
+      // Only its first lines at the foot of that page: the rest is on the next one.
+      if (e.share < 0.3 && entries[i + 1] && entries[i + 1].page === e.page + 1) hit.add(e.page + 1);
+    });
+    if (hit.size) return [...hit];
+  }
+  const words = [...new Set((sent.toLowerCase().match(/[a-z][a-z'-]{3,}|\d+(?:[:.\/]\d+)+/g) || []).filter(w => !_CITE_STOP.has(w)))];
+  const score = e => { const t = e.text.toLowerCase(); return words.reduce((a, w) => a + (new RegExp(`(^|[^a-z0-9])${w.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&')}`).test(t) ? 1 : 0), 0); };
+  const sc = entries.map(score), top = Math.max(...sc);
+  if (top > 0 && sc.filter(x => x === top).length === 1) return [entries[sc.indexOf(top)].page];
+  const best = entries.reduce((a, b) => (b.share > a.share ? b : a));
+  return entries.filter(e => e === best || e.share >= 0.3).map(e => e.page);
+}
+
+function _fixPlanPageRefs(text, maps) {
+  if (!maps.lesson && !maps.notes) return text;
+  const DOC = /\b(Lesson\s+Guide|Guide(?!d)|Guided\s+Notes|Notes|Worksheet|Exit\s+Ticket|Answer\s+Key)\b/gi;
+  const REF = /\b(pages?)(\s+)(\d+(?:\s*(?:,\s*(?:and\s+)?|\s+and\s+|\s*&\s*|\s+to\s+|\s+through\s+|\s*[-–—]\s*)\d+)*)/gi;
+  const fmt = (word, list) => {
+    const P = word[0] === 'P' ? 'P' : 'p';
+    if (list.length === 1) return `${P}age ${list[0]}`;
+    const run = list.every((n, i) => !i || n === list[i - 1] + 1);
+    if (run && list.length >= 3) return `${P}ages ${list[0]}–${list[list.length - 1]}`;
+    return `${P}ages ${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`;
+  };
+  let changed = 0;
+  const out = text.split('\n').map(line => {
+    if (/^\s*--\s*PAGE\s*\d+\s*--\s*$/i.test(line)) return line;
+    // Sentence by sentence: a citation belongs to the document named right next to it
+    // ("Guide page 3", "page 1 of the Guided Notes"); none named next to it: the Lesson Guide.
+    return line.split(/(?<=[.!?])(?=\s+[A-Z"“(])/).map(sent => {
+      const docs = [...sent.matchAll(DOC)].map(m => ({ a: m.index, b: m.index + m[0].length, doc: /notes/i.test(m[0]) ? 'notes' : /guide/i.test(m[0]) ? 'lesson' : 'other' }));
+      return sent.replace(REF, (all, word, sp, nums, at) => {
+        const end = at + all.length;
+        let doc = 'lesson', best = 30;
+        docs.forEach(d => { const dist = d.b <= at ? at - d.b : d.a >= end ? d.a - end : 0; if (dist < best) { best = dist; doc = d.doc; } });
+        const map = maps[doc];
+        if (!map) return all;
+        const ns = nums.match(/\d+/g).map(Number);
+        const marks = /to|through|[-–—]/.test(nums) && ns.length === 2 && ns[1] > ns[0] && ns[1] - ns[0] < 20
+          ? Array.from({ length: ns[1] - ns[0] + 1 }, (_, i) => ns[0] + i) : ns;
+        if (marks.some(n => !map[n] || !map[n].length)) return all;
+        const printed = marks.length === 1 ? _pagesFor(map[marks[0]], sent)
+          : [...new Set(marks.flatMap(n => _pagesFor(map[n], '')))];
+        const res = fmt(word, printed.sort((x, y) => x - y));
+        if (res !== all) changed++;
+        return res;
+      });
+    }).join('');
+  }).join('\n');
+  if (changed) console.log(`[diagramação] Lesson Plan: ${changed} citação(ões) de página ajustada(s) às páginas impressas`);
+  return out;
 }
 
 async function _codeLayoutPrepare(text, type = 'lesson', keyText = '') {

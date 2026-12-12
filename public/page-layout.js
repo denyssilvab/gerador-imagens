@@ -158,6 +158,8 @@
     if (/^\*\*[^*]+\*\*$/.test(line.trim()) && t.length <= 64) return true; // a bold line on its own is a heading
     if (!t || t.length > 64) return false;
     if (/^(\d+\.|-|\*|•|\|)\s/.test(t)) return false;
+    // Only numbers and signs ("10%   25%   50%", "3/4, 5/8"): choices or values, never a heading.
+    if (!/[A-Za-z]{2,}/.test(t)) return false;
     if (/^example \d+/i.test(t)) return true;
     if (/:\s+\S/.test(t) && /\d/.test(t.slice(t.indexOf(':') + 1))) return false; // "Label: 1. unit · 2. …" is a line of text
     if (/[.?!]$/.test(t)) return false;
@@ -1144,7 +1146,7 @@
       let l = lines[i];
       const t = l.trim();
       if (!t) { i++; continue; }
-      if (/^--\s*PAGE\s*\d+\s*--$/i.test(t)) { groups.push({ type: 'page' }); i++; continue; }
+      if (/^--\s*PAGE\s*\d+\s*--$/i.test(t)) { groups.push({ type: 'page', mark: +t.match(/\d+/)[0] }); i++; continue; }
       // "3. [IMAGE: …]": the item starts with its figure — the number alone, then the figure.
       const qi = t.match(/^(\d+[.)])\s+(\[(?:IMAGE|DIAGRAM):[\s\S]*)$/i);
       if (qi) { groups.push({ type: 'text', lines: [`${qi[1]} ${BARE}`] }); lines[i] = qi[2]; continue; }
@@ -1631,10 +1633,14 @@
       }
       blocks.push(...out);
     };
+    // The text's own page number (--PAGE N--) of each block: other documents cite those numbers,
+    // and pageMarks() turns them into the printed page numbers.
+    let mark = 1;
     for (let gi = 0; gi < groups.length; gi++) {
       const before = blocks.length;
+      if (groups[gi].type === 'page' && groups[gi].mark) mark = groups[gi].mark;
       handleGroup(groups[gi], gi);
-      for (let b = before; b < blocks.length; b++) if (blocks[b].kind !== 'page') blocks[b].src = groupSrc(groups[gi]);
+      for (let b = before; b < blocks.length; b++) if (blocks[b].kind !== 'page') { blocks[b].src = groupSrc(groups[gi]); if (studentPart) blocks[b].mark = mark; }
       // A part keeps the chain going when another part follows.
       const last = blocks[blocks.length - 1];
       if (last && last.qpart && isPart(groups[gi + 1]) && lastQ) last.keepNext = true;
@@ -1740,7 +1746,13 @@
       const srcs = [];
       [...p.children].forEach(n => { if (n._src && srcs[srcs.length - 1] !== n._src) srcs.push(n._src); });
       const h = p.querySelector('h1,h2,h3');
-      return { node: p, zoom, figs, src: srcs.join('\n\n'), heading: h ? h.textContent.trim() : '' };
+      const markH = {}, markT = {};
+      [...p.children].forEach(n => {
+        if (!n._mark) return;
+        markH[n._mark] = (markH[n._mark] || 0) + n.offsetHeight;
+        markT[n._mark] = (markT[n._mark] || '') + ' ' + n.textContent;
+      });
+      return { node: p, zoom, figs, src: srcs.join('\n\n'), heading: h ? h.textContent.trim() : '', markH, markT };
     });
   }
 
@@ -1783,6 +1795,7 @@
           if (u.box) { if (boxes >= MAX_BOXES_PER_PAGE) html = u.plainHtml; else boxes++; }
           const node = el(html);
           node._src = u.src || '';
+          node._mark = u.mark;
           page.appendChild(node);
           nodes.push(node);
         });
@@ -1948,8 +1961,21 @@
 
   function release(pages) { pages.forEach(p => p.node.remove()); }
 
+  // Printed pages of each text page (--PAGE N--) once laid out:
+  // { N: [{ page, share, text }, ...] } — every printed page holding part of text page N,
+  // with the part of N it holds (0-1) and that part's words.
+  function pageMarks(pages) {
+    const tot = {}, map = {};
+    pages.forEach(p => Object.entries(p.markH || {}).forEach(([m, h]) => { tot[m] = (tot[m] || 0) + h; }));
+    Object.keys(tot).forEach(m => {
+      map[m] = pages.map((p, i) => ({ page: i + 1, share: tot[m] ? ((p.markH || {})[m] || 0) / tot[m] : 0, text: (p.markT || {})[m] || '' }))
+        .filter(x => x.share > 0);
+    });
+    return map;
+  }
+
   window.CodeLayout = {
-    parse, paginate, renderPage, release, diagramsToImages, diagramHtml,
+    parse, paginate, renderPage, release, pageMarks, diagramsToImages, diagramHtml,
     FIG_ASPECT: '3:2', FIG_W, FIG_H, PAGE_W, PAGE_H,
   };
 })();
