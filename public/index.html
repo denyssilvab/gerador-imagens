@@ -13830,7 +13830,7 @@ async function _codeLayoutPrepare(text, type = 'lesson', keyText = '') {
   const figs = [];
   blocks.forEach(b => {
     if (b.fig) figs[b.fig.n] = b.fig;
-    if (b.deco) figs[b.deco.n] = { n: b.deco.n, deco: true, scene: _decoScene(b.deco.scene) };
+    if (b.deco) figs[b.deco.n] = { n: b.deco.n, deco: true, look: b.deco.look || 'scene', scene: _decoScene(b.deco.scene) };
   });
   return { laid, figs, type, keyMerged: !!blocks.keyMerged };
 }
@@ -13847,13 +13847,26 @@ function _decoScene(text) {
     .replace(/\s{2,}/g, ' ').trim();
 }
 
-function _codeDecoPrompt(scene, grade) {
-  return `Draw ONE small decorative illustration that brings life to a printed US middle school math lesson page. A layout program places it beside the text of a word problem, so draw ONLY the picture.
+// Shape of a decorative picture per layout look (the page layout picks the look per lesson).
+const _DECO_LOOK = {
+  scene:  { ar: '3:2',  oa: '1536x1024', what: 'Show the setting or the key object of this situation (the place, one main object, or one person doing the activity): an inviting little scene, not a diagram.',
+            bg: 'Plain white background; a soft vignette that fades to white at the edges; no frame, no border; landscape 3:2 with generous empty margin.' },
+  cutout: { ar: '1:1',  oa: '1024x1024', what: 'Show ONE character or ONE main object from this situation, alone, like a sticker or cut-out: no scenery, no room, no landscape behind it.',
+            bg: 'Pure white background all around, at most a faint soft shadow under it; no frame, no border; square 1:1, the subject centered with a generous empty margin.' },
+  framed: { ar: '4:3',  oa: '1536x1024', what: 'Show the place where this situation happens as a complete little scene, with one person or one main object in it.',
+            bg: 'A full background (sky, wall, room, field, store) that fills the whole image edge to edge: no white margin, no vignette, no frame, no border (the layout program rounds the corners); landscape 4:3; keep the important things away from the edges.' },
+  banner: { ar: '16:9', oa: '1536x1024', what: 'Show the place where this situation happens as a wide, panoramic scene, with one person or one main object in it.',
+            bg: 'A full background that fills the whole image edge to edge: no white margin, no vignette, no frame, no border (the layout program rounds the corners); wide landscape 16:9; keep the important things in the middle, away from the edges.' },
+};
+
+function _codeDecoPrompt(scene, grade, look = 'scene') {
+  const L = _DECO_LOOK[look] || _DECO_LOOK.scene;
+  return `Draw ONE small decorative illustration that brings life to a printed US middle school math lesson page. A layout program places it ${look === 'banner' ? 'under' : 'beside'} the text of a word problem, so draw ONLY the picture.
 The word problem is set here: "${scene}"
-- Show the setting or the key object of this situation (the place, one main object, or one person doing the activity): an inviting little scene, not a diagram.
+- ${L.what}
 - NO COUNTING: never show a group of the things the problem is about. Show none of them, or only ONE of each kind (one dog, one plant, one cup).
 - No numbers, no digits, no words, no labels, no signs with text, no speech bubbles.
-- Plain white background; a soft vignette that fades to white at the edges; no frame, no border; landscape 3:2 with generous empty margin.
+- ${L.bg}
 ${MATH_MS_VISUAL_STYLE.replace(/\{\{GRADE\}\}/g, grade)}`;
 }
 
@@ -13871,8 +13884,9 @@ ${desc}`;
 }
 
 async function _codeFigure(fig, ctx) {
-  const size = ctx.provider === 'openai' ? '1536x1024' : '3:2';
-  const prompt = fig.deco ? _codeDecoPrompt(fig.scene, ctx.grade) : _codeFigurePrompt(fig.desc, ctx.grade);
+  const L = fig.deco ? (_DECO_LOOK[fig.look] || _DECO_LOOK.scene) : null;
+  const size = ctx.provider === 'openai' ? (L ? L.oa : '1536x1024') : (L ? L.ar : '3:2');
+  const prompt = fig.deco ? _codeDecoPrompt(fig.scene, ctx.grade, fig.look) : _codeFigurePrompt(fig.desc, ctx.grade);
   const res = await authFetch('/api/gerar-lote', {
     method: 'POST', signal: ctx.signal,
     body: JSON.stringify({ apiKey: ctx.apiKey, provider: ctx.provider, model: ctx.model, quality: ctx.quality, size,
@@ -13890,7 +13904,8 @@ async function _codeFigure(fig, ctx) {
     for (const line of lines) {
       if (!line.startsWith('data: ')) continue;
       let ev; try { ev = JSON.parse(line.slice(6)); } catch { continue; }
-      if (ev.type === 'image') return _whitenBackground(ev.dataUrl || (ev.storageUrl ? await _storageUrlToDataUrl(ev.storageUrl) : ev.url), { trim: !fig.deco });
+      // A framed or banner picture keeps its own background as drawn.
+      if (ev.type === 'image') return _whitenBackground(ev.dataUrl || (ev.storageUrl ? await _storageUrlToDataUrl(ev.storageUrl) : ev.url), { trim: !fig.deco, keep: fig.look === 'framed' || fig.look === 'banner' });
       if (ev.type === 'error') throw new Error(ev.error);
       if (ev.type === 'cancelled') throw new Error('cancelada');
     }
@@ -13902,14 +13917,14 @@ async function _codeFigure(fig, ctx) {
 // Push near-white, colourless pixels to pure white (soft ramp so edges stay smooth). Colours are untouched.
 // trim: also cut the empty white margin around a content figure, so it sits close to its text.
 const _figCut = new Set(); // figures whose drawing runs off the image's edge
-async function _whitenBackground(url, { trim = false } = {}) {
+async function _whitenBackground(url, { trim = false, keep = false } = {}) {
   try {
     const img = await new Promise((ok, bad) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = bad; i.src = url; });
     const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
     const g = c.getContext('2d'); g.drawImage(img, 0, 0);
     const d = g.getImageData(0, 0, c.width, c.height), px = d.data;
     const LO = 212, HI = 236;
-    for (let i = 0; i < px.length; i += 4) {
+    if (!keep) for (let i = 0; i < px.length; i += 4) {
       const r = px[i], gg = px[i + 1], b = px[i + 2];
       const mn = Math.min(r, gg, b), mx = Math.max(r, gg, b);
       if (mn < LO || mx - mn > 22) continue;

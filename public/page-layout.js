@@ -27,6 +27,12 @@
   // Decorative spot pictures (setting of a story problem), floated right of its text:
   // at most one per page and MAX_DECO per document.
   const DECO_W = 300, DECO_H = 200, MAX_DECO = 3;
+  // Each lesson gets its own mix of picture layouts, chosen from its title (the same lesson always
+  // comes out the same; another lesson comes out different): a vignette scene, a cut-out character
+  // or object, a framed scene with its own background, or a wide banner under the text; left or right.
+  const DECO_LOOKS = ['scene-r', 'framed-l', 'cutout-r', 'banner', 'scene-l', 'cutout-l', 'framed-r'];
+  const CUT_W = 220, FRAME_W = 290, FRAME_H = 218, BANNER_W = 540, BANNER_H = 304;
+  const hashStr = t => { let h = 2166136261; for (const ch of String(t)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
   // Page colour and heading-rule accent per document type (the blue frame is the same for all).
   const THEMES = {
     lesson:     { bg: '#edf4d9', acc: '#89c13b' },   // green
@@ -79,6 +85,13 @@
 .lg-deco{float:right;width:${DECO_W}px;height:${DECO_H}px;margin:2px 0 8px 18px}
 .lg-deco img,.lg-deco .lg-figslot{width:${DECO_W}px;height:${DECO_H}px;display:block;object-fit:contain}
 .lg-deco .lg-figslot{background:#f3f4f6;border:1.5px dashed #9ca3af;border-radius:8px}
+.lg-deco.lg-deco-l{float:left;margin:2px 18px 8px 0}
+.lg-deco.lg-look-cutout,.lg-deco.lg-look-cutout img,.lg-deco.lg-look-cutout .lg-figslot{width:${CUT_W}px;height:${CUT_W}px}
+.lg-deco.lg-look-framed,.lg-deco.lg-look-framed img,.lg-deco.lg-look-framed .lg-figslot{width:${FRAME_W}px;height:${FRAME_H}px}
+.lg-deco.lg-look-framed{margin-top:6px}
+.lg-deco.lg-look-framed img,.lg-deco.lg-deco-wide img{object-fit:cover;border-radius:16px}
+.lg-deco.lg-deco-wide{float:none;clear:both;width:${BANNER_W}px;height:${BANNER_H}px;margin:6px auto 14px}
+.lg-deco.lg-deco-wide img,.lg-deco.lg-deco-wide .lg-figslot{width:${BANNER_W}px;height:${BANNER_H}px}
 .lg-blank{display:inline-block;width:118px;height:1.05em;border-bottom:1.6px solid #1f2937;margin:0 3px;vertical-align:-4px}
 .lg-bul{position:relative;padding-left:20px}
 .lg-bul:before{content:'';position:absolute;left:6px;top:0.62em;width:6px;height:6px;border-radius:50%;background:#1f2937}
@@ -420,6 +433,8 @@
   function parse(text, opts = {}) {
     const type = opts.type || 'lesson';
     const decoOn = opts.deco ?? type === 'lesson';
+    const lookSeed = hashStr(opts.lessonName || (String(text || '').match(/\[TITLE:\s*([^\]]+)\]/i) || [])[1] || String(text || '').slice(0, 200));
+    let decoK = 0;
     const qMode = type === 'practice' || type === 'answerkey' || type === 'exitticket';
     // A plain "Step 1. text" line is a method step like "**Step 1.** text".
     const lines0 = String(text || '').replace(/\r/g, '').split('\n').map(l => l.replace(/^(\s*)Step\s+(\d+)\s*[.:]\s+(?=\S)/i, '$1**Step $2.** '));
@@ -916,8 +931,18 @@
       flush();
       if (g.deco && out.length && out[0].kind === 'text') {
         const scene = g.lines.join(' ');
-        blocks.push({ kind: 'deco', deco: { n: figN++, scene }, keepNext: true,
-          html: `<div class="lg-deco"><div class="lg-figslot" data-fig="${figN - 1}"></div></div>` });
+        const lk = DECO_LOOKS[(lookSeed + decoK++ * 3) % DECO_LOOKS.length];
+        const look = lk.replace(/-[lr]$/, ''), side = /-l$/.test(lk) ? ' lg-deco-l' : '';
+        const n = figN++;
+        if (look === 'banner') {
+          // Wide picture under the problem text (the text keeps the whole width).
+          out[0].keepNext = true;
+          blocks.push(out[0], { kind: 'deco', deco: { n, scene, look },
+            html: `<div class="lg-deco lg-deco-wide"><div class="lg-figslot" data-fig="${n}"></div></div>` }, ...out.slice(1));
+          return;
+        }
+        blocks.push({ kind: 'deco', deco: { n, scene, look }, keepNext: true,
+          html: `<div class="lg-deco${side} lg-look-${look}"><div class="lg-figslot" data-fig="${n}"></div></div>` });
       }
       blocks.push(...out);
     };
@@ -1101,6 +1126,7 @@
             const a = unit[m - 1], b2 = unit[m];
             if (/^(lg-h2|lg-h3|title|subtitle|deco)$/.test(a.kind) || /:\s*(<\/[^>]+>\s*)*$/.test(a.html.replace(/<\/div>\s*$/, '').trim())) return false;
             if (!unit.slice(0, m).some(u => !/^(lg-h2|lg-h3|title|subtitle|deco)$/.test(u.kind))) return false;
+            if (b2.kind === 'deco') return false;
             if (a.card && b2.card) { let c = 0; for (let x = m; x < unit.length && unit[x].card; x++) c++; if (c < 2) return false; }
             return true;
           };
