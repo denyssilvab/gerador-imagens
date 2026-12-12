@@ -632,7 +632,7 @@
     };
     // Groups that belong to the item before them: its choices, its picture, a short follow-up text.
     let bareQ = false;
-    const isPart = g => g && (isOptGroup(g) || g.type === 'image' || g.type === 'diagram' ||
+    const isPart = g => g && (isOptGroup(g) || g.type === 'image' || g.type === 'diagram' || g.type === 'table' ||
       (g.type === 'text' && !Q_RE.test(g.lines[0]) && !isHeadingLine(g.lines[0]) &&
         (bareQ || g.lines.length <= 8 && g.lines.every(l => /^[-*•]\s+/.test(l)) || g.lines.length <= 3 && g.lines.every(l => l.length < 90))));
     let section = '', studentPart = true;
@@ -757,7 +757,7 @@
       // Lesson Plan: phases run on one after another (a teacher reads it straight through);
       // the text's --PAGE-- marks only left each phase alone on a half-empty page.
       if (g.type === 'page') { if (type !== 'lessonplan' && type !== 'lesson') blocks.push({ kind: 'page' }); return; }
-      if (g.type !== 'text' && g.type !== 'image' && g.type !== 'diagram') { lastQ = null; bareQ = false; }
+      if (g.type !== 'text' && g.type !== 'image' && g.type !== 'diagram' && !(g.type === 'table' && lastQ)) { lastQ = null; bareQ = false; }
       const wasAfterTitle = afterTitle;
       afterTitle = g.type === 'title';
       if (g.type === 'title') {
@@ -824,7 +824,8 @@
         blocks.push({ kind: 'fig', fig: { n: fn, desc: g.desc }, html: `<div class="lg-fig${qMode || type === 'notes' ? ' lg-fig-sm' : ''}"><div class="lg-figslot" data-fig="${fn}"></div></div>`, qpart: !!lastQ, keepNext: follows || undefined });
         return;
       }
-      if (g.type === 'table') { blocks.push({ kind: 'table', html: tableHtml(g.rows) }); return; }
+      // A table inside an item (its data) belongs to the item: the parts after it stay with it.
+      if (g.type === 'table') { blocks.push({ kind: 'table', html: tableHtml(g.rows), qpart: !!lastQ || undefined }); return; }
       if (g.type === 'vocab') {
         const rows = g.lines.map(l => {
           const m = l.match(/^\*\*([^*]+?):?\*\*:?\s*(.*)$/);
