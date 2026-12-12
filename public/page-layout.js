@@ -307,6 +307,22 @@
       if (!axis || !sets.length || sets.length > 3 || sets.some(s => s.v[0] < axis.min - 1e-9 || s.v[4] > axis.max + 1e-9)) return null;
       return { kind: 'boxplot', axis, sets };
     }
+    // grid [DIAGRAM: grid | 10 by 10 | shaded: 37] — equal squares, the first N shaded row by row from the top left.
+    if (kind === 'grid' || kind === 'hundredgrid' || kind === 'hundredsgrid' || kind === 'percentgrid' || kind === 'decimalgrid') {
+      let r = 10, c = 10, sh = 0;
+      for (const p of parts) {
+        let m = p.match(/^(\d+)\s*(?:by|x|×)\s*(\d+)/i);
+        if (m) { r = +m[1]; c = +m[2]; continue; }
+        const q = dgRow(p);
+        if (!q) continue;
+        const v = parseInt(q.rest, 10);
+        if (/^rows?$/i.test(q.label)) r = v;
+        else if (/^col(umn)?s?$/i.test(q.label)) c = v;
+        else if (/^(shaded|shade|filled|colou?red)$/i.test(q.label)) sh = isNaN(v) ? 0 : v;
+      }
+      if (!(r >= 1 && r <= 20 && c >= 1 && c <= 20 && sh >= 0 && sh <= r * c)) return null;
+      return { kind: 'grid', r, c, sh };
+    }
     if (kind === 'shape' || kind === 'shapes' || kind === 'polygon' || kind === 'figure' || kind === 'compositefigure') return parseShape(parts);
     if (kind === 'rectangle' || kind === 'square' || kind === 'triangle' || kind === 'righttriangle' || kind === 'parallelogram' || kind === 'trapezoid') return shapeFromMeasures(kind, parts);
     if (kind === 'circle') {
@@ -857,6 +873,18 @@
     if (d.kind === 'histogram') return barsSvg(d, true);
     if (d.kind === 'bargraph') return barsSvg(d, false);
     if (d.kind === 'boxplot') return boxplotSvg(d);
+    if (d.kind === 'grid') {
+      const s = Math.min(28, (DG_W - 40) / d.c, 300 / d.r), W = s * d.c, H = s * d.r, x0 = (DG_W - W) / 2, y0 = 10;
+      let body = '';
+      for (let k = 0; k < d.sh; k++) {
+        const i = Math.floor(k / d.c), j = k % d.c;
+        body += `<rect x="${(x0 + j * s).toFixed(1)}" y="${(y0 + i * s).toFixed(1)}" width="${s.toFixed(1)}" height="${s.toFixed(1)}" fill="#8fb3e0"/>`;
+      }
+      for (let i = 1; i < d.r; i++) body += `<line x1="${x0}" y1="${(y0 + i * s).toFixed(1)}" x2="${x0 + W}" y2="${(y0 + i * s).toFixed(1)}" stroke="${DG_INK}" stroke-width="1"/>`;
+      for (let j = 1; j < d.c; j++) body += `<line x1="${(x0 + j * s).toFixed(1)}" y1="${y0}" x2="${(x0 + j * s).toFixed(1)}" y2="${y0 + H}" stroke="${DG_INK}" stroke-width="1"/>`;
+      body += `<rect x="${x0}" y="${y0}" width="${W}" height="${H}" fill="none" stroke="${DG_INK}" stroke-width="2.2"/>`;
+      return dgSvg(H + 20, body);
+    }
     if (d.kind === 'shape') return shapeSvg(d);
     if (d.kind === 'circle') return circleSvg(d);
     if (d.kind === 'angles') return anglesSvg(d);
@@ -886,6 +914,7 @@
     if (d.kind === 'shape') return `A flat geometric figure, black outlines, light fill${d.grid ? ', on a square unit grid' : ''}. ` +
       d.figs.map(f => `${f.name ? `Figure "${f.name}": ` : ''}vertices ${f.vs.map(pt).join(', ')}; side labels ${f.sides.map(s => s ? `"${s}"` : '(none)').join(', ')}.`).join(' ') +
       d.dashed.map(l => ` A dashed line from ${pt(l.a)} to ${pt(l.b)}${l.text ? ` labeled "${l.text}"` : ''}.`).join('') + ' No other text.';
+    if (d.kind === 'grid') return `A grid of ${d.r} rows and ${d.c} columns of equal squares (${d.r * d.c} squares in all), black lines. Exactly ${d.sh} squares are shaded light blue, filling the rows from the top left, left to right; the other squares are white. No text, no numbers.`;
     if (d.kind === 'circle') return `A circle with its center marked${d.center ? ` "${d.center}"` : ''} and its ${d.what} drawn and labeled "${d.label}". No other text.`;
     if (d.kind === 'angles') return `Rays from one point at directions ${d.rays.join('°, ')}° (0° pointing right, counterclockwise). ` + d.arcs.map(a => `Arc from ${a.a}° to ${a.b}° labeled "${a.text}".`).join(' ') + ' No other text.';
     if (d.kind === 'transversal') return `Two parallel horizontal lines cut by a transversal at ${d.angle}°. Angle labels: ${d.labels.map(l => `position ${l.k} = "${l.text}"`).join(', ')}. No other text.`;
