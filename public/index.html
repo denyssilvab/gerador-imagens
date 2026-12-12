@@ -7656,6 +7656,10 @@ function _renderAuditStatus() {
     el.innerHTML = `<span style="color:#89c13b;font-weight:600;">✅ Auditoria aprovada</span> <span style="color:var(--muted);">— rodada ${a.rounds}${fixes}. Pode seguir para as imagens.</span>`;
   } else {
     const list = (a.issues || []).map(i => `<li>${_escBatch(i)}</li>`).join('');
+    if (a.unchecked) {
+      el.innerHTML = `<span style="color:#f59e0b;font-weight:600;">⚠️ Corrigido na última rodada, mas não reconferido</span> <span style="color:var(--muted);">— a rodada ${a.rounds} achou o(s) problema(s) abaixo e já corrigiu no texto${fixes}. Se o texto já está como a lista pede, pode seguir; "🔎 Auditar de novo" só reconfere (custa mais uma rodada).</span>${list ? `<ul style="margin:6px 0 0 18px;font-size:12px;">${list}</ul>` : ''}`;
+      return;
+    }
     el.innerHTML = `<span style="color:#f59e0b;font-weight:600;">⚠️ Precisa de atenção</span> <span style="color:var(--muted);">— a auditoria ainda encontrou problemas depois de ${a.rounds} rodada(s)${fixes}. Clique em "🔎 Auditar de novo" ou me mande a lista abaixo.</span>${list ? `<ul style="margin:6px 0 0 18px;font-size:12px;">${list}</ul>` : ''}`;
   }
 }
@@ -7683,7 +7687,9 @@ async function _runAudit(lessonSpec, types, disc, grade) {
     earlier.push(...p.issues);
     if (failed.length) console.warn('[auditoria] correções que não encaixaram:', failed);
     if (round === AUDIT_MAX_ROUNDS || (!changed.length && p.status !== 'unknown')) {
-      result = { status: 'attention', rounds: round, fixes, issues: p.issues.length ? p.issues : ['A auditoria não conseguiu aplicar as correções.'] };
+      // Last round found problems and every fix went in: fixed, just not checked again.
+      const unchecked = !!changed.length && !failed.length && p.status !== 'unknown';
+      result = { status: 'attention', rounds: round, fixes, unchecked, issues: p.issues.length ? p.issues : ['A auditoria não conseguiu aplicar as correções.'] };
       break;
     }
   }
@@ -16161,7 +16167,8 @@ function _applyBatchResults(job, step, results) {
       if (failed.length) console.warn(`[auditoria lote] Lesson ${L.num}: correções que não encaixaram`, failed);
       L.audit = { ...prev, round: step.round, fixes: prev.fixes + p.issues.length, changed: [...new Set([...(prev.changed || []), ...changed])], issues: p.issues, earlier: [...(prev.earlier || []), ...p.issues] };
       if (step.round >= AUDIT_MAX_ROUNDS || (!changed.length && p.status !== 'unknown')) {
-        _finishBatchAudit(job, L, { status: 'attention', rounds: step.round, issues: p.issues.length ? p.issues : ['A auditoria não conseguiu aplicar as correções.'] });
+        const unchecked = !!changed.length && !failed.length && p.status !== 'unknown';
+        _finishBatchAudit(job, L, { status: 'attention', rounds: step.round, unchecked, issues: p.issues.length ? p.issues : ['A auditoria não conseguiu aplicar as correções.'] });
       }
       continue;
     }
@@ -16415,7 +16422,7 @@ function openBatchLesson(i) {
   if (allOut) allOut.style.display = 'flex';
   if (card) card.style.display = 'none';
   _reviewTypes = (job.reviewTypes.length ? job.reviewTypes : ['lesson', 'practice', 'answerkey', 'lessonplan']).filter(t => L.drafts[t]);
-  _auditResult = L.audit?.done ? { status: L.audit.status, rounds: L.audit.rounds, fixes: L.audit.fixes, issues: L.audit.issues || [] } : null;
+  _auditResult = L.audit?.done ? { status: L.audit.status, rounds: L.audit.rounds, fixes: L.audit.fixes, unchecked: !!L.audit.unchecked, issues: L.audit.issues || [] } : null;
   _renderAuditStatus();
   _renderReviewBoxes();
   _setReviewLoading(false);
@@ -16469,7 +16476,9 @@ function _renderBatchJob() {
     const state = L.status === 'error' ? `<span style="color:#f87171;">⚠ ${_escBatch(L.error)}</span>`
       : L.status === 'blocked' ? `<span style="color:#f87171;">⛔ ${_escBatch(L.error)}</span>`
       : done === job.steps.length && auditDone && L.audit.status === 'attention'
-        ? `<span style="color:#f59e0b;">⚠️ precisa de atenção — a auditoria ainda encontrou: ${_escBatch((L.audit.issues || []).join(' · '))}</span>`
+        ? (L.audit.unchecked
+          ? `<span style="color:#f59e0b;">⚠️ corrigido na última rodada, mas não reconferido: ${_escBatch((L.audit.issues || []).join(' · '))}</span>`
+          : `<span style="color:#f59e0b;">⚠️ precisa de atenção — a auditoria ainda encontrou: ${_escBatch((L.audit.issues || []).join(' · '))}</span>`)
       : done === job.steps.length && auditDone ? `<span style="color:#89c13b;">✅ pronta e aprovada na auditoria${L.audit.fixes ? ` (${L.audit.fixes} correção(ões) automática(s))` : ''}</span>`
       : done === job.steps.length ? '<span style="color:#89c13b;">✓ pronta</span>'
       : `${done}/${job.steps.length} etapas`;
