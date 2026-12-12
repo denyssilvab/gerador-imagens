@@ -1165,14 +1165,24 @@
     }
     let svg = '';
     if (d.kind === 'tape') {
-      const labW = Math.max(...d.rows.map(r => dgTextW(r.label))) + 12;
       const totW = d.rows.some(r => r.total) ? Math.max(...d.rows.map(r => dgTextW(r.total))) + 26 : 0;
       const maxN = Math.max(...d.rows.map(r => r.n));
+      // A long row label goes on two lines when one line would leave the boxes too narrow for their text.
+      const needBw = Math.max(0, ...d.rows.filter(r => r.each).map(r => dgTextW(r.each, 13) + 6));
+      const split = t => { const w = t.split(' '); if (w.length < 3) return [t]; let best = [t], bd = 1e9;
+        for (let k = 1; k < w.length; k++) { const a = w.slice(0, k).join(' '), b = w.slice(k).join(' '), dd = Math.abs(a.length - b.length); if (dd < bd) { bd = dd; best = [a, b]; } } return best; };
+      let labs = d.rows.map(r => [r.label]);
+      let labW = Math.max(...labs.map(l => Math.max(...l.map(x => dgTextW(x))))) + 12;
+      if (needBw && (DG_W - labW - totW - 4) / maxN < needBw) {
+        labs = d.rows.map(r => split(r.label));
+        labW = Math.max(...labs.map(l => Math.max(...l.map(x => dgTextW(x))))) + 12;
+      }
       const bw = Math.min(56, (DG_W - labW - totW - 4) / maxN), bh = 38, gap = 16;
       let body = '';
       d.rows.forEach((r, i) => {
         const y = 4 + i * (bh + gap);
-        body += dgT(labW - 12, y + bh / 2 + 5, r.label, { anchor: 'end', weight: 700 });
+        const L = labs[i];
+        L.forEach((t, j) => { body += dgT(labW - 12, y + bh / 2 + 5 + (j - (L.length - 1) / 2) * 17, t, { anchor: 'end', weight: 700 }); });
         for (let k = 0; k < r.n; k++) {
           body += `<rect x="${labW + k * bw}" y="${y}" width="${bw}" height="${bh}" fill="#fff" stroke="${DG_INK}" stroke-width="1.8"/>`;
           if (r.each) body += dgT(labW + k * bw + bw / 2, y + bh / 2 + 5, r.each, { size: bw < 34 ? 12 : 14 });
