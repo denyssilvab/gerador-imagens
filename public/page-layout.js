@@ -1071,10 +1071,10 @@
   // goes on with zeros (up to 3) until nothing is left; a whole one keeps its remainder (R).
   // Options: "quotient: blank" (no quotient digits), "work: no" (only the set-up).
   function longDiv(parts) {
-    let a = '', b = '', blankQ = false, noWork = false;
+    let a = '', b = '', blankQ = false, noWork = false, decOpt = false;
     parts.forEach(p => {
-      const o = p.match(/^(quotient|work|steps)\s*:\s*(.*)$/i);
-      if (o) { if (/^quotient/i.test(o[1])) blankQ = /blank|hide|hidden|empty|no/i.test(o[2]); else noWork = /^(no|none|hide|hidden|false)/i.test(o[2].trim()); return; }
+      const o = p.match(/^(quotient|work|steps|decimal)\s*:\s*(.*)$/i);
+      if (o) { if (/^decimal/i.test(o[1])) decOpt = /^(yes|true|on)/i.test(o[2].trim()); else if (/^quotient/i.test(o[1])) blankQ = /blank|hide|hidden|empty|no/i.test(o[2]); else noWork = /^(no|none|hide|hidden|false)/i.test(o[2].trim()); return; }
       let m = p.match(/^([\d,.\s]*\d)\s*(?:÷|\/|divided by)\s*([\d,.\s]*\d)$/i);
       if (m) { a = m[1]; b = m[2]; return; }
       m = p.match(/^([\d,.\s]*\d)\s*(?:\)|⟌|\|)\s*([\d,.\s]*\d)$/);
@@ -1088,6 +1088,10 @@
     a = move(a, sh); b = move(b, sh);
     const d = +b;
     if (!Number.isInteger(d) || d < 1 || d > 9999) return null;
+    // A fraction written as a decimal (3 ÷ 8, or "decimal: yes"): go on past the decimal point with zeros until the
+    // remainder is 0 (terminating) or a remainder comes back (repeating, the repeating digits get a bar).
+    const toDec = !a.includes('.') && (decOpt || +a < d);
+    if (toDec) a += '.';
     const hasPt = a.includes('.');
     const chars = a.split('');
     if (chars.filter(c => c !== '.').length > 9) return null;
@@ -1096,15 +1100,20 @@
     const onesIdx = hasPt ? chars.indexOf('.') - 1 : D.length - 1;
     let k0 = 0, cur = D[0];
     while (cur < d && k0 < D.length - 1) { k0++; cur = cur * 10 + D[k0]; }
-    const qd = [], rows = [];
-    let added = 0, i = k0, rem = 0;
+    const qd = [], rows = [], seen = new Map();
+    let added = 0, i = k0, rem = 0, rep = null;
     for (;;) {
       const q = Math.floor(cur / d), prod = q * d;
       rem = cur - prod; qd[i] = q;
       if (q > 0) { rows.push({ end: i, val: prod, minus: true, ul: true }); rows.push({ end: i, val: rem }); }
       else if (!rows.length) rows.push({ end: i, val: cur, hidden: true });
       if (i === D.length - 1) {
-        if (!(hasPt && rem > 0 && added < 3)) break;
+        if (!(hasPt && rem > 0)) break;
+        if (toDec) {
+          if (seen.has(rem)) { rep = [seen.get(rem) + 1, i]; break; }
+          seen.set(rem, i);
+          if (added >= 8) break;
+        } else if (added >= 3) break;
         D.push(0); chars.push('0'); col.push(chars.length - 1); added++;
       }
       cur = rem * 10 + D[i + 1];
@@ -1112,9 +1121,15 @@
       last.end = i + 1; last.val = cur;
       i++;
     }
+    // Setup only (work: no) of a fraction-to-decimal division: the student does it, so the quotient stays empty and
+    // the dividend gets a fixed two zeros (their count does not tell how long the decimal is).
+    if (toDec && noWork) {
+      const c2 = (a + '00').split('');
+      return { kind: 'longdiv', chars: c2, D: [], col: [], rows: [], qd: [], qStart: 0, d, rem: 0, ptCol: c2.indexOf('.'), onesIdx, blankQ: true, noWork, a, b, rep: null };
+    }
     const qStart = Math.min(k0, onesIdx);
     for (let k = qStart; k < D.length; k++) if (qd[k] == null) qd[k] = 0;
-    return { kind: 'longdiv', chars, D, col, rows, qd, qStart, d, rem: !hasPt && rem > 0 ? rem : 0, ptCol: hasPt ? chars.indexOf('.') : -1, onesIdx, blankQ, noWork, a, b };
+    return { kind: 'longdiv', chars, D, col, rows, qd, qStart, d, rem: !hasPt && rem > 0 ? rem : 0, ptCol: hasPt ? chars.indexOf('.') : -1, onesIdx, blankQ, noWork, a, b, rep };
   }
   function longDivHtml(L) {
     const n = L.chars.length;
@@ -1127,7 +1142,7 @@
     // Quotient row.
     const qmap = {};
     if (!L.blankQ) {
-      for (let k = L.qStart; k < L.D.length; k++) qmap[L.col[k]] = L.qd[k];
+      for (let k = L.qStart; k < L.D.length; k++) qmap[L.col[k]] = L.rep && k >= L.rep[0] && k <= L.rep[1] ? `<span style="text-decoration:overline">${L.qd[k]}</span>` : L.qd[k];
       if (L.ptCol >= 0 && L.D.length - 1 > L.onesIdx) qmap[L.ptCol] = '.';
     }
     const rCell = `<td class="lg-ld-r">${L.rem && !L.blankQ ? `R ${L.rem}` : ''}</td>`;
