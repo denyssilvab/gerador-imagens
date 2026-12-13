@@ -258,6 +258,13 @@
 
   function parseMore(kind, parts) {
     const rows = () => parts.map(dgRow).filter(Boolean);
+    // Fact family triangle: [DIAGRAM: factfamily | product: 63 | factors: -7, ?]
+    if (kind === 'factfamily' || kind === 'facttriangle' || kind === 'factfamilytriangle') {
+      let top = '', f = [];
+      rows().forEach(r => { if (/^(product|top|total)$/i.test(r.label)) top = r.rest.trim(); else if (/^factors?$/i.test(r.label)) f = dgList(r.rest); });
+      if (!top || f.length !== 2 || [top, ...f].some(v => !v || v.length > 8)) return null;
+      return { kind: 'factfamily', top, left: f[0], right: f[1] };
+    }
     if (kind === 'graph' || kind === 'coordplane' || kind === 'coordinateplane' || kind === 'coordinate' || kind === 'scatter' || kind === 'scatterplot') {
       const scatter = /^scatter/.test(kind);
       const d = { kind: 'graph', points: [], polys: [], trend: null, line: false, labels: scatter ? 'no' : 'auto' };
@@ -987,6 +994,15 @@
   }
 
   function moreSvg(d) {
+    if (d.kind === 'factfamily') {
+      const cx = DG_W / 2, T = { x: cx, y: 62 }, Lf = { x: cx - 125, y: 236 }, R = { x: cx + 125, y: 236 }, r = 31;
+      let body = `<polygon points="${[T, Lf, R].map(p => `${p.x},${p.y}`).join(' ')}" fill="none" stroke="${DG_INK}" stroke-width="2"/>`;
+      [[T, d.top], [Lf, d.left], [R, d.right]].forEach(([p, v]) => {
+        body += `<circle cx="${p.x}" cy="${p.y}" r="${r}" fill="#fff" stroke="${DG_INK}" stroke-width="2.2"/>` + dgT(p.x, p.y + 7, v, { size: v.length > 4 ? 16 : 20, weight: 800 });
+      });
+      body += dgT(cx, T.y - r - 8, 'product', { size: 13, weight: 700, fill: '#666' }) + dgT(cx, 176, '× ÷', { size: 18, weight: 800, fill: '#666' });
+      return dgSvg(280, body);
+    }
     if (d.kind === 'graph') return graphSvg(d);
     if (d.kind === 'dotplot') return dotplotSvg(d);
     if (d.kind === 'histogram') return barsSvg(d, true);
@@ -1015,6 +1031,7 @@
   }
 
   function moreText(d) {
+    if (d.kind === 'factfamily') return `A fact family triangle: a large triangle with a circle at each corner. The top circle contains "${dgShow(d.top)}" with the small label "product" above it; the bottom-left circle contains "${dgShow(d.left)}"; the bottom-right circle contains "${dgShow(d.right)}". The symbols "× ÷" in the middle. No other text.`;
     const pt = q => `${q.name}(${dgFmt(q.x)}, ${dgFmt(q.y)})`;
     const ax = (a, w) => `${w} axis${a.label ? ` labeled "${a.label}"` : ''}, from ${dgFmt(a.min)} to ${dgFmt(a.max)}, labeled every ${dgFmt(a.step)}`;
     if (d.kind === 'graph') {
@@ -1527,6 +1544,15 @@
     if (!pts.length || (!arrows.length && !/\bno arrow\b/i.test(d))) return null;
     return `[DIAGRAM: ${[`numberline | ${min} to ${max} | step: ${step}`, `points: ${pts.join(', ')}`, ...arrows].join(' | ')}]`;
   }
+  // An [IMAGE] of a fact family triangle (circles at the top, bottom-left and bottom-right vertices) → [DIAGRAM: factfamily …].
+  function imgFactFamily(desc) {
+    const d = desc.replace(/\s+/g, ' ').replace(/[−–]/g, '-');
+    if (!/fact family triangle|triangle showing three related numbers/i.test(d)) return null;
+    const v = w => (d.match(new RegExp(`${w} vertex containing "([^"]+)"`, 'i')) || [])[1];
+    const t = v('top'), l = v('bottom-left'), r = v('bottom-right');
+    if (!t || !l || !r || [t, l, r].some(x => !/^(-?\d+(\.\d+)?(\/\d+)?|\?)$/.test(x.trim()))) return null;
+    return `[DIAGRAM: factfamily | product: ${t} | factors: ${l}, ${r}]`;
+  }
   function imgNumberline(desc) {
     const d = desc.replace(/\s+/g, ' ');
     if (!/\bnumber lines?\b/i.test(d) || /double number line|parallel|coordinate|tape|bar model|thermometer|ruler|arrow from|jump|hop|curved/i.test(d)) return null;
@@ -1630,7 +1656,7 @@
   }
   // "[IMAGE: Not needed]" / "[IMAGE: none]" is a placeholder, not a picture to draw: the line is dropped.
   const imgNumberlines = t => String(t || '').replace(/^\[IMAGE:\s*(?:not needed|none|no image(?: needed)?|n\/?a|omitted|nothing)\.?\s*\]\s*\n?/gim, '')
-    .replace(/^\[IMAGE:\s*(.*)\]\s*$/gim, (m, d) => imgDotplot(d) || imgArrowline(d) || imgNumberline(d) || imgCubes(d) || imgPyramid(d) || m);
+    .replace(/^\[IMAGE:\s*(.*)\]\s*$/gim, (m, d) => imgDotplot(d) || imgFactFamily(d) || imgArrowline(d) || imgNumberline(d) || imgCubes(d) || imgPyramid(d) || m);
 
   function parse(text, opts = {}) {
     text = imgNumberlines(text);
