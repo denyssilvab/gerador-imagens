@@ -1475,7 +1475,9 @@
     if (q.length !== [L, W, H, U].filter(Boolean).length || (L || W || H) && !(L && W && H)) return null;
     return `[DIAGRAM: prism | cubes: ${m[1]} x ${m[2]} x ${m[3]}${L ? ` | length: ${L} | width: ${W} | height: ${H}` : ''}${U ? ` | unit: ${U}` : ''}]`;
   }
-  const imgNumberlines = t => String(t || '').replace(/^\[IMAGE:\s*(.*)\]\s*$/gim, (m, d) => imgNumberline(d) || imgCubes(d) || m);
+  // "[IMAGE: Not needed]" / "[IMAGE: none]" is a placeholder, not a picture to draw: the line is dropped.
+  const imgNumberlines = t => String(t || '').replace(/^\[IMAGE:\s*(?:not needed|none|no image(?: needed)?|n\/?a|omitted|nothing)\.?\s*\]\s*\n?/gim, '')
+    .replace(/^\[IMAGE:\s*(.*)\]\s*$/gim, (m, d) => imgNumberline(d) || imgCubes(d) || m);
 
   function parse(text, opts = {}) {
     text = imgNumberlines(text);
