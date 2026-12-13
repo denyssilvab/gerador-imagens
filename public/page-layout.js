@@ -2022,6 +2022,14 @@
         });
         let ok = nB > 0;
         for (let n = 1; n <= nB && ok; n++) if (!ans[n]) ok = false;
+        // "9. 6 (both blanks)": one answer written into two blanks in a row; renumber the answers by blank.
+        const BOTH = /\s*\((?:both|the two|for both) blanks?\)\s*$/i;
+        if (!ok && nB > 0 && Object.values(ans).some(v => BOTH.test(v))) {
+          const ks = Object.keys(ans).map(Number).sort((a, b) => a - b), ex = {};
+          let b = 0;
+          ks.forEach(n => { const v = ans[n].replace(BOTH, ''); ex[++b] = v; if (BOTH.test(ans[n])) ex[++b] = v; });
+          if (b === nB && ks.every((n, i) => n === i + 1)) { Object.keys(ans).forEach(k => delete ans[k]); Object.assign(ans, ex); ok = true; }
+        }
         if (ok) {
           copy[0] = { type: 'title', text: 'Answer Key', keyCopy: true };
           copy.splice(1, 0, { type: 'subtitle', text: groups[firstT].text });
@@ -2333,8 +2341,12 @@
       while (blocks[j + 1] && blocks[j + 1].qpart && (blocks[j].keepNext || j === b)) { j++; if (blocks[j].mc) mc = true; }
       // Everything up to the next item (its matching list, a quoted claim, the task line after a figure)
       // still belongs to this one: the answer or the writing space goes after all of it.
-      // A short label inside the item ("Marcus's work:") also belongs to it.
-      while (blocks[j + 1] && /^(qpart|text|diagram|fig|table|lg-label|list|box)$/.test(blocks[j + 1].kind) &&
+      // A short label inside the item ("Marcus's work:"), a matching list or box also belongs to it, but only
+      // when another item follows: after the last item, "Next steps:" and its list are the teacher's notes.
+      const moreQs = k => { for (let x = k; x < blocks.length; x++) { if (blocks[x].kind === 'q') return true; if (/^lg-h[23]$/.test(blocks[x].kind) || blocks[x].keyStart) return false; } return false; };
+      const ownBlock = x => /^(qpart|text|diagram|fig|table)$/.test(x.kind) ||
+        (/^(lg-label|list|box)$/.test(x.kind) && !/^\s*(next steps|scoring|teacher)/i.test((x.html || '').replace(/<[^>]+>/g, ' ')) && moreQs(blocks.indexOf(x)));
+      while (blocks[j + 1] && ownBlock(blocks[j + 1]) &&
         !/\b(questions?|problems?|items?|exercises?)\s+\d+\s*(–|-|to|and|through)\s*\d+|^\s*directions\b/i.test((blocks[j + 1].html || '').replace(/<[^>]+>/g, ' '))) j++;
       for (let x = b; x <= j; x++) blocks[x].keepNext = true;
       const a = blocks[b].keyCopy && tryMap[blocks[b].num];
