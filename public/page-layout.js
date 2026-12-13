@@ -384,11 +384,17 @@
       const d = { kind: 'prism', cubes: false };
       for (const p of parts) {
         const r = dgRow(p);
-        if (r && /^cubes$/i.test(r.label)) { d.cubes = /^(yes|true|on)$/i.test(r.rest.trim()); continue; }
+        if (r && /^cubes$/i.test(r.label)) {
+          // "cubes: 3 x 2 x 3" = a prism packed with that many small cubes along length, width, height
+          const g = r.rest.trim().match(/^(\d+)\s*(?:x|×|by|,)\s*(\d+)\s*(?:x|×|by|,)\s*(\d+)$/i);
+          if (g && [g[1], g[2], g[3]].every(v => +v >= 1 && +v <= 12)) { d.grid = [+g[1], +g[2], +g[3]]; d.cubes = true; } else d.cubes = /^(yes|true|on)$/i.test(r.rest.trim());
+          continue;
+        }
+        if (r && /^(unit|cube|edge)$/i.test(r.label)) { d.unit = r.rest.trim(); continue; }
         if (r && /^(length|l)$/i.test(r.label)) d.l = r.rest.trim(); else if (r && /^(width|w)$/i.test(r.label)) d.w = r.rest.trim(); else if (r && /^(height|h)$/i.test(r.label)) d.h = r.rest.trim();
         else if (!r) { const v = dgList(p.replace(/\s+by\s+|\s*[×x]\s+/gi, ',')).filter(Boolean); if (v.length === 3) [d.l, d.w, d.h] = v; else if (v.length === 1 && kind === 'cube') d.l = d.w = d.h = v[0]; }
       }
-      return d.l && d.w && d.h ? d : null;
+      return (d.l && d.w && d.h) || d.grid ? d : null;
     }
     if (kind === 'net') {
       const d = { kind: 'net', solid: '' };
@@ -842,7 +848,7 @@
   }
 
   function prismSvg(d) {
-    const l = dgMeasure(d.l, 5), w = dgMeasure(d.w, 3), h = dgMeasure(d.h, 2);
+    const [l, w, h] = d.grid || [dgMeasure(d.l, 5), dgMeasure(d.w, 3), dgMeasure(d.h, 2)];
     const k = 0.55, cs = Math.cos(Math.PI / 6) * k, sn = Math.sin(Math.PI / 6) * k;
     const s = Math.min((DG_W - 160) / (l + w * cs), 210 / (h + w * sn), 60);
     const dx = w * cs * s, dy = w * sn * s, L = l * s, H = h * s;
@@ -854,17 +860,23 @@
     body += `<polygon points="${P([[x0 + L, y0], [x0 + L + dx, y0 - dy], [x0 + L + dx, y0 + H - dy], [x0 + L, y0 + H]])}" fill="${BLUE}" fill-opacity="0.2" stroke="${DG_INK}" stroke-width="2" stroke-linejoin="round"/>`;
     body += `<polygon points="${P(F)}" fill="${BLUE}" fill-opacity="0.06" stroke="${DG_INK}" stroke-width="2" stroke-linejoin="round"/>`;
     const hid = `stroke="${DG_INK}" stroke-width="1.4" stroke-dasharray="6 5"`;
-    body += `<line x1="${x0 + dx}" y1="${y0 - dy}" x2="${x0 + dx}" y2="${y0 + H - dy}" ${hid}/><line x1="${x0 + dx}" y1="${y0 + H - dy}" x2="${x0 + L + dx}" y2="${y0 + H - dy}" ${hid}/><line x1="${x0 + dx}" y1="${y0 + H - dy}" x2="${x0}" y2="${y0 + H}" ${hid}/>`;
+    if (!d.grid) body += `<line x1="${x0 + dx}" y1="${y0 - dy}" x2="${x0 + dx}" y2="${y0 + H - dy}" ${hid}/><line x1="${x0 + dx}" y1="${y0 + H - dy}" x2="${x0 + L + dx}" y2="${y0 + H - dy}" ${hid}/><line x1="${x0 + dx}" y1="${y0 + H - dy}" x2="${x0}" y2="${y0 + H}" ${hid}/>`;
     if (d.cubes && [l, w, h].every(v => Number.isInteger(v) && v <= 12)) {
       const ln = (a, b) => `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${DG_INK}" stroke-width="0.9"/>`;
       for (let i = 1; i < l; i++) { body += ln([x0 + i * s, y0], [x0 + i * s, y0 + H]) + ln([x0 + i * s, y0], [x0 + i * s + dx, y0 - dy]); }
       for (let j = 1; j < h; j++) { body += ln([x0, y0 + j * s], [x0 + L, y0 + j * s]) + ln([x0 + L, y0 + j * s], [x0 + L + dx, y0 + j * s - dy]); }
       for (let m = 1; m < w; m++) { const ox = m * cs * s, oy = m * sn * s; body += ln([x0 + ox, y0 - oy], [x0 + L + ox, y0 - oy]) + ln([x0 + L + ox, y0 - oy], [x0 + L + ox, y0 + H - oy]); }
     }
-    body += dgT(x0 + L / 2, y0 + H + 24, d.l);
-    body += dgT(x0 - 10, y0 + H / 2 + 5, d.h, { anchor: 'end', weight: 700 });
-    body += dgT(x0 + L + dx / 2 + 10, y0 + H - dy / 2 + 14, d.w, { anchor: 'start', weight: 700 });
-    return dgSvg(y0 + H + 34, body);
+    if (d.l) body += dgT(x0 + L / 2, y0 + H + (d.unit ? 36 : 24), d.l);
+    if (d.h) body += dgT(x0 - 10, y0 + H / 2 + 5, d.h, { anchor: 'end', weight: 700 });
+    if (d.w) body += dgT(x0 + L + dx / 2 + 10, y0 + H - dy / 2 + 14, d.w, { anchor: 'start', weight: 700 });
+    if (d.unit) {
+      // the edge of one small cube: a dimension line under the first cube of the front row
+      const yy = y0 + H + 10, a = x0, b = x0 + s;
+      body += `<line x1="${a}" y1="${yy}" x2="${b}" y2="${yy}" stroke="${BLUE}" stroke-width="1.6"/><line x1="${a}" y1="${yy - 5}" x2="${a}" y2="${yy + 5}" stroke="${BLUE}" stroke-width="1.6"/><line x1="${b}" y1="${yy - 5}" x2="${b}" y2="${yy + 5}" stroke="${BLUE}" stroke-width="1.6"/>`;
+      body += dgT(d.l ? a - 8 : (a + b) / 2, yy + (d.l ? 5 : 20), d.unit, { anchor: d.l ? 'end' : 'middle', weight: 700, fill: BLUE, size: 14 });
+    }
+    return dgSvg(y0 + H + (d.unit ? (d.l ? 46 : 40) : 34), body);
   }
 
   function netSvg(d) {
@@ -962,6 +974,7 @@
     if (d.kind === 'circle') return `A circle with its center marked${d.center ? ` "${d.center}"` : ''} and its ${d.what} drawn and labeled "${d.label}". No other text.`;
     if (d.kind === 'angles') return `Rays from one point at directions ${d.rays.join('°, ')}° (0° pointing right, counterclockwise). ` + d.arcs.map(a => `Arc from ${a.a}° to ${a.b}° labeled "${a.text}".`).join(' ') + ' No other text.';
     if (d.kind === 'transversal') return `Two parallel horizontal lines cut by a transversal at ${d.angle}°. Angle labels: ${d.labels.map(l => `position ${l.k} = "${l.text}"`).join(', ')}. No other text.`;
+    if (d.kind === 'prism' && d.grid) return `A rectangular prism packed with identical small cubes: exactly ${d.grid[0]} cubes long, ${d.grid[1]} cubes wide and ${d.grid[2]} cubes high, every cube edge drawn on the visible faces.${d.unit ? ` Only one label: "${d.unit}" on one edge of one small cube.` : ''}${d.l ? ` The prism's edges are labeled length "${d.l}", width "${d.w}", height "${d.h}".` : ''} No other text.`;
     if (d.kind === 'prism') return `A rectangular prism drawn in perspective, hidden edges dashed, labeled length "${d.l}", width "${d.w}", height "${d.h}". No other text.`;
     if (d.kind === 'net') return d.solid === 'pyramid' ? `The net of a square pyramid: a square base labeled "${d.base}" with four triangles, slant height "${d.slant}". No other text.`
       : d.solid === 'triprism' ? `The net of a triangular prism: three rectangles of length "${d.l}" and two triangles with base "${d.base}" and height "${d.h}". No other text.`
@@ -1447,7 +1460,22 @@
     if (/\b(two|three|2|3) (?:horizontal )?number lines\b/i.test(d)) return null;
     return one(d, cap);
   }
-  const imgNumberlines = t => String(t || '').replace(/^\[IMAGE:\s*(.*)\]\s*$/gim, (m, d) => imgNumberline(d) || m);
+  // An [IMAGE] of a rectangular prism packed with small cubes ("exactly 3 small cubes long, 2 … wide, and 3 … high",
+  // at most one label on one small cube) → [DIAGRAM: prism | cubes: 3 x 2 x 3 | unit: …], exact count and free.
+  function imgCubes(desc) {
+    const d = desc.replace(/\s+/g, ' ');
+    if (!/prism[^.]*?(?:packed|built|made|filled)[^.]*?cubes/i.test(d) || /separat|missing|removed|partial|empty|transparent|explod|apart|half-filled|one layer only|hidden cubes? shown|cut ?away/i.test(d)) return null;
+    const n = '(\\d+)\\s*(?:\\([a-z]+\\)\\s*)?(?:small |unit |identical )?(?:cubes?\\s*)?';
+    const m = d.match(new RegExp(n + 'long,?\\s*' + n + 'wide,?\\s*(?:and\\s*)?' + n + '(?:high|tall)', 'i'));
+    if (!m || ![m[1], m[2], m[3]].every(v => +v >= 1 && +v <= 12)) return null;
+    const q = [...d.matchAll(/"([^"]+)"/g)].map(x => x[1]);
+    const lab = re => (d.match(re) || [])[1];
+    const L = lab(/"([^"]+)" along the length/i), W = lab(/"([^"]+)" along the width/i), H = lab(/"([^"]+)" along the height/i);
+    const U = lab(/"([^"]+)" on one edge/i) || (q.length === 1 && !L ? q[0] : '');
+    if (q.length !== [L, W, H, U].filter(Boolean).length || (L || W || H) && !(L && W && H)) return null;
+    return `[DIAGRAM: prism | cubes: ${m[1]} x ${m[2]} x ${m[3]}${L ? ` | length: ${L} | width: ${W} | height: ${H}` : ''}${U ? ` | unit: ${U}` : ''}]`;
+  }
+  const imgNumberlines = t => String(t || '').replace(/^\[IMAGE:\s*(.*)\]\s*$/gim, (m, d) => imgNumberline(d) || imgCubes(d) || m);
 
   function parse(text, opts = {}) {
     text = imgNumberlines(text);
