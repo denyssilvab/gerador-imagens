@@ -2560,6 +2560,23 @@
         newPage();
         nodes = place(cur);
         markFirst(cur);
+        // Still taller than a whole page (a long item with its long answer): instead of shrinking it all,
+        // keep as many of its blocks as fit here and go on with the rest on the next page.
+        if (!fits() && unit.length > 1) {
+          // Never right after a heading or a lead-in line ("Marcus's work:"); no such cut keeps the old shrink.
+          const okCut = m => !/^(lg-h2|lg-h3|title|subtitle|deco|lg-label)$/.test(unit[m - 1].kind) &&
+            !/:\s*(<\/[^>]+>\s*)*$/.test((unit[m - 1].html || '').replace(/<\/div>\s*$/, '').trim());
+          nodes.forEach(n => n.remove());
+          let cut = 0;
+          for (let m = unit.length - 1; m >= 1 && !cut; m--) {
+            if (!okCut(m)) continue;
+            const part = place(cur, unit.slice(0, m));
+            if (fits()) cut = m; else part.forEach(n => n.remove());
+          }
+          if (cut) { markFirst(cur); k += cut; if (k < blocks.length) newPage(); continue; }
+          nodes = place(cur);
+          markFirst(cur);
+        }
       }
       k = j + 1;
     }
