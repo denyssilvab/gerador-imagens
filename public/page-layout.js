@@ -2252,6 +2252,8 @@
       const ownQ = lastQ || (holdQ && holdQ.gi === gi - 1 ? holdQ.q : null);
       if (ownQ && (ownQ.num > 1 || (nextNum() === ownQ.num + 1 && nextNum() !== ls.length + 1)) && ls.length >= 2 && ls.every((l, i) => +(l.match(Q_RE) || [])[1] === i + 1) &&
           gi > 0 && groups[gi - 1].type !== 'page') { // short lines ("1) at least 40 minutes") are not headings here
+        // Through an instruction line: keep the item, that line and the list together.
+        if (!lastQ) { ownQ.keepNext = true; if (blocks[blocks.length - 1]) blocks[blocks.length - 1].keepNext = true; }
         blocks.push({ kind: 'qpart', qpart: true, html: `<div class="lg-part">${linesHtml(ls)}</div>` });
         lastQ = ownQ;
         return;
