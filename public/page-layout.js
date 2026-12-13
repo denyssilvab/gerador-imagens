@@ -573,6 +573,8 @@
     });
     if (d.line && d.points.length > 1) body += `<polyline points="${[...d.points].sort((a, b) => a.x - b.x).map(P).join(' ')}" fill="none" stroke="${BLUE}" stroke-width="2"/>`;
     if (d.trend) body += `<line x1="${ax.sx(d.trend[0].x)}" y1="${ax.sy(d.trend[0].y)}" x2="${ax.sx(d.trend[1].x)}" y2="${ax.sy(d.trend[1].y)}" stroke="${BLUE}" stroke-width="2.2"/>`;
+    const lp = [...d.points].sort((a, b) => a.x - b.x);
+    const rising = d.line && lp.length > 1 && lp.every((q, i) => !i || q.y > lp[i - 1].y && q.x > lp[i - 1].x);
     const dot = (q, polyPt) => {
       const x = ax.sx(q.x), y = ax.sy(q.y);
       let s = `<circle cx="${x}" cy="${y}" r="${d.points.length > 20 ? 4.2 : 5.5}" fill="${DG_INK}"/>`;
@@ -580,7 +582,10 @@
       if (d.labels === 'coords') t = `${q.name}(${dgFmt(q.x)}, ${dgFmt(q.y)})`;
       else if (q.name) t = q.name;
       else if (d.labels === 'auto' && !polyPt && (q.x !== 0 || q.y !== 0)) t = `(${dgFmt(q.x)}, ${dgFmt(q.y)})`;
-      if (t) { const right = x + dgTextW(t, 13) + 12 < L + PW + 30; s += dgT(right ? x + 8 : x - 8, y - 8, t, { size: 13, anchor: right ? 'start' : 'end', weight: 800 }); }
+      // On a rising line, up-and-right sits on the line itself: the label goes up and to the left (the free side).
+      const w = dgTextW(t, 13);
+      const right = !(rising && !polyPt && x - w - 10 > L - (q.x === 0 && q.y === 0 ? 40 : 4)) && x + w + 12 < L + PW + 30;
+      if (t) s += dgT(right ? x + 8 : x - 8, y - 8, t, { size: 13, anchor: right ? 'start' : 'end', weight: 800 });
       return s;
     };
     d.polys.forEach(pg => pg.pts.forEach(q => { body += dot(q, true); }));
