@@ -2201,7 +2201,7 @@
       }
       // A list numbered 1, 2, 3… right under a later item (a matching list inside item 4) belongs to that item.
       if (lastQ && lastQ.num > 1 && ls.length >= 2 && ls.every((l, i) => +(l.match(Q_RE) || [])[1] === i + 1) &&
-          gi > 0 && groups[gi - 1].type !== 'page' && !isHeadingLine(ls[0])) {
+          gi > 0 && groups[gi - 1].type !== 'page') { // short lines ("1) at least 40 minutes") are not headings here
         blocks.push({ kind: 'qpart', qpart: true, html: `<div class="lg-part">${linesHtml(ls)}</div>` });
         return;
       }
