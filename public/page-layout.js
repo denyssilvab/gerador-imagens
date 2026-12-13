@@ -218,7 +218,7 @@
   const dgTextW = (s, px = 15) => String(s).length * px * 0.56 + 4;
   const dgT = (x, y, s, { anchor = 'middle', weight = 600, size = 15, fill = DG_INK } = {}) =>
     `<text x="${x}" y="${y}" text-anchor="${anchor}" font-size="${size}" font-weight="${weight}" fill="${fill}" ${DG_FONT}>${esc(dgShow(s))}</text>`;
-  const dgSvg = (h, body) => `<svg xmlns="http://www.w3.org/2000/svg" width="${DG_W}" height="${Math.ceil(h)}" viewBox="0 0 ${DG_W} ${Math.ceil(h)}">${body}</svg>`;
+  const dgSvg = (h, body, w = DG_W) => `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.ceil(w)}" height="${Math.ceil(h)}" viewBox="0 0 ${Math.ceil(w)} ${Math.ceil(h)}">${body}</svg>`;
   const dgSplit = spec => spec.split('|').map(p => p.trim());
   // A colon between digits (6:00 p.m.) is part of the row's label, not the label's end.
   const dgRow = p => { const m = p.match(/^((?:[^:]|(?<=\d):(?=\d\d))+):\s*(.*)$/); return m ? { label: m[1].trim(), rest: m[2] } : null; };
@@ -1348,7 +1348,11 @@
         labs = d.rows.map(r => split(r.label));
         labW = Math.max(...labs.map(l => Math.max(...l.map(x => dgTextW(x))))) + 12;
       }
-      const bw = Math.min(56, (DG_W - labW - totW - 4) / maxN), bh = 38, gap = 16;
+      // Boxes still too narrow for their text: let the diagram use the full content width.
+      const W = needBw && (DG_W - labW - totW - 4) / maxN < needBw ? Math.min(CONTENT_W, labW + totW + 4 + needBw * maxN) : DG_W;
+      const bw = Math.min(56, (W - labW - totW - 4) / maxN), bh = 38, gap = 16;
+      // Text size that fits inside a box (shrinks only as much as needed, never below 9px).
+      const fitSize = t => { let z = bw < 34 ? 12 : 14; while (z > 9 && dgTextW(t, z) + 4 > bw) z -= 0.5; return z; };
       let body = '';
       d.rows.forEach((r, i) => {
         const y = 4 + i * (bh + gap);
@@ -1356,7 +1360,7 @@
         L.forEach((t, j) => { body += dgT(labW - 12, y + bh / 2 + 5 + (j - (L.length - 1) / 2) * 17, t, { anchor: 'end', weight: 700 }); });
         for (let k = 0; k < r.n; k++) {
           body += `<rect x="${labW + k * bw}" y="${y}" width="${bw}" height="${bh}" fill="#fff" stroke="${DG_INK}" stroke-width="1.8"/>`;
-          if (r.each) body += dgT(labW + k * bw + bw / 2, y + bh / 2 + 5, r.each, { size: bw < 34 ? 12 : 14 });
+          if (r.each) body += dgT(labW + k * bw + bw / 2, y + bh / 2 + 5, r.each, { size: fitSize(r.each) });
         }
         if (r.total) {
           const x = labW + r.n * bw + 8;
@@ -1364,7 +1368,7 @@
           body += dgT(x + 16, y + bh / 2 + 5, r.total, { anchor: 'start', weight: 700 });
         }
       });
-      svg = dgSvg(8 + d.rows.length * (bh + gap) - gap, body);
+      svg = dgSvg(8 + d.rows.length * (bh + gap) - gap, body, W);
     } else if (d.kind === 'counters') {
       const labW = Math.max(...d.rows.map(r => dgTextW(r.label))) + 14;
       const maxN = Math.max(...d.rows.map(r => r.n));
