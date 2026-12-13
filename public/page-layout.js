@@ -2552,6 +2552,7 @@
         });
         return nodes;
       };
+      const alone = !cur.childElementCount;
       let nodes = place(cur);
       markFirst(cur);
       // A content figure that almost fits is drawn a little smaller (down to 55%) instead of moving.
@@ -2623,9 +2624,12 @@
         newPage();
         nodes = place(cur);
         markFirst(cur);
-        // Still taller than a whole page (a long item with its long answer): instead of shrinking it all,
-        // keep as many of its blocks as fit here and go on with the rest on the next page.
-        if (!fits() && unit.length > 1) {
+      }
+      // Still taller than a whole page (a long item with its long answer), also when it starts a page:
+      // instead of shrinking it all, keep as many of its blocks as fit here and go on with the rest on the next page.
+      // (Alone on its page and only a little too tall, it is shrunk a little instead: at most 10%.)
+      if (!fits() && cur.childElementCount === nodes.length && (alone ? cur.offsetHeight > CONTENT_H / 0.9 : true)) {
+        if (unit.length > 1) {
           // Never right after a heading or a lead-in line ("Marcus's work:"); no such cut keeps the old shrink.
           const okCut = m => !/^(lg-h2|lg-h3|title|subtitle|deco|lg-label)$/.test(unit[m - 1].kind) &&
             !/:\s*(<\/[^>]+>\s*)*$/.test((unit[m - 1].html || '').replace(/<\/div>\s*$/, '').trim());
