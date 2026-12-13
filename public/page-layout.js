@@ -1249,7 +1249,8 @@
     // Part-whole tape: a whole row followed by plain part rows whose boxes add up to it
     // (Whole: 10 | Biked: 4 | Left: 6) → the parts sit side by side under the whole, each labeled below.
     const pwTape = d.kind === 'tape' && d.rows.length >= 3 && d.rows.every(r => !r.each && !r.total) &&
-      d.rows[0].n === d.rows.slice(1).reduce((s, r) => s + r.n, 0);
+      d.rows[0].n === d.rows.slice(1).reduce((s, r) => s + r.n, 0) &&
+      /whole|total|\bnow\b|in all|altogether|entire|full|\(/i.test(d.rows[0].label);
     if (pwTape) {
       const whole = d.rows[0], parts = d.rows.slice(1);
       const labW = dgTextW(whole.label) + 12;
