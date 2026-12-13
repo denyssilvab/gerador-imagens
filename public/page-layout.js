@@ -1698,7 +1698,12 @@
       return k === 0 || listed || states || /^\**\(?[a-h]\)/i.test(strip(l)) || !keyMode ? `<p>${inline(t)}</p>` : `<p class="lg-ans-note">${inline(t)}</p>`;
     };
     let ls0 = '';
-    const ansBlock = (ls, q) => { ls0 = ls[0] || ''; return { kind: 'ans', html: `<div class="lg-ans${q ? ' lg-ans-q' : ''}">${ls.map(ansLine).join('')}</div>` }; };
+    // Lines written as a table (| x | 5(x + 1) |) inside an answer print as a real table.
+    const ansLines = ls => { let out = '', tb = []; ls.forEach((l, k) => {
+      if (/^\s*\|.*\|\s*$/.test(l)) { tb.push(l.trim()); return; }
+      if (tb.length) { out += tableHtml(tb); tb = []; } out += ansLine(l, k); });
+      return out + (tb.length ? tableHtml(tb) : ''); };
+    const ansBlock = (ls, q) => { ls0 = ls[0] || ''; return { kind: 'ans', html: `<div class="lg-ans${q ? ' lg-ans-q' : ''}">${ansLines(ls)}</div>` }; };
 
     const handleGroup = (g, gi) => {
       // Lesson Plan: phases run on one after another (a teacher reads it straight through);
