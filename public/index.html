@@ -7581,7 +7581,7 @@ function _arithIssues(label, text) {
     // skip negatives, exponents, ratios (3 : 2 = …), percents and algebra (= 3x)
     if (/[-−^:\/.\w]/.test(prev) || /\d\s*:\s*$/.test(before) || /[\w%^²³:]/.test(after)) continue;
     // only part of a longer expression it cannot read ("8(10) + 4 = 84", "84 = 4(21)"): not checked
-    if (/[+\-−×÷*)\]]\s*$/.test(before) || after === '(' || after === '[') continue;
+    if (/[+\-−×÷*·⋅/)\]]\s*$/.test(before) || after === '(' || after === '[') continue;
     const parts = m[0].split(/\s*=\s*/);
     if (parts.every(p => !/[+\-−×÷*]/.test(p) && !p.includes('/'))) { // "5 = 5"-style restatements only when they differ
       if (new Set(parts.map(p => Number(p.replace(/[$,]/g, '')))).size === 1) continue;
