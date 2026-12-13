@@ -396,6 +396,16 @@
       }
       return (d.l && d.w && d.h) || d.grid ? d : null;
     }
+    if (kind === 'pyramid' || kind === 'squarepyramid') {
+      const d = { kind: 'pyramid', base: '', slant: '', h: '' };
+      for (const p of parts) {
+        const r = dgRow(p);
+        if (!r) continue;
+        const lab = r.label.toLowerCase().replace(/[\s_-]/g, '');
+        if (lab === 'base' || lab === 'side' || lab === 'edge') d.base = r.rest.trim(); else if (/^slant/.test(lab)) d.slant = r.rest.trim(); else if (lab === 'height' || lab === 'h') d.h = r.rest.trim();
+      }
+      return d.base ? d : null;
+    }
     if (kind === 'net') {
       const d = { kind: 'net', solid: '' };
       for (const p of parts) {
@@ -879,6 +889,34 @@
     return dgSvg(y0 + H + (d.unit ? (d.l ? 46 : 40) : 34), body);
   }
 
+  function pyramidSvg(d) {
+    // Square pyramid in the same oblique view as the prism: hidden edges dashed, the slant height
+    // from the apex to the middle of the front base edge, the height from the apex to the center.
+    const b = dgMeasure(d.base, 6), sl = dgMeasure(d.slant, NaN), hv = dgMeasure(d.h, NaN);
+    const hgt = isFinite(hv) ? hv : isFinite(sl) && sl > b / 2 ? Math.sqrt(sl * sl - b * b / 4) : b * 0.8;
+    const k = 0.55, cs = Math.cos(Math.PI / 6) * k, sn = Math.sin(Math.PI / 6) * k;
+    const s = Math.min((DG_W - 180) / (b + b * cs), 230 / (hgt + b * sn), 60);
+    const W = (b + b * cs) * s, x0 = (DG_W - W) / 2, yb = 16 + (hgt + b * sn) * s;
+    const P = (x, y) => [x0 + x * s, yb - y * s];
+    const FL = P(0, 0), FR = P(b, 0), BR = P(b + b * cs, b * sn), BL = P(b * cs, b * sn);
+    const C = P((b + b * cs) / 2, b * sn / 2), A = P((b + b * cs) / 2, b * sn / 2 + hgt), M = P(b / 2, 0);
+    const ln = (p, q, dash, w = 2) => `<line x1="${p[0]}" y1="${p[1]}" x2="${q[0]}" y2="${q[1]}" stroke="${DG_INK}" stroke-width="${dash ? 1.4 : w}"${dash ? ' stroke-dasharray="6 5"' : ''}/>`;
+    let body = `<polygon points="${[A, FL, FR].map(p => p.join(',')).join(' ')}" fill="${BLUE}" fill-opacity="0.08"/><polygon points="${[A, FR, BR].map(p => p.join(',')).join(' ')}" fill="${BLUE}" fill-opacity="0.18"/>`;
+    body += ln(BL, FL, true) + ln(BL, BR, true) + ln(A, BL, true);
+    body += ln(FL, FR) + ln(FR, BR) + ln(A, FL) + ln(A, FR) + ln(A, BR);
+    if (d.slant) {
+      body += `<line x1="${A[0]}" y1="${A[1]}" x2="${M[0]}" y2="${M[1]}" stroke="${BLUE}" stroke-width="1.8" stroke-dasharray="6 4"/>`;
+      body += dgT((A[0] + M[0]) / 2 + 8, (A[1] + M[1]) / 2 + 12, d.slant, { anchor: 'start', weight: 700, fill: BLUE }).replace('<text ', '<text stroke="#fff" stroke-width="5" paint-order="stroke" ');
+    }
+    if (d.h) {
+      body += `<line x1="${A[0]}" y1="${A[1]}" x2="${C[0]}" y2="${C[1]}" stroke="${DG_INK}" stroke-width="1.6" stroke-dasharray="3 4"/>`;
+      body += `<path d="M${C[0]} ${C[1] - 10} h9 v10" fill="none" stroke="${DG_INK}" stroke-width="1.3"/>`;
+      body += dgT(C[0] - 8, (A[1] + C[1]) / 2 + 5, d.h, { anchor: 'end', weight: 700 }).replace('<text ', '<text stroke="#fff" stroke-width="5" paint-order="stroke" ');
+    }
+    body += dgT((FL[0] + FR[0]) / 2, yb + 24, d.base);
+    return dgSvg(yb + 34, body);
+  }
+
   function netSvg(d) {
     const R = (x, y, w, h) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${BLUE}" fill-opacity="0.08" stroke="${DG_INK}" stroke-width="2"/>`;
     const Pg = pts => `<polygon points="${pts.map(p => p.join(',')).join(' ')}" fill="${BLUE}" fill-opacity="0.08" stroke="${DG_INK}" stroke-width="2" stroke-linejoin="round"/>`;
@@ -946,6 +984,7 @@
     if (d.kind === 'angles') return anglesSvg(d);
     if (d.kind === 'transversal') return transversalSvg(d);
     if (d.kind === 'prism') return prismSvg(d);
+    if (d.kind === 'pyramid') return pyramidSvg(d);
     if (d.kind === 'net') return netSvg(d);
     return '';
   }
@@ -974,6 +1013,7 @@
     if (d.kind === 'circle') return `A circle with its center marked${d.center ? ` "${d.center}"` : ''} and its ${d.what} drawn and labeled "${d.label}". No other text.`;
     if (d.kind === 'angles') return `Rays from one point at directions ${d.rays.join('°, ')}° (0° pointing right, counterclockwise). ` + d.arcs.map(a => `Arc from ${a.a}° to ${a.b}° labeled "${a.text}".`).join(' ') + ' No other text.';
     if (d.kind === 'transversal') return `Two parallel horizontal lines cut by a transversal at ${d.angle}°. Angle labels: ${d.labels.map(l => `position ${l.k} = "${l.text}"`).join(', ')}. No other text.`;
+    if (d.kind === 'pyramid') return `A square pyramid drawn in 3-D perspective, hidden edges dashed, the apex above the center of the square base. One front base edge labeled "${d.base}".${d.slant ? ` A dashed segment from the apex to the midpoint of the front base edge, on the front face, labeled "${d.slant}" (the slant height).` : ''}${d.h ? ` A dashed vertical segment from the apex down to the center of the base, labeled "${d.h}" (the height).` : ''} No other text.`;
     if (d.kind === 'prism' && d.grid) return `A rectangular prism packed with identical small cubes: exactly ${d.grid[0]} cubes long, ${d.grid[1]} cubes wide and ${d.grid[2]} cubes high, every cube edge drawn on the visible faces.${d.unit ? ` Only one label: "${d.unit}" on one edge of one small cube.` : ''}${d.l ? ` The prism's edges are labeled length "${d.l}", width "${d.w}", height "${d.h}".` : ''} No other text.`;
     if (d.kind === 'prism') return `A rectangular prism drawn in perspective, hidden edges dashed, labeled length "${d.l}", width "${d.w}", height "${d.h}". No other text.`;
     if (d.kind === 'net') return d.solid === 'pyramid' ? `The net of a square pyramid: a square base labeled "${d.base}" with four triangles, slant height "${d.slant}". No other text.`
@@ -1475,9 +1515,23 @@
     if (q.length !== [L, W, H, U].filter(Boolean).length || (L || W || H) && !(L && W && H)) return null;
     return `[DIAGRAM: prism | cubes: ${m[1]} x ${m[2]} x ${m[3]}${L ? ` | length: ${L} | width: ${W} | height: ${H}` : ''}${U ? ` | unit: ${U}` : ''}]`;
   }
+  // An [IMAGE] of a square pyramid in 3-D with a base edge label and a slant height and/or height label → [DIAGRAM: pyramid …].
+  function imgPyramid(desc) {
+    const d = desc.replace(/\s+/g, ' ');
+    if (!/square pyramid/i.test(d) || /\bnet\b|unfold|two pyramids|prism|cube|cone|water|sand|cut|shadow/i.test(d)) return null;
+    const q = [...d.matchAll(/"([^"]+)"/g)].map(x => x[1]);
+    // Each label is read with the words just before it, in the same sentence.
+    let base = '', slant = '', h = '';
+    for (const m of d.matchAll(/labell?ed "([^"]+)"/gi)) {
+      const ctx = d.slice(0, m.index).split(/\.\s/).pop();
+      if (/midpoint|slant/i.test(ctx)) slant = slant || m[1]; else if (/center|height|vertical/i.test(ctx)) h = h || m[1]; else if (/edge|side|base/i.test(ctx)) base = base || m[1];
+    }
+    if (!base || q.length !== [base, slant, h].filter(Boolean).length) return null;
+    return `[DIAGRAM: pyramid | base: ${base}${slant ? ` | slant height: ${slant}` : ''}${h ? ` | height: ${h}` : ''}]`;
+  }
   // "[IMAGE: Not needed]" / "[IMAGE: none]" is a placeholder, not a picture to draw: the line is dropped.
   const imgNumberlines = t => String(t || '').replace(/^\[IMAGE:\s*(?:not needed|none|no image(?: needed)?|n\/?a|omitted|nothing)\.?\s*\]\s*\n?/gim, '')
-    .replace(/^\[IMAGE:\s*(.*)\]\s*$/gim, (m, d) => imgNumberline(d) || imgCubes(d) || m);
+    .replace(/^\[IMAGE:\s*(.*)\]\s*$/gim, (m, d) => imgNumberline(d) || imgCubes(d) || imgPyramid(d) || m);
 
   function parse(text, opts = {}) {
     text = imgNumberlines(text);
