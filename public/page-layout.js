@@ -154,6 +154,8 @@
     return esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
       // A hyphen used as a minus sign ("-16 < -9", "-$45", "|-282|") prints as the true minus sign −.
       .replace(/(^|[\s(\[|=,:;\/{>])-(?=\$?\.?\d)/g, '$1−')
+      // …and so does a hyphen between two numbers in a calculation ("20 - 3", "(−6)(20) - (−6)(3)").
+      .replace(/([\d)\]²³]|(?<![A-Za-z])[a-z])\s-\s(?=[$\d(\[−]|[a-z](?![A-Za-z]))/g, '$1 − ')
       // A calculation like "6 ÷ 8 = 0.75" or "$0.75 × 8" never breaks across lines.
       .replace(/([\d)])\s+([÷×=+−])\s+(?=[$\d(−-])/g, '$1\u00a0$2\u00a0')
       .replace(/\((−?-?\d+(?:[.\/]\d+)?),\s+(−?-?\d+(?:[.\/]\d+)?)\)/g, '<span style="white-space:nowrap">($1, $2)</span>')
