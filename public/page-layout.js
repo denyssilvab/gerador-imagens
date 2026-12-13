@@ -1478,7 +1478,9 @@
       });
       const xi = d.ineq && posOf(d.ineq.v);
       if (xi != null && xi !== false) {
-        const xs = d.stop ? posOf(d.stop) : null;
+        // "stop" ends the shading only on the side it goes to (h > 5 with "stop: 0" still runs right, to the arrow).
+        let xs = d.stop ? posOf(d.stop) : null;
+        if (xs === false || (xs != null && (d.ineq.left ? xs >= xi : xs <= xi))) xs = null;
         const xe = xs != null ? xs : d.ineq.left ? x0 - 18 : x1 + 18;
         body += `<line x1="${xi}" y1="${y}" x2="${xe}" y2="${y}" stroke="${BLUE}" stroke-width="5"/>`;
         if (xs != null) body += `<line x1="${xs}" y1="${y - 9}" x2="${xs}" y2="${y + 9}" stroke="${BLUE}" stroke-width="4"/>`;
