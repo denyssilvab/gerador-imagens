@@ -1970,6 +1970,9 @@
       return out + (tb.length ? tableHtml(tb) : ''); };
     const ansBlock = (ls, q) => { ls0 = ls[0] || ''; return { kind: 'ans', html: `<div class="lg-ans${q ? ' lg-ans-q' : ''}">${ansLines(ls)}</div>` }; };
 
+    // A table or figure right after a Try It box is part of its problems: it goes before the box's answer or writing space.
+    const pushFig = blk => { const pb = blocks[blocks.length - 1];
+      if (pb && pb.tryAfter) { blk.keepNext = true; blocks.splice(blocks.length - 1, 0, blk); } else blocks.push(blk); };
     const handleGroup = (g, gi) => {
       // Lesson Plan: phases run on one after another (a teacher reads it straight through);
       // the text's --PAGE-- marks only left each phase alone on a half-empty page.
@@ -2024,8 +2027,8 @@
         const inner = `<div class="lg-label">${inline(g.head)}</div>${linesHtml(g.lines)}`;
         const bx = boxBlock('green', inner, `<h3 class="lg-h3">${inline(g.head)}</h3>${linesHtml(g.lines)}`);
         blocks.push(bx);
-        if (type === 'notes' && keyCopy && tryAll.length) { bx.keepNext = true; blocks.push(ansBlock(tryAll, false)); }
-        else if (type === 'notes' && studentPart) { bx.keepNext = true; blocks.push({ kind: 'space', html: `<div class="lg-space" style="height:${SPACE_OPEN}px"></div>` }); }
+        if (type === 'notes' && keyCopy && tryAll.length) { bx.keepNext = true; blocks.push({ ...ansBlock(tryAll, false), tryAfter: true }); }
+        else if (type === 'notes' && studentPart) { bx.keepNext = true; blocks.push({ kind: 'space', tryAfter: true, html: `<div class="lg-space" style="height:${SPACE_OPEN}px"></div>` }); }
         return;
       }
       if (g.type === 'image' || g.type === 'diagram') {
@@ -2035,15 +2038,15 @@
         // …and with the short lines right after it that read from it (a list, a sentence or two).
         const nx = groups[gi + 1];
         const follows = !lastQ && nx && nx.type === 'text' && !isHeadingLine(nx.lines[0]) && !Q_RE.test(nx.lines[0]) && nx.lines.length <= 4;
-        if (g.type === 'diagram') { blocks.push({ kind: 'diagram', html: diagramHtml(g.spec), qpart: !!lastQ, keepNext: follows || undefined }); return; }
+        if (g.type === 'diagram') { pushFig({ kind: 'diagram', html: diagramHtml(g.spec), qpart: !!lastQ, keepNext: follows || undefined }); return; }
         const fn = g.orig && g.orig.figN != null ? g.orig.figN : figN++;
         g.figN = fn;
-        blocks.push({ kind: 'fig', fig: { n: fn, desc: g.desc }, html: `<div class="lg-fig${qMode || type === 'notes' ? ' lg-fig-sm' : ''}"><div class="lg-figslot" data-fig="${fn}"></div></div>`, qpart: !!lastQ, keepNext: follows || undefined });
+        pushFig({ kind: 'fig', fig: { n: fn, desc: g.desc }, html: `<div class="lg-fig${qMode || type === 'notes' ? ' lg-fig-sm' : ''}"><div class="lg-figslot" data-fig="${fn}"></div></div>`, qpart: !!lastQ, keepNext: follows || undefined });
         return;
       }
       if (g.type === 'pre') { blocks.push({ kind: 'text', html: `<div class="lg-pre">${esc(g.lines.join('\n').replace(/^\n+|\s+$/g, ''))}</div>` }); return; }
       // A table inside an item (its data) belongs to the item: the parts after it stay with it.
-      if (g.type === 'table') { blocks.push({ kind: 'table', html: tableHtml(g.rows), qpart: !!lastQ || undefined }); return; }
+      if (g.type === 'table') { pushFig({ kind: 'table', html: tableHtml(g.rows), qpart: !!lastQ || undefined }); return; }
       if (g.type === 'vocab') {
         const rows = g.lines.map(l => {
           const m = l.match(/^\*\*([^*]+?):?\*\*:?\s*(.*)$/);
@@ -2198,6 +2201,10 @@
       if (keyMode && blocks[b].keyCopy) { keyQs++; if (!tryMap[blocks[b].num]) { keyMiss = true; continue; } }
       let j = b, mc = blocks[b].mc;
       while (blocks[j + 1] && blocks[j + 1].qpart && (blocks[j].keepNext || j === b)) { j++; if (blocks[j].mc) mc = true; }
+      // Everything up to the next item (its matching list, a quoted claim, the task line after a figure)
+      // still belongs to this one: the answer or the writing space goes after all of it.
+      while (blocks[j + 1] && /^(qpart|text|diagram|fig|table)$/.test(blocks[j + 1].kind) &&
+        !/\b(questions?|problems?|items?|exercises?)\s+\d+\s*(–|-|to|and|through)\s*\d+|^\s*directions\b/i.test((blocks[j + 1].html || '').replace(/<[^>]+>/g, ' '))) j++;
       for (let x = b; x <= j; x++) blocks[x].keepNext = true;
       const a = blocks[b].keyCopy && tryMap[blocks[b].num];
       blocks.splice(j + 1, 0, a ? { ...ansBlock(a, true), src: blocks[b].src }
