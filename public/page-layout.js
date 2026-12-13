@@ -152,6 +152,8 @@
   const BARE = '\u2063'; // an item number with no words of its own (its figure comes first)
   function inline(s) {
     return esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      // Single asterisks: a label like "*Result:*" prints bold, like "**Result:**"; other words in italics.
+      .replace(/(^|[^*\w])\*(?=[^\s*])([^*\n]{0,80}?[^\s*])\*(?![*\w])/g, (m, pre, t) => /:$/.test(t) ? `${pre}<strong>${t}</strong>` : `${pre}<em>${t}</em>`)
       // A hyphen used as a minus sign ("-16 < -9", "-$45", "|-282|") prints as the true minus sign −.
       .replace(/(^|[\s(\[|=,:;\/{>])-(?=\$?\.?\d)/g, '$1−')
       // …and so does a hyphen between two numbers in a calculation ("20 - 3", "(−6)(20) - (−6)(3)").
