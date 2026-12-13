@@ -1695,6 +1695,25 @@
     // any other quote line is printed as ordinary text, without the ">".
     const lines = [];
     for (let k = 0; k < lines0.length; k++) {
+      // "[BOX: Title. text …]" (one line or several, closed by "]"): a card. The words before the first ". " are its title
+      // when they are short ("Key idea. …"); a first line that ends without a period is a title by itself.
+      const bx = lines0[k].match(/^\s*\[BOX:\s*(.*)$/i);
+      if (bx) {
+        const run = [bx[1]];
+        let e = k;
+        while (!/\]\s*$/.test(run[run.length - 1]) && e + 1 < lines0.length && lines0[e + 1].trim() && e - k < 15) run.push(lines0[++e]);
+        if (/\]\s*$/.test(run[run.length - 1])) {
+          run[run.length - 1] = run[run.length - 1].replace(/\]\s*$/, '');
+          let first = run[0].trim(), rest = run.slice(1).map(x => x.trim()).filter(Boolean), title = '';
+          const tm = first.match(/^([^.:]{2,40}?)[.:]\s+(\S.*)$/);
+          if (tm && tm[1].split(/\s+/).length <= 5) { title = tm[1]; rest.unshift(tm[2]); }
+          else if (rest.length && !/[.!?:]$/.test(first) && first.split(/\s+/).length <= 6) title = first;
+          else rest.unshift(first);
+          lines.push('', '[BOX]', ...(title ? [`**${title}**`] : []), ...rest, '[/BOX]', '');
+          k = e;
+          continue;
+        }
+      }
       if (!/^\s*>/.test(lines0[k])) { lines.push(lines0[k]); continue; }
       const run = [];
       while (k < lines0.length && /^\s*>/.test(lines0[k])) { run.push(lines0[k].replace(/^\s*>\s?/, '')); k++; }
