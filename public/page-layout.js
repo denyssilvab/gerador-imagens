@@ -1210,6 +1210,7 @@
     }
     if (kind === 'numberline') {
       let ticks = null, min = NaN, max = NaN, step = 1, points = [], ineq = null, stop = '', caption = '';
+      const arrows = [];
       parts.forEach(p => {
         let m = p.match(/^(-?[\d./\s]+?)\s+to\s+(-?[\d./\s]+)$/i);
         if (m) { min = dgNum(m[1]); max = dgNum(m[2]); return; }
@@ -1217,7 +1218,9 @@
         if (!r) return;
         if (/^step$/i.test(r.label)) step = dgNum(r.rest);
         else if (/^ticks?$/i.test(r.label)) ticks = dgList(r.rest);
-        else if (/^points?$/i.test(r.label)) points = dgList(r.rest).filter(Boolean).map(x => { const q = x.match(/^([A-Za-z]{1,3})\s*=\s*(.+)$/); return q ? { name: q[1], v: q[2].trim() } : { name: '', v: x }; });
+        else if (/^points?$/i.test(r.label)) points = dgList(r.rest).filter(Boolean).map(x => { const q = x.match(/^([A-Za-z][A-Za-z ]{0,9}?)\s*=\s*(.+)$/); return q ? { name: q[1], v: q[2].trim() } : { name: '', v: x }; });
+        // "arrow: -3 to 4 = +7": an addition arrow drawn above the line, from the start to the end, with its label
+        else if (/^arrows?$/i.test(r.label)) { const q = r.rest.trim().match(/^(-?[\d./\s]+?)\s+to\s+(-?[\d./\s]+?)(?:\s*=\s*(.+))?$/i); if (q) arrows.push({ a: q[1].trim(), b: q[2].trim(), text: (q[3] || '').trim() }); }
         else if (/^(inequality|graph|solution)$/i.test(r.label)) {
           // "x < 20" / "20 > x": open circle (< >) or closed circle (≤ ≥) and a shaded ray
           const t = r.rest.trim().replace(/<=|=</g, '≤').replace(/>=|=>/g, '≥');
@@ -1235,7 +1238,7 @@
         ticks = Array.from({ length: n + 1 }, (_, k) => String(+(min + k * step).toFixed(6)));
       }
       if (ticks.length < 2 || ticks.length > 25) return null;
-      return { kind: 'numberline', ticks, points, ineq, stop, caption };
+      return { kind: 'numberline', ticks, points, ineq, stop, caption, arrows };
     }
     if (kind === 'counters' || kind === 'tokens' || kind === 'dots' || kind === 'objects') {
       const rows = parts.map(dgRow).filter(Boolean).map((r, i) => {
@@ -1387,7 +1390,8 @@
       svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${Math.ceil(yB + 42 + (stB ? 16 : 0))}" viewBox="0 0 ${W} ${Math.ceil(yB + 42 + (stB ? 16 : 0))}">${body}</svg>`;
     } else if (d.kind === 'numberline') {
       const n = d.ticks.length;
-      const x0 = 34, x1 = DG_W - 34, dx = (x1 - x0) / (n - 1), y = 44;
+      const arrs = d.arrows || [];
+      const x0 = 34, x1 = DG_W - 34, dx = (x1 - x0) / (n - 1), y = 44 + arrs.length * 26 + (arrs.some(a => a.text) ? 4 : 0);
       const nums = d.ticks.map(dgNum);
       const numeric = nums.every(isFinite);
       const posOf = v => {
@@ -1416,7 +1420,17 @@
         const x = posOf(p.v);
         if (x == null) return;
         body += `<circle cx="${x}" cy="${y}" r="6" fill="${BLUE}"/>`;
-        if (p.name) body += dgT(x, y - 14, p.name, { weight: 800, fill: BLUE });
+        // With arrows above the line, the point names go under the numbers.
+        if (p.name) body += dgT(x, arrs.length ? y + 50 : y - 14, p.name, { weight: 800, fill: BLUE });
+      });
+      arrs.forEach((ar, k) => {
+        const xa = posOf(ar.a), xb = posOf(ar.b);
+        if (xa == null || xb == null || xa === xb) return;
+        const ay = y - 22 - k * 26, dir = xb > xa ? 1 : -1;
+        body += `<line x1="${xa}" y1="${y - 6}" x2="${xa}" y2="${ay}" stroke="${BLUE}" stroke-width="1.5" stroke-dasharray="3 3"/>` +
+          `<line x1="${xa}" y1="${ay}" x2="${xb - dir * 9}" y2="${ay}" stroke="${BLUE}" stroke-width="3"/>` +
+          `<path d="M${xb} ${ay} l${-dir * 11} -6 v12 z" fill="${BLUE}"/>`;
+        if (ar.text) body += dgT((xa + xb) / 2, ay - 7, ar.text, { size: 14, weight: 800, fill: BLUE });
       });
       const xi = d.ineq && posOf(d.ineq.v);
       if (xi != null && xi !== false) {
@@ -1427,8 +1441,9 @@
         else body += d.ineq.left ? `<path d="M${x0 - 32} ${y} l14 -8 v16 z" fill="${BLUE}"/>` : `<path d="M${x1 + 32} ${y} l-14 -8 v16 z" fill="${BLUE}"/>`;
         body += `<circle cx="${xi}" cy="${y}" r="7.5" fill="${d.ineq.closed ? BLUE : '#fff'}" stroke="${BLUE}" stroke-width="3"/>`;
       }
-      if (d.caption) body += dgT(DG_W / 2, y + 56, d.caption, { weight: 700 });
-      svg = dgSvg(y + (d.caption ? 64 : 40), body);
+      if (d.caption) body += dgT(DG_W / 2, y + (arrs.length && d.points.some(p => p.name) ? 74 : 56), d.caption, { weight: 700 });
+      const under = arrs.length && d.points.some(p => p.name) ? 18 : 0;
+      svg = dgSvg(y + (d.caption ? 64 : 40) + under, body);
     } else svg = moreSvg(d);
     if (!svg) return null;
     return `<div class="lg-diagram">${svg}</div>`;
@@ -1456,6 +1471,7 @@
     if (d.kind === 'numberline') {
       return `A horizontal number line with arrows at both ends and exactly ${d.ticks.length} evenly spaced tick marks labeled, from left to right, ${d.ticks.map(q).join(', ')}.` +
         (d.points.length ? ` Solid dots at ${d.points.map(p => (p.name ? `${p.name} = ` : '') + p.v).join(', ')}, each labeled with its letter above.` : '') +
+        ((d.arrows || []).length ? ' ' + d.arrows.map(a => `A bold arrow just above the line from ${a.a} to ${a.b}, with an arrowhead at ${a.b}${a.text ? `, labeled "${a.text}"` : ''}.`).join(' ') : '') +
         (d.ineq ? ` A${d.ineq.closed ? ' solid filled' : 'n open (white inside)'} circle at ${d.ineq.v}, and a thick line from it to the ${d.ineq.left ? 'left' : 'right'}${d.stop ? `, ending at ${d.stop} with a short vertical end cap` : ', ending in an arrowhead'}.` : '') +
         (d.caption ? ` The caption "${d.caption}" below the line.` : '') + ' No other text.';
     }
@@ -1477,6 +1493,36 @@
 
   // An [IMAGE] that only describes a number line with an inequality graph or whole-number dots
   // ("number line from 0 to 30 … open circle at 20 … thick line from 0 to 20 …") → [DIAGRAM: numberline …], exact and free.
+  // An [IMAGE] of a number line with a start dot and addition arrows ("dot sits on −3 with the label "Start: −3".
+  // A bold arrow … begins at −3, points right, and ends with an arrowhead at 4. The arrow is labeled "+7"")
+  // → [DIAGRAM: numberline … | points: Start=-3 | arrow: -3 to 4 = +7], exact and free.
+  function imgArrowline(desc) {
+    const d = desc.replace(/\s+/g, ' ').replace(/[−–]/g, '-');
+    if (!/\bnumber line\b/i.test(d) || /double number line|two (?:horizontal )?number lines|coordinate|tape|thermometer|ruler|curved|jump|hop|brace|bracket|shad/i.test(d)) return null;
+    if (!/\barrowhead at\b|\bno arrow\b/i.test(d) || !/\bdots? sits?\b/i.test(d)) return null;
+    const N = '(-?\\d+(?:\\.\\d+)?)';
+    const rng = d.match(new RegExp(`number line from ${N} to ${N}`, 'i'));
+    if (!rng) return null;
+    const min = +rng[1], max = +rng[2];
+    const ev = d.match(/every (\d+(?:\.\d+)?) units?/i);
+    const step = /one tick (?:per|for each) (?:unit|integer|whole number)|tick (?:at|for) every integer|every integer tick/i.test(d) ? 1
+      : /one tick (?:per|for each) half[- ]unit|marked in halves/i.test(d) ? 0.5 : ev ? +ev[1] : NaN;
+    const n = Math.round((max - min) / step);
+    if (!(step > 0) || n < 1 || n > 24 || Math.abs(min + n * step - max) > 1e-9) return null;
+    const pts = [], arrows = [], inR = v => v >= min - 1e-9 && v <= max + 1e-9;
+    for (const m of d.matchAll(new RegExp(`dot sits (?:on|at|exactly [^.]*?, at) ${N},?(?: with the label "([^"]+)")?`, 'gi'))) {
+      const v = +m[1], lab = (m[2] || '').replace(/:.*$/, '').trim();
+      if (!inR(v)) return null;
+      pts.push((/^[A-Za-z][A-Za-z ]{0,9}$/.test(lab) ? `${lab}=` : '') + v);
+    }
+    for (const m of d.matchAll(new RegExp(`arrow[^.]*?begins at ${N}[^.]*?ends with an arrowhead at ${N}[^.]*\\.(?: The arrow is labell?ed "([^"]+)")?`, 'gi'))) {
+      const a = +m[1], b = +m[2];
+      if (!inR(a) || !inR(b) || a === b) return null;
+      arrows.push(`arrow: ${a} to ${b}${m[3] ? ` = ${m[3].replace(/\s*\([^)]*\)\s*$/, '').trim()}` : ''}`);
+    }
+    if (!pts.length || (!arrows.length && !/\bno arrow\b/i.test(d))) return null;
+    return `[DIAGRAM: ${[`numberline | ${min} to ${max} | step: ${step}`, `points: ${pts.join(', ')}`, ...arrows].join(' | ')}]`;
+  }
   function imgNumberline(desc) {
     const d = desc.replace(/\s+/g, ' ');
     if (!/\bnumber lines?\b/i.test(d) || /double number line|parallel|coordinate|tape|bar model|thermometer|ruler|arrow from|jump|hop|curved/i.test(d)) return null;
@@ -1580,7 +1626,7 @@
   }
   // "[IMAGE: Not needed]" / "[IMAGE: none]" is a placeholder, not a picture to draw: the line is dropped.
   const imgNumberlines = t => String(t || '').replace(/^\[IMAGE:\s*(?:not needed|none|no image(?: needed)?|n\/?a|omitted|nothing)\.?\s*\]\s*\n?/gim, '')
-    .replace(/^\[IMAGE:\s*(.*)\]\s*$/gim, (m, d) => imgDotplot(d) || imgNumberline(d) || imgCubes(d) || imgPyramid(d) || m);
+    .replace(/^\[IMAGE:\s*(.*)\]\s*$/gim, (m, d) => imgDotplot(d) || imgArrowline(d) || imgNumberline(d) || imgCubes(d) || imgPyramid(d) || m);
 
   function parse(text, opts = {}) {
     text = imgNumberlines(text);
