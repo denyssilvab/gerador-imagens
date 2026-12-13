@@ -1255,7 +1255,8 @@
         if (!r) return;
         if (/^step$/i.test(r.label)) step = dgNum(r.rest);
         else if (/^ticks?$/i.test(r.label)) ticks = dgList(r.rest);
-        else if (/^points?$/i.test(r.label)) points = dgList(r.rest).filter(Boolean).map(x => { const q = x.match(/^([A-Za-z][A-Za-z ]{0,9}?)\s*=\s*(.+)$/); return q ? { name: q[1], v: q[2].trim() } : { name: '', v: x }; });
+        // "P (position 0.74; label only with P)" is the same point as "P=0.74"
+        else if (/^points?$/i.test(r.label)) points = dgList(r.rest.replace(/([A-Za-z][A-Za-z ]{0,9}?)\s*\((?:at|position|value|located at)?\s*(-?[\d./]+)\b[^)]*\)/gi, '$1=$2')).filter(Boolean).map(x => { const q = x.match(/^([A-Za-z][A-Za-z ]{0,9}?)\s*=\s*(.+)$/); return q ? { name: q[1], v: q[2].trim() } : { name: '', v: x }; });
         // "arrow: -3 to 4 = +7": an addition arrow drawn above the line, from the start to the end, with its label
         else if (/^arrows?$/i.test(r.label)) { const q = r.rest.trim().match(/^(-?[\d./\s]+?)\s+to\s+(-?[\d./\s]+?)(?:\s*=\s*(.+))?$/i); if (q) arrows.push({ a: q[1].trim(), b: q[2].trim(), text: (q[3] || '').trim().replace(/(^|[\s(])-(?=\d)/g, '$1−') }); }
         else if (/^(inequality|graph|solution)$/i.test(r.label)) {
@@ -2332,7 +2333,8 @@
       while (blocks[j + 1] && blocks[j + 1].qpart && (blocks[j].keepNext || j === b)) { j++; if (blocks[j].mc) mc = true; }
       // Everything up to the next item (its matching list, a quoted claim, the task line after a figure)
       // still belongs to this one: the answer or the writing space goes after all of it.
-      while (blocks[j + 1] && /^(qpart|text|diagram|fig|table)$/.test(blocks[j + 1].kind) &&
+      // A short label inside the item ("Marcus's work:") also belongs to it.
+      while (blocks[j + 1] && /^(qpart|text|diagram|fig|table|lg-label|list|box)$/.test(blocks[j + 1].kind) &&
         !/\b(questions?|problems?|items?|exercises?)\s+\d+\s*(–|-|to|and|through)\s*\d+|^\s*directions\b/i.test((blocks[j + 1].html || '').replace(/<[^>]+>/g, ' '))) j++;
       for (let x = b; x <= j; x++) blocks[x].keepNext = true;
       const a = blocks[b].keyCopy && tryMap[blocks[b].num];
