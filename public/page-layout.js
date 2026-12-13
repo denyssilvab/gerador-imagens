@@ -1164,7 +1164,30 @@
       return `<div class="lg-tablewrap"><table class="lg-table lg-ratiotable"><tbody>${body}</tbody></table></div>`;
     }
     let svg = '';
-    if (d.kind === 'tape') {
+    // Part-whole tape: a whole row followed by plain part rows whose boxes add up to it
+    // (Whole: 10 | Biked: 4 | Left: 6) → the parts sit side by side under the whole, each labeled below.
+    const pwTape = d.kind === 'tape' && d.rows.length >= 3 && d.rows.every(r => !r.each && !r.total) &&
+      d.rows[0].n === d.rows.slice(1).reduce((s, r) => s + r.n, 0);
+    if (pwTape) {
+      const whole = d.rows[0], parts = d.rows.slice(1);
+      const labW = dgTextW(whole.label) + 12;
+      const bw = Math.min(56, (DG_W - labW - 4) / whole.n), bh = 38, y2 = 4 + bh + 14;
+      const lines = (t, w) => { if (dgTextW(t, 14) <= w) return [t]; const pm = t.match(/^(.+?)\s+(\(.*\))$/); if (pm) return [pm[1], pm[2]]; const ws = t.split(' '); let best = [t], bd = 1e9;
+        for (let k = 1; k < ws.length; k++) { const a = ws.slice(0, k).join(' '), b = ws.slice(k).join(' '), dd = Math.abs(a.length - b.length); if (dd < bd) { bd = dd; best = [a, b]; } } return best; };
+      let body = dgT(labW - 12, 4 + bh / 2 + 5, whole.label, { anchor: 'end', weight: 700 });
+      for (let k = 0; k < whole.n; k++) body += `<rect x="${labW + k * bw}" y="4" width="${bw}" height="${bh}" fill="#fff" stroke="${DG_INK}" stroke-width="1.8"/>`;
+      let x = labW, maxL = 1;
+      parts.forEach(p => {
+        const w = p.n * bw;
+        for (let k = 0; k < p.n; k++) body += `<rect x="${x + k * bw}" y="${y2}" width="${bw}" height="${bh}" fill="#fff" stroke="${DG_INK}" stroke-width="1.2"/>`;
+        body += `<rect x="${x}" y="${y2}" width="${w}" height="${bh}" fill="none" stroke="${DG_INK}" stroke-width="3"/>`;
+        const L = lines(p.label, w - 4);
+        maxL = Math.max(maxL, L.length);
+        L.forEach((t, j) => { body += dgT(x + w / 2, y2 + bh + 20 + j * 17, t, { size: 14, weight: 700 }); });
+        x += w;
+      });
+      svg = dgSvg(y2 + bh + 12 + maxL * 17, body);
+    } else if (d.kind === 'tape') {
       const totW = d.rows.some(r => r.total) ? Math.max(...d.rows.map(r => dgTextW(r.total))) + 26 : 0;
       const maxN = Math.max(...d.rows.map(r => r.n));
       // A long row label goes on two lines when one line would leave the boxes too narrow for their text.
