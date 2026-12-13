@@ -2544,6 +2544,7 @@
           const node = el(html);
           node._src = u.src || '';
           node._mark = u.mark;
+          node._kind = u.kind;
           page.appendChild(node);
           nodes.push(node);
         });
@@ -2557,6 +2558,12 @@
         if (slot) {
           const h = slot.offsetHeight, nh = h - (cur.offsetHeight - CONTENT_H) - 2;
           if (nh >= h * 0.55) { slot.style.height = nh + 'px'; slot.style.width = Math.round(slot.offsetWidth * nh / h) + 'px'; }
+        }
+        // The same for a drawn diagram (angle figure, number line…) inside an item.
+        const svg = !slot && nodes.map(n => n.querySelector('.lg-diagram > svg')).find(Boolean);
+        if (svg) {
+          const h = svg.getBoundingClientRect().height, w = svg.getBoundingClientRect().width, nh = h - (cur.offsetHeight - CONTENT_H) - 2;
+          if (h && nh >= h * 0.7) { svg.style.height = nh + 'px'; svg.style.width = Math.round(w * nh / h) + 'px'; }
         }
       }
       // An answer space at the bottom of the page that almost fits is made shorter (down to 55%)
@@ -2577,8 +2584,21 @@
         k = j + 1; continue;
       }
       if (!fits() && cur.childElementCount > nodes.length) {
-        nodes.forEach(n => n.querySelectorAll('.lg-figslot').forEach(sl => { sl.style.height = ''; sl.style.width = ''; }));
+        nodes.forEach(n => n.querySelectorAll('.lg-figslot, .lg-diagram > svg').forEach(sl => { sl.style.height = ''; sl.style.width = ''; }));
         nodes.forEach(n => n.remove());
+        // A page that holds only its title and target (an Answer Key's start) is not left alone:
+        // the item goes on here and its answer continues on the next page.
+        const kids = [...cur.children];
+        if (kids.some(c => c._kind === 'title') && kids.every(c => /^(title|subtitle|box|text)$/.test(c._kind)) && unit.length > 1 && unit.some(u => u.kind === 'q') && CONTENT_H - cur.offsetHeight > CONTENT_H * 0.3) {
+          let cut = 0;
+          for (let m = unit.length - 1; m >= 1 && !cut; m--) {
+            const a = unit[m - 1];
+            if (/^(lg-h2|lg-h3|title|subtitle|deco|lg-label)$/.test(a.kind) || !unit.slice(0, m).some(u => u.kind === 'q')) continue;
+            const part = place(cur, unit.slice(0, m));
+            if (fits()) cut = m; else part.forEach(n => n.remove());
+          }
+          if (cut) { markFirst(cur); k += cut; newPage(); continue; }
+        }
         // Flowing documents: a long chain that would leave much of this page empty is cut at a
         // safe point (never right after a heading, a picture or a lead-in line, never leaving one card alone).
         if (blocks.flowSplit && unit.length > 1 && CONTENT_H - cur.offsetHeight > CONTENT_H * 0.2) {
