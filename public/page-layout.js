@@ -1375,7 +1375,63 @@
   // Block: { kind, html, plainHtml?, keepNext?, box? , fig? }
   // opts: { type, deco, title, subtitle, lessonName } — type is the document (lesson, notes, practice,
   // exitticket, answerkey, lessonplan); deco turns on the decorative spot pictures.
+
+  // An [IMAGE] that only describes a number line with an inequality graph or whole-number dots
+  // ("number line from 0 to 30 … open circle at 20 … thick line from 0 to 20 …") → [DIAGRAM: numberline …], exact and free.
+  function imgNumberline(desc) {
+    const d = desc.replace(/\s+/g, ' ');
+    if (!/\bnumber lines?\b/i.test(d) || /double number line|parallel|coordinate|tape|bar model|thermometer|ruler|arrow from|jump|hop|curved/i.test(d)) return null;
+    const rng = d.match(/from (-?\d+(?:\.\d+)?) to (-?\d+(?:\.\d+)?)/i);
+    if (!rng) return null;
+    const min = +rng[1], max = +rng[2];
+    const labs = d.match(/labell?ed ((?:-?\d+(?:\.\d+)?,?\s*(?:and\s+)?){3,})/i);
+    let step = NaN;
+    if (labs) { const v = labs[1].split(/[,\s]+/).filter(x => /\d/.test(x)).map(Number); step = v[1] - v[0]; }
+    if (!(step > 0)) { const ev = d.match(/every (\d+(?:\.\d+)?) units?/i); step = ev ? +ev[1] : /per whole number|every whole number/i.test(d) ? 1 : NaN; }
+    const n = Math.round((max - min) / step);
+    if (!(step > 0) || n < 1 || n > 24 || Math.abs(min + n * step - max) > 1e-9) return null;
+    const one = (seg, label) => {
+      const parts = [`numberline | ${min} to ${max} | step: ${+step.toFixed(6)}`];
+      const c = seg.match(/\b(solid|filled|closed|open)\b[^.]*?\bcircle(?: \([^)]*\))? at (-?\d+(?:\.\d+)?)/i);
+      const dots = seg.match(/dots? (?:placed )?at ((?:-?\d+(?:\.\d+)?,?\s*(?:and\s+)?)+)/i);
+      if (c) {
+        const v = +c[2], closed = !/open/i.test(c[1]);
+        let left = null, stop = '';
+        const dir = seg.match(/thick[^.]*?line (?:starting at the circle at|from) -?\d+(?:\.\d+)?(?:,? and running| running)? to the (right|left)/i);
+        if (dir) left = /left/i.test(dir[1]);
+        else {
+          const ft = seg.match(/thick[^.]*?line from (-?\d+(?:\.\d+)?) to (-?\d+(?:\.\d+)?)/i);
+          if (!ft) return null;
+          const a = +ft[1], b = +ft[2], other = a === v ? b : b === v ? a : NaN;
+          if (!isFinite(other)) return null;
+          left = other < v;
+          if (/end cap|stops? at|ends? at/i.test(seg) || (other !== min && other !== max)) stop = String(other);
+        }
+        parts.push(`inequality: x ${left ? (closed ? '≤' : '<') : (closed ? '≥' : '>')} ${v}`);
+        if (stop) parts.push(`stop: ${stop}`);
+      } else if (dots) {
+        const v = dots[1].split(/[,\s]+/).filter(x => /\d/.test(x));
+        if (!v.length) return null;
+        parts.push(`points: ${v.join(', ')}`);
+      } else return null;
+      if (label) parts.push(`label: ${label}`);
+      return `[DIAGRAM: ${parts.join(' | ')}]`;
+    };
+    const cap = (d.match(/caption "([^"]+)"/i) || [])[1] || '';
+    if (/^\W*(?:math figure[^.]*\.\s*)?two (?:horizontal )?number lines/i.test(d) || /\btwo (?:horizontal )?number lines stacked/i.test(d)) {
+      const segs = d.split(/\b(?=(?:top|bottom) number line\b)/i).slice(1);
+      if (segs.length !== 2) return null;
+      const out = segs.map(sg => one(sg, (sg.match(/label "([^"]+)"/i) || [])[1] || ''));
+      return out.every(Boolean) ? out.join('\n') : null;
+    }
+    if (/\b(two|three|2|3) (?:horizontal )?number lines\b/i.test(d)) return null;
+    return one(d, cap);
+  }
+  const imgNumberlines = t => String(t || '').replace(/^\[IMAGE:\s*(.*)\]\s*$/gim, (m, d) => imgNumberline(d) || m);
+
   function parse(text, opts = {}) {
+    text = imgNumberlines(text);
+    if (opts.keyText) opts = { ...opts, keyText: imgNumberlines(opts.keyText) };
     const type = opts.type || 'lesson';
     const decoOn = opts.deco ?? type === 'lesson';
     const lookSeed = hashStr(opts.lessonName || (String(text || '').match(/\[TITLE:\s*([^\]]+)\]/i) || [])[1] || String(text || '').slice(0, 200));
