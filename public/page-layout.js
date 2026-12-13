@@ -1832,10 +1832,10 @@
       (g.type === 'text' && !Q_RE.test(g.lines[0]) && !isHeadingLine(g.lines[0]) &&
         (bareQ || g.lines.length <= 12 && g.lines.every(l => /^_{2,}\s*\S/.test(l)) ||
           g.lines.length <= 2 && /^\**\s*(misconception check|hint|remember)\b/i.test(g.lines[0]) && g.lines.every(l => l.length < 220) || g.lines.length <= 8 && g.lines.every(l => /^[-*•]\s+/.test(l)) || g.lines.length <= 3 && g.lines.every(l => l.length < 90 || /\?/.test(l) && l.length < 240))));
-    // A short statement right under an item's figure or table ("Marisol says, …") whose question
+    // A short statement right under an item (or its figure or table) ("Marisol says, …") whose question
     // follows it ("Is Marisol correct?") still belongs to the item.
     const isLead = gi => { const g = groups[gi], pv = groups[gi - 1], nx = groups[gi + 1];
-      return !!(/^(practice|exitticket|notes)$/.test(type) && g && g.type === 'text' && pv && /^(diagram|image|table)$/.test(pv.type) && g.lines.length <= 3 &&
+      return !!(/^(practice|exitticket|notes)$/.test(type) && g && g.type === 'text' && pv && /^(diagram|image|table|text)$/.test(pv.type) && g.lines.length <= 3 &&
         !Q_RE.test(g.lines[0]) && !isHeadingLine(g.lines[0]) && (nx && nx.type === 'text' && isPart(nx) && /\?/.test(nx.lines.join(' ')) ||
         // …or the statement carries the task itself ("Priya said, … Explain Priya's mistake.")
         g.lines.every(l => l.length < 400) && /(^|[.!?"”]\s+)(Explain|Is|Are|Does|Do|Did|Was|Were|Write|Find|Tell|Show|Describe|Give|Justify|Decide|Determine|Correct|Who|What|Which|How|Why)\b/.test(g.lines.join(' ')))); };
