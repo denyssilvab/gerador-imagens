@@ -1835,8 +1835,10 @@
     // A short statement right under an item's figure or table ("Marisol says, …") whose question
     // follows it ("Is Marisol correct?") still belongs to the item.
     const isLead = gi => { const g = groups[gi], pv = groups[gi - 1], nx = groups[gi + 1];
-      return !!(g && g.type === 'text' && pv && /^(diagram|image|table)$/.test(pv.type) && g.lines.length <= 3 &&
-        !Q_RE.test(g.lines[0]) && !isHeadingLine(g.lines[0]) && nx && nx.type === 'text' && isPart(nx) && /\?/.test(nx.lines.join(' '))); };
+      return !!(/^(practice|exitticket|notes)$/.test(type) && g && g.type === 'text' && pv && /^(diagram|image|table)$/.test(pv.type) && g.lines.length <= 3 &&
+        !Q_RE.test(g.lines[0]) && !isHeadingLine(g.lines[0]) && (nx && nx.type === 'text' && isPart(nx) && /\?/.test(nx.lines.join(' ')) ||
+        // …or the statement carries the task itself ("Priya said, … Explain Priya's mistake.")
+        g.lines.every(l => l.length < 400) && /(^|[.!?"”]\s+)(Explain|Is|Are|Does|Do|Did|Was|Were|Write|Find|Tell|Show|Describe|Give|Justify|Decide|Determine|Correct|Who|What|Which|How|Why)\b/.test(g.lines.join(' ')))); };
     let section = '', studentPart = true;
     const spaceHere = () => (keyCopy && type === 'practice') || (studentPart || keyCopy) && (type === 'exitticket' || (type === 'notes' && /^try it/i.test(section)));
 
