@@ -1497,6 +1497,16 @@
     }
     // A [DIAGRAM] the code cannot draw goes to the image model as a literal description.
     groups.forEach((g, k) => { if (g.type === 'diagram' && !diagramHtml(g.spec)) groups[k] = { type: 'image', desc: `Math figure, black-on-white technical drawing. ${diagramText(g.spec)}` }; });
+    // An [IMAGE] that only describes a table ("Header row: a | b … Row 1: 2 | 3 …") is drawn as a real table, exact and free.
+    groups.forEach((g, k) => {
+      if (g.type !== 'image' || !/header row:/i.test(g.desc) || !/\brow 1:/i.test(g.desc)) return;
+      const d = g.desc.replace(/\s+/g, ' ');
+      const head = d.match(/header row:\s*(.+?)\s*(?=\brow 1:)/i);
+      const rows = [...d.matchAll(/\brow \d+:\s*(.+?)\s*(?=\brow \d+:|table rendered|no other|$)/gi)].map(m => m[1].replace(/[.,;]\s*$/, ''));
+      const cells = [head && head[1], ...rows].filter(Boolean).map(r => r.split('|').map(c => c.trim()));
+      if (!head || rows.length < 1 || cells.some(c => c.length < 2 || c.length !== cells[0].length)) return;
+      groups[k] = { type: 'table', rows: [cells[0], cells[0].map(() => '---'), ...cells.slice(1)].map(c => `| ${c.join(' | ')} |`) };
+    });
 
     // Consecutive "**Step 1: ...** text" paragraphs → one steps group.
     const STEP_RE = /^\*\*\s*Step\s+(\d+)\s*[.:]?\s*(.*?)\*\*\s*(.*)$/i;
