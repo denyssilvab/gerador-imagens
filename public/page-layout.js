@@ -726,7 +726,27 @@
       const c = cOf(k);
       if ((c.x - b.x) * v.x + (c.y - b.y) * v.y < 0) v = { x: -v.x, y: -v.y };
       if (ln.right) body += square(b, u, v);
-      if (ln.text) labels += dgPlace((a.x + b.x) / 2, (a.y + b.y) / 2, v.x, v.y, ln.text, { gap: 8 });
+      if (ln.text) {
+        // The label goes where its text crosses no side of a figure: beside the middle of the segment on
+        // the inner side, else the other side, else lower or higher along the segment; else on a white halo.
+        const edges = [];
+        d.figs.forEach((f, kk) => { const ps = f.vs.map(q => SP(q, kk)); const ne = f.closed ? ps.length : ps.length - 1; for (let i = 0; i < ne; i++) edges.push([ps[i], ps[(i + 1) % ps.length]]); });
+        const w = dgTextW(ln.text) / 2 + 3;
+        const cross = (p1, p2, p3, p4) => { const o = (a1, b1, c1) => Math.sign((b1.x - a1.x) * (c1.y - a1.y) - (b1.y - a1.y) * (c1.x - a1.x)); return o(p1, p2, p3) !== o(p1, p2, p4) && o(p3, p4, p1) !== o(p3, p4, p2); };
+        const hits = (m, vv) => {
+          const px = m.x + vv.x * 8 + vv.x * w * Math.abs(vv.x), py = m.y + vv.y * 8 + vv.y * 9 * Math.abs(vv.y) + 5;
+          const L = px - w + 2, R = px + w - 2, T = py - 13, B = py + 3;
+          const rc = [{ x: L, y: T }, { x: R, y: T }, { x: R, y: B }, { x: L, y: B }];
+          return edges.some(([e1, e2]) => (e1.x > L && e1.x < R && e1.y > T && e1.y < B) || rc.some((q, i) => cross(e1, e2, q, rc[(i + 1) % 4])));
+        };
+        let best = null;
+        for (const t of [0.5, 0.35, 0.65, 0.22, 0.78]) {
+          const m = { x: b.x + (a.x - b.x) * t, y: b.y + (a.y - b.y) * t };
+          for (const vv of [v, { x: -v.x, y: -v.y }]) if (!best && !hits(m, vv)) best = { m, vv };
+        }
+        if (best) labels += dgPlace(best.m.x, best.m.y, best.vv.x, best.vv.y, ln.text, { gap: 8 });
+        else labels += dgPlace((a.x + b.x) / 2, (a.y + b.y) / 2, v.x, v.y, ln.text, { gap: 8 }).replace('<text ', '<text stroke="#fff" stroke-width="5" paint-order="stroke" ');
+      }
     });
     const findVertex = at => {
       const pt = dgPoints(at)[0];
