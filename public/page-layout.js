@@ -1731,6 +1731,16 @@
       if (body.length > 1 && /^\*\*[^*]+\*\*:?$/.test(body[0].trim())) lines.push('', '[BOX]', ...body, '[/BOX]', '');
       else lines.push(...run);
     }
+    // A figure inside a card ("> [DIAGRAM: prism | …]") cannot be drawn in the box: it goes right after the card.
+    for (let a = 0; a < lines.length; a++) {
+      if (lines[a].trim() !== '[BOX]') continue;
+      const b = lines.findIndex((l, x) => x > a && l.trim() === '[/BOX]');
+      if (b < 0) break;
+      const figs = [];
+      for (let x = b - 1; x > a; x--) if (/^\s*\[(DIAGRAM|IMAGE):.*\]\s*$/i.test(lines[x])) figs.unshift(lines.splice(x, 1)[0].trim());
+      if (figs.length) { const e = b - figs.length; lines.splice(e + 1, 0, '', ...figs.flatMap(f => [f, ''])); }
+      a = b - figs.length;
+    }
     const blocks = [];
     let i = 0, figN = 0;
     const next = () => lines[i];
