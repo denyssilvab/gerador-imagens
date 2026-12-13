@@ -234,7 +234,7 @@
   // rectangle / square / triangle / parallelogram / trapezoid / circle — by their measures
   // angles      [DIAGRAM: angles | rays: 0, 50, 180 | arcs: 0-50 = 50°, 50-180 = x°]
   // transversal [DIAGRAM: transversal | angle: 60 | labels: 1=120°, 5=x°]
-  // prism       [DIAGRAM: prism | 5 cm, 3 cm, 2 cm]      net [DIAGRAM: net | rectangular prism | 6 cm, 4 cm, 3 cm]
+  // prism       [DIAGRAM: prism | 5 cm, 3 cm, 2 cm]  (| corner: 3 cm  → the top front right corner cut off through P, Q, R)      net [DIAGRAM: net | rectangular prism | 6 cm, 4 cm, 3 cm]
   const DG_NUM = '(-?\\d+(?:\\.\\d+)?)';
   const AXIS_RE = new RegExp(`^(?:(.*?)[,\\s]+)?${DG_NUM}\\s+to\\s+${DG_NUM}(?:\\s*,?\\s*(?:by|step)\\s+(\\d+(?:\\.\\d+)?))?\\s*$`, 'i');
   const dgMinus = s => String(s).replace(/[−–]/g, '-');
@@ -406,6 +406,9 @@
           continue;
         }
         if (r && /^(unit|cube|edge)$/i.test(r.label)) { d.unit = r.rest.trim(); continue; }
+        // "corner: 3 in": a plane slices off the top front right corner through P, Q, R, each 3 in from it
+        if (r && /^(corner|corner cut|cut corner)$/i.test(r.label)) { d.corner = r.rest.trim(); continue; }
+        if (r && /^(points|names|labels)$/i.test(r.label)) { d.cnames = dgList(r.rest).filter(Boolean); continue; }
         if (r && /^(length|l)$/i.test(r.label)) d.l = r.rest.trim(); else if (r && /^(width|w)$/i.test(r.label)) d.w = r.rest.trim(); else if (r && /^(height|h)$/i.test(r.label)) d.h = r.rest.trim();
         else if (!r) { const v = dgList(p.replace(/\s+by\s+|\s*[×x]\s+/gi, ',')).filter(Boolean); if (v.length === 3) [d.l, d.w, d.h] = v; else if (v.length === 1 && kind === 'cube') d.l = d.w = d.h = v[0]; }
       }
@@ -914,6 +917,23 @@
       for (let j = 1; j < h; j++) { body += ln([x0, y0 + j * s], [x0 + L, y0 + j * s]) + ln([x0 + L, y0 + j * s], [x0 + L + dx, y0 + j * s - dy]); }
       for (let m = 1; m < w; m++) { const ox = m * cs * s, oy = m * sn * s; body += ln([x0 + ox, y0 - oy], [x0 + L + ox, y0 - oy]) + ln([x0 + L + ox, y0 - oy], [x0 + L + ox, y0 + H - oy]); }
     }
+    if (d.corner && !d.grid) {
+      // Corner cut: P on the top front edge, Q on the top edge going back, R on the front vertical edge,
+      // each the given distance from the top front right corner; the cut triangle shaded.
+      const a = dgMeasure(d.corner, NaN);
+      if (a > 0 && a < Math.min(l, w, h)) {
+        const C = [x0 + L, y0], Pp = [x0 + L - a * s, y0], Qp = [x0 + L + a * cs * s, y0 - a * sn * s], Rp = [x0 + L, y0 + a * s];
+        const [n1, n2, n3] = (d.cnames && d.cnames.length === 3) ? d.cnames : ['P', 'Q', 'R'];
+        // the cut-off pieces of the three corner edges are gone: drawn thin and dashed
+        [Pp, Qp, Rp].forEach(q => { body += `<line x1="${q[0]}" y1="${q[1]}" x2="${C[0]}" y2="${C[1]}" stroke="#fff" stroke-width="3.2"/><line x1="${q[0]}" y1="${q[1]}" x2="${C[0]}" y2="${C[1]}" stroke="${DG_INK}" stroke-width="1.2" stroke-dasharray="4 4" opacity="0.6"/>`; });
+        body += `<polygon points="${P([Pp, Qp, Rp])}" fill="${BLUE}" fill-opacity="0.35" stroke="${BLUE}" stroke-width="2" stroke-linejoin="round"/>`;
+        [[Pp, n1, 0, -10, 'middle'], [Qp, n2, -4, -11, 'end'], [Rp, n3, -9, 6, 'end']].forEach(([q, t, ox, oy, an]) => {
+          body += `<circle cx="${q[0]}" cy="${q[1]}" r="4.5" fill="${DG_INK}"/>` + dgT(q[0] + ox, q[1] + oy, t, { anchor: an, weight: 800 });
+        });
+        const lab = (p1, ox, oy, an) => dgT((p1[0] + C[0]) / 2 + ox, (p1[1] + C[1]) / 2 + oy, d.corner, { anchor: an, size: 13, fill: BLUE, weight: 700 });
+        body += lab(Pp, 0, -10, 'middle') + lab(Rp, 7, 5, 'start');
+      }
+    }
     if (d.l) body += dgT(x0 + L / 2, y0 + H + (d.unit ? 36 : 24), d.l);
     if (d.h) body += dgT(x0 - 10, y0 + H / 2 + 5, d.h, { anchor: 'end', weight: 700 });
     if (d.w) body += dgT(x0 + L + dx / 2 + 10, y0 + H - dy / 2 + 14, d.w, { anchor: 'start', weight: 700 });
@@ -1062,7 +1082,7 @@
     if (d.kind === 'transversal') return `Two parallel horizontal lines cut by a transversal at ${d.angle}°. Angle labels: ${d.labels.map(l => `position ${l.k} = "${l.text}"`).join(', ')}. No other text.`;
     if (d.kind === 'pyramid') return `A square pyramid drawn in 3-D perspective, hidden edges dashed, the apex above the center of the square base. One front base edge labeled "${d.base}".${d.slant ? ` A dashed segment from the apex to the midpoint of the front base edge, on the front face, labeled "${d.slant}" (the slant height).` : ''}${d.h ? ` A dashed vertical segment from the apex down to the center of the base, labeled "${d.h}" (the height).` : ''} No other text.`;
     if (d.kind === 'prism' && d.grid) return `A rectangular prism packed with identical small cubes: exactly ${d.grid[0]} cubes long, ${d.grid[1]} cubes wide and ${d.grid[2]} cubes high, every cube edge drawn on the visible faces.${d.unit ? ` Only one label: "${d.unit}" on one edge of one small cube.` : ''}${d.l ? ` The prism's edges are labeled length "${d.l}", width "${d.w}", height "${d.h}".` : ''} No other text.`;
-    if (d.kind === 'prism') return `A rectangular prism drawn in perspective, hidden edges dashed, labeled length "${d.l}", width "${d.w}", height "${d.h}". No other text.`;
+    if (d.kind === 'prism') return `A rectangular prism drawn in perspective, hidden edges dashed, labeled length "${d.l}", width "${d.w}", height "${d.h}".${d.corner ? ` A plane cuts off the top front right corner through three points, each ${d.corner} from that corner along the three edges that meet there; the cut triangle is shaded.` : ''} No other text.`;
     if (d.kind === 'net') return d.solid === 'pyramid' ? `The net of a square pyramid: a square base labeled "${d.base}" with four triangles, slant height "${d.slant}". No other text.`
       : d.solid === 'triprism' ? `The net of a triangular prism: three rectangles of length "${d.l}" and two triangles with base "${d.base}" and height "${d.h}". No other text.`
       : `The net of a rectangular prism (six rectangles in a cross shape) labeled "${d.l}", "${d.w}", "${d.h}". No other text.`;
