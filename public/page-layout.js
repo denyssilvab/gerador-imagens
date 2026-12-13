@@ -1428,7 +1428,10 @@
       const arrs = d.arrows || [];
       // Jumps that chain (each starts where the one before ended) share one level; any other arrow gets a level above.
       const lev = [];
-      arrs.forEach((ar, k) => { lev.push(k && dgNum(ar.a) === dgNum(arrs[k - 1].b) ? lev[k - 1] : (k ? Math.max(...lev) + 1 : 0)); });
+      // A jump that starts where the last one ended, going the same way, stays on its level; one that turns back would
+      // lie on top of it, so it goes up a level.
+      const way = ar => Math.sign(dgNum(ar.b) - dgNum(ar.a));
+      arrs.forEach((ar, k) => { lev.push(k && dgNum(ar.a) === dgNum(arrs[k - 1].b) && way(ar) === way(arrs[k - 1]) ? lev[k - 1] : (k ? Math.max(...lev) + 1 : 0)); });
       const nLev = arrs.length ? Math.max(...lev) + 1 : 0;
       const x0 = 34, x1 = DG_W - 34, dx = (x1 - x0) / (n - 1), y = 44 + nLev * 26 + (arrs.some(a => a.text) ? 4 : 0);
       const nums = d.ticks.map(dgNum);
