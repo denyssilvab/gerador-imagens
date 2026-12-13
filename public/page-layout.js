@@ -1832,6 +1832,11 @@
       (g.type === 'text' && !Q_RE.test(g.lines[0]) && !isHeadingLine(g.lines[0]) &&
         (bareQ || g.lines.length <= 12 && g.lines.every(l => /^_{2,}\s*\S/.test(l)) ||
           g.lines.length <= 2 && /^\**\s*(misconception check|hint|remember)\b/i.test(g.lines[0]) && g.lines.every(l => l.length < 220) || g.lines.length <= 8 && g.lines.every(l => /^[-*•]\s+/.test(l)) || g.lines.length <= 3 && g.lines.every(l => l.length < 90 || /\?/.test(l) && l.length < 240))));
+    // A short statement right under an item's figure or table ("Marisol says, …") whose question
+    // follows it ("Is Marisol correct?") still belongs to the item.
+    const isLead = gi => { const g = groups[gi], pv = groups[gi - 1], nx = groups[gi + 1];
+      return !!(g && g.type === 'text' && pv && /^(diagram|image|table)$/.test(pv.type) && g.lines.length <= 3 &&
+        !Q_RE.test(g.lines[0]) && !isHeadingLine(g.lines[0]) && nx && nx.type === 'text' && isPart(nx) && /\?/.test(nx.lines.join(' '))); };
     let section = '', studentPart = true;
     const spaceHere = () => (keyCopy && type === 'practice') || (studentPart || keyCopy) && (type === 'exitticket' || (type === 'notes' && /^try it/i.test(section)));
 
@@ -2060,7 +2065,7 @@
         return;
       }
       // Choices / follow-up lines of the numbered item just above.
-      if (lastQ && isPart(g) && !isHeadingLine(ls[0])) {
+      if (lastQ && (isPart(g) && !isHeadingLine(ls[0]) || isLead(gi))) {
         blocks.push({ kind: 'qpart', qpart: true, mc: isOptGroup(g), html: `<div class="lg-part">${linesHtml(ls)}</div>` });
         return;
       }
@@ -2174,7 +2179,7 @@
       for (let b = before; b < blocks.length; b++) if (blocks[b].kind !== 'page') { blocks[b].src = groupSrc(groups[gi]); if (studentPart) blocks[b].mark = mark; }
       // A part keeps the chain going when another part follows.
       const last = blocks[blocks.length - 1];
-      if (last && last.qpart && isPart(groups[gi + 1]) && lastQ) last.keepNext = true;
+      if (last && last.qpart && (isPart(groups[gi + 1]) || isLead(gi + 1)) && lastQ) last.keepNext = true;
       // A short problem right before its numbered solution steps stays on the same page as them.
       const g = groups[gi], nx = groups[gi + 1];
       if (last && blocks.length > before && g.type === 'text' && nx && (nx.type === 'steps' || nx.type === 'text' && nx.lines.length >= 2 && nx.lines.every(l => /^\d+[.)]\s/.test(l))) && !g.lines.every(l => /^\d+[.)]\s/.test(l)) && g.lines.join(' ').length <= 300) last.keepNext = true;
