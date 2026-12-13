@@ -1111,7 +1111,7 @@
       return { kind: 'doubleline', rows, hi };
     }
     if (kind === 'numberline') {
-      let ticks = null, min = NaN, max = NaN, step = 1, points = [];
+      let ticks = null, min = NaN, max = NaN, step = 1, points = [], ineq = null, stop = '', caption = '';
       parts.forEach(p => {
         let m = p.match(/^(-?[\d./\s]+?)\s+to\s+(-?[\d./\s]+)$/i);
         if (m) { min = dgNum(m[1]); max = dgNum(m[2]); return; }
@@ -1120,6 +1120,15 @@
         if (/^step$/i.test(r.label)) step = dgNum(r.rest);
         else if (/^ticks?$/i.test(r.label)) ticks = dgList(r.rest);
         else if (/^points?$/i.test(r.label)) points = dgList(r.rest).filter(Boolean).map(x => { const q = x.match(/^([A-Za-z]{1,3})\s*=\s*(.+)$/); return q ? { name: q[1], v: q[2].trim() } : { name: '', v: x }; });
+        else if (/^(inequality|graph|solution)$/i.test(r.label)) {
+          // "x < 20" / "20 > x": open circle (< >) or closed circle (≤ ≥) and a shaded ray
+          const t = r.rest.trim().replace(/<=|=</g, '≤').replace(/>=|=>/g, '≥');
+          let q = t.match(/^[A-Za-z]\w*\s*([<>≤≥])\s*(-?[\d./]+)$/), op, v;
+          if (q) { op = q[1]; v = q[2]; } else if ((q = t.match(/^(-?[\d./]+)\s*([<>≤≥])\s*[A-Za-z]\w*$/))) { op = { '<': '>', '>': '<', '≤': '≥', '≥': '≤' }[q[2]]; v = q[1]; }
+          if (op) ineq = { v, closed: /[≤≥]/.test(op), left: /[<≤]/.test(op) };
+        }
+        else if (/^stop$/i.test(r.label)) stop = r.rest.trim();
+        else if (/^(label|caption)$/i.test(r.label)) caption = r.rest.trim();
       });
       if (!ticks) {
         if (!isFinite(min) || !isFinite(max) || !(step > 0) || max <= min) return null;
@@ -1128,7 +1137,7 @@
         ticks = Array.from({ length: n + 1 }, (_, k) => String(+(min + k * step).toFixed(6)));
       }
       if (ticks.length < 2 || ticks.length > 25) return null;
-      return { kind: 'numberline', ticks, points };
+      return { kind: 'numberline', ticks, points, ineq, stop, caption };
     }
     if (kind === 'counters' || kind === 'tokens' || kind === 'dots' || kind === 'objects') {
       const rows = parts.map(dgRow).filter(Boolean).map((r, i) => {
@@ -1310,7 +1319,17 @@
         body += `<circle cx="${x}" cy="${y}" r="6" fill="${BLUE}"/>`;
         if (p.name) body += dgT(x, y - 14, p.name, { weight: 800, fill: BLUE });
       });
-      svg = dgSvg(y + 40, body);
+      const xi = d.ineq && posOf(d.ineq.v);
+      if (xi != null && xi !== false) {
+        const xs = d.stop ? posOf(d.stop) : null;
+        const xe = xs != null ? xs : d.ineq.left ? x0 - 18 : x1 + 18;
+        body += `<line x1="${xi}" y1="${y}" x2="${xe}" y2="${y}" stroke="${BLUE}" stroke-width="5"/>`;
+        if (xs != null) body += `<line x1="${xs}" y1="${y - 9}" x2="${xs}" y2="${y + 9}" stroke="${BLUE}" stroke-width="4"/>`;
+        else body += d.ineq.left ? `<path d="M${x0 - 32} ${y} l14 -8 v16 z" fill="${BLUE}"/>` : `<path d="M${x1 + 32} ${y} l-14 -8 v16 z" fill="${BLUE}"/>`;
+        body += `<circle cx="${xi}" cy="${y}" r="7.5" fill="${d.ineq.closed ? BLUE : '#fff'}" stroke="${BLUE}" stroke-width="3"/>`;
+      }
+      if (d.caption) body += dgT(DG_W / 2, y + 56, d.caption, { weight: 700 });
+      svg = dgSvg(y + (d.caption ? 64 : 40), body);
     } else svg = moreSvg(d);
     if (!svg) return null;
     return `<div class="lg-diagram">${svg}</div>`;
@@ -1337,7 +1356,9 @@
     }
     if (d.kind === 'numberline') {
       return `A horizontal number line with arrows at both ends and exactly ${d.ticks.length} evenly spaced tick marks labeled, from left to right, ${d.ticks.map(q).join(', ')}.` +
-        (d.points.length ? ` Solid dots at ${d.points.map(p => (p.name ? `${p.name} = ` : '') + p.v).join(', ')}, each labeled with its letter above.` : '') + ' No other text.';
+        (d.points.length ? ` Solid dots at ${d.points.map(p => (p.name ? `${p.name} = ` : '') + p.v).join(', ')}, each labeled with its letter above.` : '') +
+        (d.ineq ? ` A${d.ineq.closed ? ' solid filled' : 'n open (white inside)'} circle at ${d.ineq.v}, and a thick line from it to the ${d.ineq.left ? 'left' : 'right'}${d.stop ? `, ending at ${d.stop} with a short vertical end cap` : ', ending in an arrowhead'}.` : '') +
+        (d.caption ? ` The caption "${d.caption}" below the line.` : '') + ' No other text.';
     }
     if (d.kind === 'placevalue') return `A place-value chart table for ${d.nums.join(` ${d.op} `)}, decimal points lined up in one column, thin black borders. No other text.`;
     if (d.kind === 'longdiv') return `A long division layout (US style, divisor ${d.d} to the left of the division bracket, dividend ${d.chars.join('')} under it${d.blankQ ? ', quotient left empty' : ''}), digits in neat columns. No other text.`;
