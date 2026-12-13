@@ -2386,7 +2386,9 @@
       // when another item follows: after the last item, "Next steps:" and its list are the teacher's notes.
       const moreQs = k => { for (let x = k; x < blocks.length; x++) { if (blocks[x].kind === 'q') return true; if (/^lg-h[23]$/.test(blocks[x].kind) || blocks[x].keyStart) return false; } return false; };
       const ownBlock = x => /^(qpart|text|diagram|fig|table)$/.test(x.kind) ||
-        (/^(lg-label|list|box)$/.test(x.kind) && !/^\s*(next steps|scoring|teacher)/i.test((x.html || '').replace(/<[^>]+>/g, ' ')) && moreQs(blocks.indexOf(x)));
+        (/^(lg-label|list|box)$/.test(x.kind) && !/^\s*(next steps|scoring|teacher)/i.test((x.html || '').replace(/<[^>]+>/g, ' ')) &&
+          // A label that introduces a figure ("Design A:" over its drawing) belongs to the item even when it is the last one.
+          (moreQs(blocks.indexOf(x)) || (x.kind === 'lg-label' && /^(diagram|fig)$/.test((blocks[blocks.indexOf(x) + 1] || {}).kind))));
       while (blocks[j + 1] && ownBlock(blocks[j + 1]) &&
         !/\b(questions?|problems?|items?|exercises?)\s+\d+\s*(–|-|to|and|through)\s*\d+|^\s*directions\b/i.test((blocks[j + 1].html || '').replace(/<[^>]+>/g, ' '))) j++;
       for (let x = b; x <= j; x++) blocks[x].keepNext = true;
