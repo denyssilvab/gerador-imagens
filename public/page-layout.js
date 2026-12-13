@@ -218,7 +218,8 @@
     `<text x="${x}" y="${y}" text-anchor="${anchor}" font-size="${size}" font-weight="${weight}" fill="${fill}" ${DG_FONT}>${esc(dgShow(s))}</text>`;
   const dgSvg = (h, body) => `<svg xmlns="http://www.w3.org/2000/svg" width="${DG_W}" height="${Math.ceil(h)}" viewBox="0 0 ${DG_W} ${Math.ceil(h)}">${body}</svg>`;
   const dgSplit = spec => spec.split('|').map(p => p.trim());
-  const dgRow = p => { const m = p.match(/^([^:]+):\s*(.*)$/); return m ? { label: m[1].trim(), rest: m[2] } : null; };
+  // A colon between digits (6:00 p.m.) is part of the row's label, not the label's end.
+  const dgRow = p => { const m = p.match(/^((?:[^:]|(?<=\d):(?=\d\d))+):\s*(.*)$/); return m ? { label: m[1].trim(), rest: m[2] } : null; };
   const dgList = s => s.split(',').map(x => x.trim());
 
   // ── More figures: statistics, coordinate plane, geometry, solids ─────────
