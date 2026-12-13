@@ -1220,7 +1220,7 @@
         else if (/^ticks?$/i.test(r.label)) ticks = dgList(r.rest);
         else if (/^points?$/i.test(r.label)) points = dgList(r.rest).filter(Boolean).map(x => { const q = x.match(/^([A-Za-z][A-Za-z ]{0,9}?)\s*=\s*(.+)$/); return q ? { name: q[1], v: q[2].trim() } : { name: '', v: x }; });
         // "arrow: -3 to 4 = +7": an addition arrow drawn above the line, from the start to the end, with its label
-        else if (/^arrows?$/i.test(r.label)) { const q = r.rest.trim().match(/^(-?[\d./\s]+?)\s+to\s+(-?[\d./\s]+?)(?:\s*=\s*(.+))?$/i); if (q) arrows.push({ a: q[1].trim(), b: q[2].trim(), text: (q[3] || '').trim() }); }
+        else if (/^arrows?$/i.test(r.label)) { const q = r.rest.trim().match(/^(-?[\d./\s]+?)\s+to\s+(-?[\d./\s]+?)(?:\s*=\s*(.+))?$/i); if (q) arrows.push({ a: q[1].trim(), b: q[2].trim(), text: (q[3] || '').trim().replace(/(^|[\s(])-(?=\d)/g, '$1−') }); }
         else if (/^(inequality|graph|solution)$/i.test(r.label)) {
           // "x < 20" / "20 > x": open circle (< >) or closed circle (≤ ≥) and a shaded ray
           const t = r.rest.trim().replace(/<=|=</g, '≤').replace(/>=|=>/g, '≥');
@@ -1391,7 +1391,11 @@
     } else if (d.kind === 'numberline') {
       const n = d.ticks.length;
       const arrs = d.arrows || [];
-      const x0 = 34, x1 = DG_W - 34, dx = (x1 - x0) / (n - 1), y = 44 + arrs.length * 26 + (arrs.some(a => a.text) ? 4 : 0);
+      // Jumps that chain (each starts where the one before ended) share one level; any other arrow gets a level above.
+      const lev = [];
+      arrs.forEach((ar, k) => { lev.push(k && dgNum(ar.a) === dgNum(arrs[k - 1].b) ? lev[k - 1] : (k ? Math.max(...lev) + 1 : 0)); });
+      const nLev = arrs.length ? Math.max(...lev) + 1 : 0;
+      const x0 = 34, x1 = DG_W - 34, dx = (x1 - x0) / (n - 1), y = 44 + nLev * 26 + (arrs.some(a => a.text) ? 4 : 0);
       const nums = d.ticks.map(dgNum);
       const numeric = nums.every(isFinite);
       const posOf = v => {
@@ -1426,8 +1430,8 @@
       arrs.forEach((ar, k) => {
         const xa = posOf(ar.a), xb = posOf(ar.b);
         if (xa == null || xb == null || xa === xb) return;
-        const ay = y - 22 - k * 26, dir = xb > xa ? 1 : -1;
-        body += `<line x1="${xa}" y1="${y - 6}" x2="${xa}" y2="${ay}" stroke="${BLUE}" stroke-width="1.5" stroke-dasharray="3 3"/>` +
+        const ay = y - 22 - lev[k] * 26, dir = xb > xa ? 1 : -1, chained = k && lev[k] === lev[k - 1];
+        body += (chained ? '' : `<line x1="${xa}" y1="${y - 6}" x2="${xa}" y2="${ay}" stroke="${BLUE}" stroke-width="1.5" stroke-dasharray="3 3"/>`) +
           `<line x1="${xa}" y1="${ay}" x2="${xb - dir * 9}" y2="${ay}" stroke="${BLUE}" stroke-width="3"/>` +
           `<path d="M${xb} ${ay} l${-dir * 11} -6 v12 z" fill="${BLUE}"/>`;
         if (ar.text) body += dgT((xa + xb) / 2, ay - 7, ar.text, { size: 14, weight: 800, fill: BLUE });
