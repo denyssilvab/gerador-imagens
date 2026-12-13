@@ -278,8 +278,10 @@
       return d;
     }
     if (kind === 'dotplot' || kind === 'lineplot') {
-      let axis = null; const sets = [];
+      let axis = null, mean = null, arrows = false; const sets = [];
       for (const r of rows()) {
+        if (/^mean$/i.test(r.label.trim())) { mean = dgNum(r.rest.trim()); continue; }
+        if (/^arrows?$/i.test(r.label.trim())) { arrows = /^(yes|true|on|labell?ed)$/i.test(r.rest.trim()) && (/^label/i.test(r.rest.trim()) ? 'labeled' : true); continue; }
         const a = dgAxis(r.label + ', ' + r.rest, 40);
         if (!axis && a && /\bto\b/i.test(r.rest)) { axis = a; continue; }
         const vals = dgList(r.rest).filter(Boolean).map(dgNum);
@@ -290,7 +292,8 @@
       if (!axis || !sets.length || sets.length > 3 || sets.some(s => s.vals.length > 60)) return null;
       const onTick = v => v >= axis.min - 1e-9 && v <= axis.max + 1e-9 && Math.abs((v - axis.min) / axis.step - Math.round((v - axis.min) / axis.step)) < 1e-6;
       if (!sets.every(s => s.vals.every(onTick))) return null;
-      return { kind: 'dotplot', axis, sets };
+      const m = isFinite(mean) && sets.length === 1 && mean >= axis.min && mean <= axis.max ? mean : null;
+      return { kind: 'dotplot', axis, sets, mean: m, arrows: m != null && arrows, arrowLabels: m != null && arrows === 'labeled' };
     }
     if (kind === 'histogram') {
       const d = { kind: 'histogram' };
@@ -596,8 +599,25 @@
     const ev = dx < 26 ? 2 : 1;
     const shared = d.sets.length > 1;
     let body = '', y = 0;
+    // Mean marked with a dashed line; "arrows" draws the distance from the mean to each value (MAD).
+    const xOf = v => x0 + (v - d.axis.min) / d.axis.step * dx;
+    const dist = d.mean == null ? [] : [...new Set(d.sets[0].vals)].filter(v => Math.abs(v - d.mean) > 1e-9);
+    const side = sg => dist.filter(v => Math.sign(v - d.mean) === sg).sort((a, b) => Math.abs(a - d.mean) - Math.abs(b - d.mean));
+    const lv = d.arrowLabels ? 22 : 15;
+    const levels = d.arrows ? Math.max(side(1).length, side(-1).length) : 0;
+    if (d.mean != null) y = 22 + levels * lv;
     d.sets.forEach((s, si) => {
       const top = y + 10, lineY = top + maxC * gap + 8;
+      if (d.mean != null && si === 0) {
+        const xm = xOf(d.mean), yTop = 16;
+        body += `<line x1="${xm}" y1="${yTop}" x2="${xm}" y2="${lineY}" stroke="${BLUE}" stroke-width="1.8" stroke-dasharray="6 4"/>`;
+        body += dgT(xm, 12, `mean = ${dgFmt(d.mean)}`, { weight: 700, fill: BLUE, size: 14 });
+        if (d.arrows) [1, -1].forEach(sg => side(sg).forEach((v, k) => {
+          const ya = top - 4 - k * lv, xv = xOf(v);
+          body += `<line x1="${xm}" y1="${ya}" x2="${xv - sg * 6}" y2="${ya}" stroke="${BLUE}" stroke-width="1.6"/><path d="M${xv} ${ya} l${-sg * 8} -4.5 v9 z" fill="${BLUE}"/>`;
+          if (d.arrowLabels) body += dgT((xm + xv) / 2, ya - 5, dgFmt(Math.abs(v - d.mean)), { weight: 700, fill: BLUE, size: 13 });
+        }));
+      }
       Object.entries(counts[si]).forEach(([k, c]) => { for (let j = 0; j < c; j++) body += `<circle cx="${x0 + k * dx}" cy="${lineY - 4 - r - j * gap}" r="${r}" fill="${DG_INK}"/>`; });
       if (s.label) body += dgT(labW, lineY - 10, s.label, { anchor: 'end', weight: 700 });
       body += `<line x1="${x0 - 14}" y1="${lineY}" x2="${x1 + 14}" y2="${lineY}" stroke="${DG_INK}" stroke-width="1.8"/>`;
@@ -1530,9 +1550,32 @@
     if (!base || q.length !== [base, slant, h].filter(Boolean).length) return null;
     return `[DIAGRAM: pyramid | base: ${base}${slant ? ` | slant height: ${slant}` : ''}${h ? ` | height: ${h}` : ''}]`;
   }
+  // An [IMAGE] of a dot plot ("one at 5, two stacked vertically at 10 …", optional dashed mean line and arrows)
+  // → [DIAGRAM: dotplot …], so every dot sits exactly on its tick.
+  function imgDotplot(desc) {
+    const d = desc.replace(/\s+/g, ' ');
+    if (!/dot plot|line plot/i.test(d) || /two dot plots|histogram|box plot|box-and-whisker|\bbars?\b/i.test(d)) return null;
+    const rng = d.match(/from (-?\d+(?:\.\d+)?) to (-?\d+(?:\.\d+)?)/i);
+    if (!rng) return null;
+    const min = +rng[1], max = +rng[2];
+    let step = /one tick per unit|every whole number|per whole number|tick (?:mark )?at every (?:whole )?(?:number|unit)/i.test(d) ? 1 : NaN;
+    const ev = d.match(/(?:ticks?|tick marks?) every (\d+(?:\.\d+)?)/i); if (ev) step = +ev[1];
+    if (!(step > 0)) return null;
+    const W = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+    const vals = [];
+    for (const m of d.matchAll(/(?<!stack of |of the |the )\b(one|two|three|four|five|six|seven|eight|nine|ten|\d+)(?: dots?)?(?: stacked(?: vertically)?)? (?:at|above) (-?\d+(?:\.\d+)?)\b/gi)) {
+      const c = W[m[1].toLowerCase()] || +m[1];
+      for (let i = 0; i < c; i++) vals.push(+m[2]);
+    }
+    const ex = d.match(/exactly (\d+)(?: \([a-z]+\))? (?:solid |black |solid black )*dots/i);
+    if (!vals.length || (ex && +ex[1] !== vals.length) || vals.some(v => v < min || v > max)) return null;
+    const lab = (d.match(/axis label "([^"]+)"/i) || d.match(/labell?ed "([^"]+)" (?:below|under)/i) || [])[1] || 'Value';
+    const mean = (d.match(/mean = (-?\d+(?:\.\d+)?)/i) || [])[1];
+    return `[DIAGRAM: dotplot | ${lab.replace(/[|:]/g, ' ')}: ${min} to ${max} by ${step} | data: ${vals.join(', ')}${mean ? ` | mean: ${mean}` : ''}${mean && /arrow/i.test(d) ? (/arrow[^.]*labell?ed "\d/i.test(d) ? ' | arrows: labeled' : ' | arrows: yes') : ''}]`;
+  }
   // "[IMAGE: Not needed]" / "[IMAGE: none]" is a placeholder, not a picture to draw: the line is dropped.
   const imgNumberlines = t => String(t || '').replace(/^\[IMAGE:\s*(?:not needed|none|no image(?: needed)?|n\/?a|omitted|nothing)\.?\s*\]\s*\n?/gim, '')
-    .replace(/^\[IMAGE:\s*(.*)\]\s*$/gim, (m, d) => imgNumberline(d) || imgCubes(d) || imgPyramid(d) || m);
+    .replace(/^\[IMAGE:\s*(.*)\]\s*$/gim, (m, d) => imgDotplot(d) || imgNumberline(d) || imgCubes(d) || imgPyramid(d) || m);
 
   function parse(text, opts = {}) {
     text = imgNumberlines(text);
