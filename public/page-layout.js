@@ -2004,7 +2004,7 @@
     let section = '', studentPart = true;
     const spaceHere = () => (keyCopy && type === 'practice') || (studentPart || keyCopy) && (type === 'exitticket' || (type === 'notes' && /^try it/i.test(section)));
 
-    let targetDone = false, titleSeen = false, afterTitle = false, lastQ = null;
+    let targetDone = false, titleSeen = false, afterTitle = false, lastQ = null, holdQ = null;
     const groupSrc = g => g.type === 'text' || g.type === 'steps' ? g.lines.join('\n') : g.type === 'tryit' ? `${g.head}\n${g.lines.join('\n')}` : g.type === 'table' ? g.rows.join('\n')
       : g.type === 'image' ? `[IMAGE: ${g.desc}]` : g.type === 'diagram' ? `[DIAGRAM: ${g.spec}]` : g.type === 'title' ? `[TITLE: ${g.text}]` : g.type === 'subtitle' ? `[SUBTITLE: ${g.text}]`
       : g.type === 'h2' ? `[[SECTION]] ${g.text}` : g.type === 'h3' ? `[[SUB]] ${g.text}` : g.type === 'box' || g.type === 'vocab' ? g.lines.join('\n') : '';
@@ -2248,11 +2248,15 @@
       // Under item 1 the list could be the items themselves: it belongs to item 1 only when the next
       // numbered item after it is 2 (not ls.length + 1).
       const nextNum = () => { for (let x = gi + 1; x < groups.length; x++) { const l0 = (groups[x].lines || [])[0]; const m = l0 && strip(l0).match(Q_RE); if (m) return +m[1]; } return 0; };
-      if (lastQ && (lastQ.num > 1 || (nextNum() === lastQ.num + 1 && nextNum() !== ls.length + 1)) && ls.length >= 2 && ls.every((l, i) => +(l.match(Q_RE) || [])[1] === i + 1) &&
+      // An instruction line may stand between the item and its list ("Match each job (1, 2, 3) with …").
+      const ownQ = lastQ || (holdQ && holdQ.gi === gi - 1 ? holdQ.q : null);
+      if (ownQ && (ownQ.num > 1 || (nextNum() === ownQ.num + 1 && nextNum() !== ls.length + 1)) && ls.length >= 2 && ls.every((l, i) => +(l.match(Q_RE) || [])[1] === i + 1) &&
           gi > 0 && groups[gi - 1].type !== 'page') { // short lines ("1) at least 40 minutes") are not headings here
         blocks.push({ kind: 'qpart', qpart: true, html: `<div class="lg-part">${linesHtml(ls)}</div>` });
+        lastQ = ownQ;
         return;
       }
+      holdQ = lastQ && !Q_RE.test(ls[0]) ? { q: lastQ, gi } : null;
       lastQ = null; bareQ = false;
       // Numbered items: one block per item, its number kept.
       const allNum = ls.every(l => Q_RE.test(l));
