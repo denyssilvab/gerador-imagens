@@ -590,7 +590,7 @@
       body += pg.closed ? `<polygon points="${pg.pts.map(P).join(' ')}" fill="${BLUE}" fill-opacity="0.12" stroke="${BLUE}" stroke-width="2.2" stroke-linejoin="round"/>`
         : `<polyline points="${pg.pts.map(P).join(' ')}" fill="none" stroke="${BLUE}" stroke-width="2.2"/>`;
     });
-    if (d.line && d.points.length > 1) body += `<polyline points="${[...d.points].sort((a, b) => a.x - b.x).map(P).join(' ')}" fill="none" stroke="${BLUE}" stroke-width="2"/>`;
+    if (d.line && d.points.length > 1) body += `<polyline points="${(new Set(d.points.map(q => q.x)).size < d.points.length ? [...d.points] : [...d.points].sort((a, b) => a.x - b.x)).map(P).join(' ')}" fill="none" stroke="${BLUE}" stroke-width="2"/>`;
     if (d.trend) body += `<line x1="${ax.sx(d.trend[0].x)}" y1="${ax.sy(d.trend[0].y)}" x2="${ax.sx(d.trend[1].x)}" y2="${ax.sy(d.trend[1].y)}" stroke="${BLUE}" stroke-width="2.2"/>`;
     const lp = [...d.points].sort((a, b) => a.x - b.x);
     const rising = d.line && lp.length > 1 && lp.every((q, i) => !i || q.y > lp[i - 1].y && q.x > lp[i - 1].x);
