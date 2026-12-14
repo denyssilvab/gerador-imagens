@@ -1777,6 +1777,15 @@
       // "[BOX: Title. text …]" (one line or several, closed by "]"): a card. The words before the first ". " are its title
       // when they are short ("Key idea. …"); a first line that ends without a period is a title by itself.
       const bx = lines0[k].match(/^\s*\[BOX:\s*(.*)$/i);
+      // "[BOX: Title]" on its own line, the body below, closed by "[END BOX]" (or "[/BOX]"): a card with that
+      // title (the closing marker was printed as text, and the body sat outside the card).
+      const bt = bx && bx[1].match(/^([^\]]{1,80})\]\s*$/);
+      const endAt = bt ? lines0.findIndex((l, x) => x > k && x - k <= 40 && /^\s*\[(END\s*BOX|\/BOX)\]\s*$/i.test(l)) : -1;
+      if (bt && endAt > k && !lines0.slice(k + 1, endAt).some(l => /^\s*\[BOX\b/i.test(l))) {
+        lines.push('', '[BOX]', `**${bt[1].trim()}**`, ...lines0.slice(k + 1, endAt), '[/BOX]', '');
+        k = endAt;
+        continue;
+      }
       if (bx) {
         const run = [bx[1]];
         let e = k;
