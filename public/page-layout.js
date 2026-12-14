@@ -750,6 +750,9 @@
       for (let y = Math.ceil(b.y0); y <= Math.floor(b.y1); y++) { const a = SP({ x: b.x0, y }, k), c = SP({ x: b.x1, y }, k); body += `<line x1="${a.x}" y1="${a.y}" x2="${c.x}" y2="${c.y}" stroke="#cbd5e1" stroke-width="1"/>`; }
     });
     let labels = '';
+    const sidePlaced = [];
+    const over = (p, q) => p.x0 < q.x1 && p.x1 > q.x0 && p.y0 < q.y1 && p.y1 > q.y0;
+    const hitAny = (bx, skip) => sidePlaced.some(q => q !== skip && over(bx, q.box));
     d.figs.forEach((f, k) => {
       const pts = f.vs.map(v => SP(v, k));
       body += f.closed ? `<polygon points="${pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}" fill="${BLUE}" fill-opacity="${d.grid ? 0.1 : 0.08}" stroke="${DG_INK}" stroke-width="2.2" stroke-linejoin="round"/>`
@@ -766,7 +769,23 @@
         const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
         let nx = sign * (b.y - a.y) / len, ny = -sign * (b.x - a.x) / len;
         if (!f.closed) { if (ny > 0) { nx = -nx; ny = -ny; } }
-        labels += dgPlace((a.x + b.x) / 2, (a.y + b.y) / 2, nx, ny, t);
+        // Two short sides meeting at an inside corner (the stem of a T) would print their lengths on top of
+        // each other: a label that overlaps one already placed slides along its side, away from the clash;
+        // when it has no room to slide, the label in its way slides instead.
+        const w = dgTextW(t) / 2 + 3;
+        const boxAt = f2 => { const mx = a.x + (b.x - a.x) * f2, my = a.y + (b.y - a.y) * f2; const px = mx + nx * 10 + nx * w * Math.abs(nx), py = my + ny * 10 + ny * 9 * Math.abs(ny); return { f2, x0: px - w - 2, x1: px + w + 2, y0: py - 9, y1: py + 12 }; };
+        const lab = { cands: [0.5, 0.3, 0.7, 0.15, 0.85].map(boxAt), a, b, nx, ny, t };
+        lab.box = lab.cands.find(bx => !hitAny(bx, null)) || null;
+        if (!lab.box) {
+          const want = lab.cands[0];
+          for (const q of sidePlaced.filter(q => over(q.box, want))) {
+            if (sidePlaced.some(r => r !== q && over(r.box, want))) continue;
+            const alt = q.cands.find(c => !over(c, want) && !hitAny(c, q));
+            if (alt) { q.box = alt; lab.box = want; break; }
+          }
+        }
+        if (!lab.box) lab.box = lab.cands[0];
+        sidePlaced.push(lab);
       }
       f.vs.forEach((v, i) => {
         if (!v.name) return;
@@ -775,6 +794,7 @@
       });
       if (f.name) labels += dgT(X0 + (boxes[k].x0 + tr[k] + (boxes[k].x1 - boxes[k].x0) / 2) * s, Y0 + 50, f.name, { weight: 800 });
     });
+    sidePlaced.forEach(q => { labels += dgPlace(q.a.x + (q.b.x - q.a.x) * q.box.f2, q.a.y + (q.b.y - q.a.y) * q.box.f2, q.nx, q.ny, q.t); });
     const cOf = k => { const pts = d.figs[k].vs.map(v => SP(v, k)); return { x: pts.reduce((a, p) => a + p.x, 0) / pts.length, y: pts.reduce((a, p) => a + p.y, 0) / pts.length }; };
     const square = (p, u, v, sz = 11) => `<path d="M${p.x + u.x * sz} ${p.y + u.y * sz} L${p.x + (u.x + v.x) * sz} ${p.y + (u.y + v.y) * sz} L${p.x + v.x * sz} ${p.y + v.y * sz}" fill="none" stroke="${DG_INK}" stroke-width="1.5"/>`;
     const unit = (a, b) => { const l = Math.hypot(b.x - a.x, b.y - a.y) || 1; return { x: (b.x - a.x) / l, y: (b.y - a.y) / l }; };
