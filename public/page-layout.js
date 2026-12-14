@@ -1859,6 +1859,20 @@
     const mean = (d.match(/mean = (-?\d+(?:\.\d+)?)/i) || [])[1];
     return `[DIAGRAM: dotplot | ${lab.replace(/[|:]/g, ' ')}: ${min} to ${max} by ${step} | data: ${vals.join(', ')}${mean ? ` | mean: ${mean}` : ''}${mean && /arrow/i.test(d) ? (/arrow[^.]*labell?ed "\d/i.test(d) ? ' | arrows: labeled' : ' | arrows: yes') : ''}]`;
   }
+  // An [IMAGE] that only describes a table ("Header row: a | b … Row 1: 2 | 3 …") → markdown rows, plus the title
+  // it names ("Table title above the table: "…""). "(blank corner cell)" is an empty cell. Null if it is not a table.
+  function imgTable(desc) {
+    let d = String(desc || '').replace(/\s+/g, ' ');
+    if (!/header row:/i.test(d) || !/\brow 1:/i.test(d)) return null;
+    let title = '';
+    d = d.replace(/[.,;]?\s*(?:the\s+)?(?:table\s+)?title(?:\s+(?:above|over|on top of)\s+the\s+table)?:\s*["“]?([^"”\]]+?)["”]?\s*\.?\s*$/i, (_, x) => { title = x.trim(); return ''; });
+    const head = d.match(/header row:\s*(.+?)\s*(?=\brow 1:)/i);
+    const rows = [...d.matchAll(/\brow \d+:\s*(.+?)\s*(?=\brow \d+:|table rendered|no other|$)/gi)].map(m => m[1].replace(/[.,;]?\s+[A-Z][^|]*\b(grid ?lines?|contrast|typography|black|white|borders?|fonts?|styling)\b[^|]*$/, '').replace(/[.,;]\s*$/, ''));
+    const blank = c => /^\(?\s*(blank|empty)(\s+(corner|top[- ]left))?(\s+cell)?\s*\)?$/i.test(c) ? '' : c;
+    const cells = [head && head[1].replace(/[.,;]\s*$/, ''), ...rows].filter(Boolean).map(r => r.split('|').map(c => blank(c.trim())));
+    if (!head || rows.length < 1 || cells.some(c => c.length < 2 || c.length !== cells[0].length)) return null;
+    return { title, rows: [cells[0], cells[0].map(() => '---'), ...cells.slice(1)].map(c => `| ${c.join(' | ')} |`) };
+  }
   // "[IMAGE: Not needed]" / "[IMAGE: none]" is a placeholder, not a picture to draw: the line is dropped.
   const imgNumberlines = t => String(t || '').replace(/^\[IMAGE:\s*(?:not needed|none|no image(?: needed)?|n\/?a|omitted|nothing)\.?\s*\]\s*\n?/gim, '')
     .replace(/^\[IMAGE:\s*(.*)\]\s*$/gim, (m, d) => imgDotplot(d) || imgFactFamily(d) || imgArrowline(d) || imgNumberline(d) || imgCubes(d) || imgPyramid(d) || imgBoxDiag(d) || m);
@@ -2073,15 +2087,13 @@
     // A [DIAGRAM] the code cannot draw goes to the image model as a literal description.
     groups.forEach((g, k) => { if (g.type === 'diagram' && !diagramHtml(g.spec)) groups[k] = { type: 'image', desc: `Math figure, black-on-white technical drawing. ${diagramText(g.spec)}` }; });
     // An [IMAGE] that only describes a table ("Header row: a | b … Row 1: 2 | 3 …") is drawn as a real table, exact and free.
-    groups.forEach((g, k) => {
-      if (g.type !== 'image' || !/header row:/i.test(g.desc) || !/\brow 1:/i.test(g.desc)) return;
-      const d = g.desc.replace(/\s+/g, ' ');
-      const head = d.match(/header row:\s*(.+?)\s*(?=\brow 1:)/i);
-      const rows = [...d.matchAll(/\brow \d+:\s*(.+?)\s*(?=\brow \d+:|table rendered|no other|$)/gi)].map(m => m[1].replace(/[.,;]?\s+[A-Z][^|]*\b(grid ?lines?|contrast|typography|black|white|borders?|fonts?|styling)\b[^|]*$/, '').replace(/[.,;]\s*$/, ''));
-      const cells = [head && head[1].replace(/[.,;]\s*$/, ''), ...rows].filter(Boolean).map(r => r.split('|').map(c => c.trim()));
-      if (!head || rows.length < 1 || cells.some(c => c.length < 2 || c.length !== cells[0].length)) return;
-      groups[k] = { type: 'table', rows: [cells[0], cells[0].map(() => '---'), ...cells.slice(1)].map(c => `| ${c.join(' | ')} |`) };
-    });
+    for (let k = groups.length - 1; k >= 0; k--) {
+      const g = groups[k];
+      if (g.type !== 'image') continue;
+      const t = imgTable(g.desc);
+      if (!t) continue;
+      groups.splice(k, 1, ...(t.title ? [{ type: 'text', lines: [`**${t.title}**`] }] : []), { type: 'table', rows: t.rows });
+    }
 
     // Consecutive "**Step 1: ...** text" paragraphs → one steps group.
     const STEP_RE = /^\*\*\s*Step\s+(\d+)\s*[.:]?\s*(.*?)\*\*\s*(.*)$/i;
@@ -2272,6 +2284,9 @@
         // A figure the code can draw (a number line with the answer points) stays in the answer; others are dropped.
         const dg = l.match(/^\[DIAGRAM:\s*(.*)\]$/i);
         if (dg && cur && diagramHtml(dg[1])) { map[cur].push(l); continue; }
+        // A table described as an [IMAGE] stays in the answer as a real table.
+        const ti = cur && l.match(/^\[IMAGE:\s*(.*)\]$/i), tt = ti && imgTable(ti[1]);
+        if (tt) { if (tt.title) map[cur].push(`**${tt.title}**`); map[cur].push(...tt.rows); continue; }
         if (!l || /^--\s*PAGE/i.test(l) || /^\[(TITLE|SUBTITLE|IMAGE|DIAGRAM)\b/i.test(l) || /^\[\[/.test(l)) continue;
         // "6." alone on its line (its answers a), b), c) below) also opens item 6.
         const m = l.match(/^\**(\d+)[.)]\**(?:\s+(.*))?$/);
