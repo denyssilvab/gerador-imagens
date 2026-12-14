@@ -115,6 +115,10 @@
 .lg-rules{height:128px;background:repeating-linear-gradient(to bottom,transparent 0,transparent 31px,#cbd5e1 31px,#cbd5e1 32px)}
 .lg-diagram{text-align:center;margin:4px 0}
 .lg-diagram svg{display:inline-block}
+.lg-dgpair{display:flex;gap:18px;justify-content:center;margin:4px 0}
+.lg-dgcell{flex:1 1 0;min-width:0}
+.lg-dglab{font-weight:700;margin-bottom:2px}
+.lg-dgsvg svg{display:block;width:100%;height:auto}
 .lg-ld{border-collapse:collapse;display:inline-table;margin:4px auto;font-size:17px;font-variant-numeric:tabular-nums;line-height:1.38}
 .lg-ld td{width:15px;min-width:15px;padding:0 1.5px;text-align:center;position:relative;white-space:nowrap}
 .lg-ld td.lg-ld-pt{width:5px;min-width:5px;padding:0}
@@ -2219,6 +2223,10 @@
         // …and with the short lines right after it that read from it (a list, a sentence or two).
         const nx = groups[gi + 1];
         const follows = !lastQ && nx && nx.type === 'text' && !isHeadingLine(nx.lines[0]) && !Q_RE.test(nx.lines[0]) && nx.lines.length <= 4;
+        if (g.type === 'diagram' && g.pair) {
+          const cells = g.pair.map(([lab, sp]) => { const h = diagramHtml(sp); return h ? `<div class="lg-dgcell"><div class="lg-dglab">${inline(lab)}</div>${h.replace('class="lg-diagram"', 'class="lg-dgsvg"')}</div>` : ''; });
+          if (cells.every(Boolean)) { pushFig({ kind: 'diagram', html: `<div class="lg-dgpair">${cells.join('')}</div>`, qpart: !!lastQ, keepNext: follows || undefined }); return; }
+        }
         if (g.type === 'diagram') { pushFig({ kind: 'diagram', html: diagramHtml(g.spec), qpart: !!lastQ, keepNext: follows || undefined }); return; }
         const fn = g.orig && g.orig.figN != null ? g.orig.figN : figN++;
         g.figN = fn;
@@ -2366,6 +2374,16 @@
     };
     // The text's own page number (--PAGE N--) of each block: other documents cite those numbers,
     // and pageMarks() turns them into the printed page numbers.
+    // Two graphs one after the other, each under a short label of its own ("Kai:" [graph] "Zoe:" [graph]),
+    // are compared: they are drawn side by side, each at half width, so they never land on two pages.
+    const labTxt = x => x && (x.type === 'text' && x.lines.length === 1 ? x.lines[0] : x.type === 'h3' ? x.text : null);
+    const lab1 = x => { const t = labTxt(x); return t != null && /^[^.?!=]{1,30}:?$/.test(strip(t).trim()) && strip(t).trim().split(/\s+/).length <= 4; };
+    const graph1 = x => x && x.type === 'diagram' && /^\s*graph\b/i.test(x.spec);
+    for (let gi = 0; gi + 3 < groups.length; gi++) {
+      if (lab1(groups[gi]) && graph1(groups[gi + 1]) && lab1(groups[gi + 2]) && graph1(groups[gi + 3])) {
+        groups.splice(gi, 4, { ...groups[gi + 1], pair: [[labTxt(groups[gi]), groups[gi + 1].spec], [labTxt(groups[gi + 2]), groups[gi + 3].spec]] });
+      }
+    }
     let mark = 1;
     for (let gi = 0; gi < groups.length; gi++) {
       const before = blocks.length;
