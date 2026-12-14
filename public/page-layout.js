@@ -413,6 +413,14 @@
         // "corner: 3 in": a plane slices off the top front right corner through P, Q, R, each 3 in from it
         if (r && /^(corner|corner cut|cut corner)$/i.test(r.label)) { d.corner = r.rest.trim(); continue; }
         if (r && /^(points|names|labels)$/i.test(r.label)) { d.cnames = dgList(r.rest).filter(Boolean); continue; }
+        // A box with its diagonals: "corners: P, Q, R, S, P', Q', R', S'" (bottom front left, front right, back right,
+        // back left, then the top corners above them), "face diagonal: d" (P to R), "space diagonal: s" (P to R'),
+        // "shade: face, space" (triangle PQR hatched, triangle PRR' dotted), "legend: Triangle 1: …; Triangle 2: …"
+        if (r && /^corners$/i.test(r.label)) { const v = dgList(r.rest).filter(Boolean); if (v.length === 8) d.vn = v; continue; }
+        if (r && /^face diagonal$/i.test(r.label)) { d.fd = r.rest.trim(); continue; }
+        if (r && /^space diagonal$/i.test(r.label)) { d.sd = r.rest.trim(); continue; }
+        if (r && /^shade$/i.test(r.label)) { d.shade = r.rest.toLowerCase(); continue; }
+        if (r && /^legend$/i.test(r.label)) { d.legend = r.rest.split(';').map(x => x.trim()).filter(Boolean).slice(0, 2); continue; }
         if (r && /^(length|l)$/i.test(r.label)) d.l = r.rest.trim(); else if (r && /^(width|w)$/i.test(r.label)) d.w = r.rest.trim(); else if (r && /^(height|h)$/i.test(r.label)) d.h = r.rest.trim();
         else if (!r) { const v = dgList(p.replace(/\s+by\s+|\s*[×x]\s+/gi, ',')).filter(Boolean); if (v.length === 3) [d.l, d.w, d.h] = v; else if (v.length === 1 && kind === 'cube') d.l = d.w = d.h = v[0]; }
       }
@@ -943,11 +951,17 @@
   }
 
   function prismSvg(d) {
-    const [l, w, h] = d.grid || [dgMeasure(d.l, 5), dgMeasure(d.w, 3), dgMeasure(d.h, 2)];
-    const k = 0.55, cs = Math.cos(Math.PI / 6) * k, sn = Math.sin(Math.PI / 6) * k;
+    let [l, w, h] = d.grid || [dgMeasure(d.l, 5), dgMeasure(d.w, 3), dgMeasure(d.h, 2)];
+    const diag = !d.grid && !d.corner && (d.fd || d.sd);
+    if (diag) {
+      // a box drawn for its diagonals is a sketch: no edge so short that the triangles inside it get lost
+      const m = Math.max(l, w, h);
+      l = Math.max(l, 0.75 * m); h = Math.max(h, 0.55 * m); w = Math.min(Math.max(w, 0.45 * m), 0.7 * Math.max(l, h));
+    }
+    const k = diag ? 0.95 : 0.55, cs = Math.cos(Math.PI / 6) * k, sn = Math.sin(Math.PI / 6) * k;
     const s = Math.min((DG_W - 160) / (l + w * cs), 210 / (h + w * sn), 60);
     const dx = w * cs * s, dy = w * sn * s, L = l * s, H = h * s;
-    const x0 = (DG_W - L - dx) / 2, y0 = 14 + dy;
+    const x0 = (DG_W - L - dx) / 2, y0 = 14 + dy + (diag && d.vn ? 10 : 0);
     const F = [[x0, y0], [x0 + L, y0], [x0 + L, y0 + H], [x0, y0 + H]];
     const P = pts => pts.map(p => p.join(',')).join(' ');
     let body = '';
@@ -979,8 +993,46 @@
         body += lab(Pp, 0, -10, 'middle') + lab(Rp, 7, 5, 'start');
       }
     }
+    let legendH = 0;
+    if (diag) {
+      // corners: bottom P (front left), Q (front right), R (back right), S (back left); tops P', Q', R', S' above them
+      const Pb = [x0, y0 + H], Qb = [x0 + L, y0 + H], Rb = [x0 + L + dx, y0 + H - dy], Sb = [x0 + dx, y0 + H - dy];
+      const up = p => [p[0], p[1] - H];
+      const Rt = up(Rb), sh = d.shade || '';
+      const face = /face|1|both|all/.test(sh), space = /space|2|both|all/.test(sh);
+      body += `<defs><pattern id="dgHatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" stroke="${DG_INK}" stroke-width="1" opacity="0.55"/></pattern><pattern id="dgDots" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1" fill="${DG_INK}" opacity="0.6"/></pattern></defs>`;
+      if (face) body += `<polygon points="${P([Pb, Qb, Rb])}" fill="url(#dgHatch)" stroke="none"/>`;
+      if (space) body += `<polygon points="${P([Pb, Rb, Rt])}" fill="url(#dgDots)" stroke="none"/>`;
+      const thick = (a, b) => `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${DG_INK}" stroke-width="3" stroke-linecap="round"/>`;
+      const sq = (c, a, b) => {
+        const u = (p) => { const vx = p[0] - c[0], vy = p[1] - c[1], n = Math.hypot(vx, vy); return [vx / n * 10, vy / n * 10]; };
+        const [ax, ay] = u(a), [bx, by] = u(b);
+        return `<polyline points="${c[0] + ax},${c[1] + ay} ${c[0] + ax + bx},${c[1] + ay + by} ${c[0] + bx},${c[1] + by}" fill="none" stroke="${DG_INK}" stroke-width="1.4"/>`;
+      };
+      if (d.fd || face || space) body += thick(Pb, Rb);
+      if (d.sd || space) body += thick(Pb, Rt);
+      if (face) body += sq(Qb, Pb, Rb);
+      if (space || d.sd) body += sq(Rb, Pb, Rt);
+      const lbl = v => v && !/^(yes|true|on)$/i.test(v) ? v : '';
+      const fl = lbl(d.fd), sl = lbl(d.sd);
+      if (fl) body += dgT(Pb[0] + (Rb[0] - Pb[0]) * 0.62, Pb[1] + (Rb[1] - Pb[1]) * 0.62 + 17, fl, { weight: 800 });
+      if (sl) body += dgT((Pb[0] + Rt[0]) / 2 - 9, (Pb[1] + Rt[1]) / 2 - 2, sl, { anchor: 'end', weight: 800 });
+      if (d.vn) {
+        const [n1, n2, n3, n4, n5, n6, n7, n8] = d.vn, o = { weight: 700, size: 14 };
+        body += dgT(Pb[0] - 8, Pb[1] + 14, n1, { ...o, anchor: 'end' }) + dgT(Qb[0] + 4, Qb[1] + 20, n2, o)
+          + dgT(Rb[0] + 9, Rb[1] + 6, n3, { ...o, anchor: 'start' }) + dgT(Sb[0] + 6, Sb[1] - 6, n4, { ...o, anchor: 'start' })
+          + dgT(Pb[0] - 8, y0 - 4, n5, { ...o, anchor: 'end' }) + dgT(Qb[0] - 6, y0 + 16, n6, { ...o, anchor: 'end' })
+          + dgT(Rt[0] + 8, Rt[1] - 4, n7, { ...o, anchor: 'start' }) + dgT(Sb[0], y0 - dy - 7, n8, o);
+      }
+      (d.legend || []).forEach((t, i) => {
+        const yy = y0 + H + 38 + i * 22, xx = (DG_W - 220) / 2;
+        body += `<rect x="${xx}" y="${yy}" width="18" height="14" fill="url(#${i ? 'dgDots' : 'dgHatch'})" stroke="${DG_INK}" stroke-width="1"/>` + dgT(xx + 26, yy + 12, t, { anchor: 'start', size: 13, weight: 600 });
+      });
+      legendH = (d.legend || []).length ? 14 + 22 * d.legend.length : 0;
+    }
     if (d.l) body += dgT(x0 + L / 2, y0 + H + (d.unit ? 36 : 24), d.l);
-    if (d.h) body += dgT(x0 - 10, y0 + H / 2 + 5, d.h, { anchor: 'end', weight: 700 });
+    if (d.h && diag) body += dgT(x0 + L + dx + 10, y0 - dy + H / 2 + 5, d.h, { anchor: 'start', weight: 700 });
+    else if (d.h) body += dgT(x0 - 10, y0 + H / 2 + 5, d.h, { anchor: 'end', weight: 700 });
     if (d.w) body += dgT(x0 + L + dx / 2 + 10, y0 + H - dy / 2 + 14, d.w, { anchor: 'start', weight: 700 });
     if (d.unit) {
       // the edge of one small cube: a dimension line under the first cube of the front row
@@ -988,7 +1040,7 @@
       body += `<line x1="${a}" y1="${yy}" x2="${b}" y2="${yy}" stroke="${BLUE}" stroke-width="1.6"/><line x1="${a}" y1="${yy - 5}" x2="${a}" y2="${yy + 5}" stroke="${BLUE}" stroke-width="1.6"/><line x1="${b}" y1="${yy - 5}" x2="${b}" y2="${yy + 5}" stroke="${BLUE}" stroke-width="1.6"/>`;
       body += dgT(d.l ? a - 8 : (a + b) / 2, yy + (d.l ? 5 : 20), d.unit, { anchor: d.l ? 'end' : 'middle', weight: 700, fill: BLUE, size: 14 });
     }
-    return dgSvg(y0 + H + (d.unit ? (d.l ? 46 : 40) : 34), body);
+    return dgSvg(y0 + H + (d.unit ? (d.l ? 46 : 40) : 34) + legendH, body);
   }
 
   function pyramidSvg(d) {
@@ -1731,6 +1783,45 @@
     if (!base || q.length !== [base, slant, h].filter(Boolean).length) return null;
     return `[DIAGRAM: pyramid | base: ${base}${slant ? ` | slant height: ${slant}` : ''}${h ? ` | height: ${h}` : ''}]`;
   }
+  // An [IMAGE] of a rectangular box with named corners, a face diagonal and a space diagonal from the bottom front
+  // left corner (the two right triangles of the 3-D Pythagorean Theorem) → [DIAGRAM: prism | … | corners | face
+  // diagonal | space diagonal | shade], so the space diagonal really runs from corner to opposite corner.
+  function imgBoxDiag(desc) {
+    const d = desc.replace(/\s+/g, ' ').replace(/[’′]/g, "'");
+    if (!/\b(?:rectangular )?(?:box|prism|bin|case|crate|trunk|room)\b/i.test(d) || /\bnet\b|unfold|cylinder|cone|pyramid|sphere|cubes\b|water|cut/i.test(d)) return null;
+    const N = "([A-Z]'?)";
+    const bm = d.match(new RegExp(`bottom corners (?:are )?(?:labell?ed |named )?${N} \\(front left\\),? ${N} \\(front right\\),? (?:and )?${N} \\(back right\\),? (?:and )?${N} \\(back left\\)`, 'i'));
+    if (!bm) return null;
+    const bot = [bm[1], bm[2], bm[3], bm[4]];
+    const tm = d.match(new RegExp(`top corners (?:are )?(?:labell?ed |named )?${N},? ${N},? ${N},? (?:and )?${N}`, 'i'));
+    const top = tm ? [tm[1], tm[2], tm[3], tm[4]] : bot.map(x => x + "'");
+    if (new Set([...bot, ...top]).size !== 8) return null;
+    const [A, B, C] = bot, G = top[2];
+    const esc = s => s.replace(/'/g, "'");
+    const seg = (a, b) => `(?:${esc(a)}${esc(b)}|${esc(b)}${esc(a)})(?![A-Z'])`;
+    const quotedAfter = re => { const m = d.match(re); return m ? m[1] : ''; };
+    // edge lengths: by name ("edge AB is labeled "7 in"") or by position ("bottom front edge labeled "4 in"")
+    const byName = (a, b) => quotedAfter(new RegExp(`\\b(?:edge )?${seg(a, b)}[^."]{0,20}?labell?ed "([^"]+)"`));
+    let L = byName(A, B) || quotedAfter(/bottom front edge[^."]{0,20}?labell?ed "([^"]+)"/i);
+    let W = byName(B, C) || byName(A, bot[3]) || quotedAfter(/bottom (?:side|right|depth) edge[^."]{0,20}?labell?ed "([^"]+)"/i);
+    let H = [0, 1, 2, 3].map(i => byName(bot[i], top[i])).find(Boolean) || quotedAfter(/vertical edge[^."]{0,20}?labell?ed "([^"]+)"/i);
+    if (!L || !W || !H) return null;
+    const has = (a, b) => new RegExp(`\\b${seg(a, b)}`).test(d);
+    const space = has(A, G), faceD = has(A, C);
+    if (!space) return null;
+    const lab = (a, b) => quotedAfter(new RegExp(`\\b${seg(a, b)}[^."]{0,60}?labell?ed "([^"]+)"`));
+    const fl = lab(A, C), sl = lab(A, G);
+    // shaded triangles, named with or without dashes ("P-Q-R", "ACG")
+    const tris = [...d.matchAll(/triangle (?:\d+ (?:is )?)?([A-Z]'?(?:-?[A-Z]'?){2})/gi)].map(m => new Set(m[1].replace(/-/g, '').match(/[A-Z]'?/g)));
+    const isT = (t, ps) => ps.every(p => t.has(p)) && t.size === 3;
+    const shF = tris.some(t => isT(t, [A, B, C])), shS = tris.some(t => isT(t, [A, C, G]));
+    const lg = d.match(/legend[^"]*"([^"]+)"[^"]*?"([^"]+)"/i);
+    const legend = lg ? [lg[1], lg[2]] : [];
+    const q = [...d.matchAll(/"([^"]+)"/g)].map(x => x[1]);
+    if (q.some(x => ![L, W, H, fl, sl, ...legend].includes(x))) return null;
+    const shade = [shF && 'face', shS && 'space'].filter(Boolean).join(', ');
+    return `[DIAGRAM: prism | length: ${L} | width: ${W} | height: ${H} | corners: ${[...bot, ...top].join(', ')} | face diagonal: ${fl || (faceD || shF || shS ? 'yes' : '')} | space diagonal: ${sl || 'yes'}${shade ? ` | shade: ${shade}` : ''}${legend.length ? ` | legend: ${legend.join('; ')}` : ''}]`;
+  }
   // An [IMAGE] of a dot plot ("one at 5, two stacked vertically at 10 …", optional dashed mean line and arrows)
   // → [DIAGRAM: dotplot …], so every dot sits exactly on its tick.
   function imgDotplot(desc) {
@@ -1756,7 +1847,7 @@
   }
   // "[IMAGE: Not needed]" / "[IMAGE: none]" is a placeholder, not a picture to draw: the line is dropped.
   const imgNumberlines = t => String(t || '').replace(/^\[IMAGE:\s*(?:not needed|none|no image(?: needed)?|n\/?a|omitted|nothing)\.?\s*\]\s*\n?/gim, '')
-    .replace(/^\[IMAGE:\s*(.*)\]\s*$/gim, (m, d) => imgDotplot(d) || imgFactFamily(d) || imgArrowline(d) || imgNumberline(d) || imgCubes(d) || imgPyramid(d) || m);
+    .replace(/^\[IMAGE:\s*(.*)\]\s*$/gim, (m, d) => imgDotplot(d) || imgFactFamily(d) || imgArrowline(d) || imgNumberline(d) || imgCubes(d) || imgPyramid(d) || imgBoxDiag(d) || m);
 
   function parse(text, opts = {}) {
     text = imgNumberlines(text);
