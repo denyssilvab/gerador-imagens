@@ -637,7 +637,8 @@
       return s;
     };
     d.polys.forEach(pg => pg.pts.forEach(q => { body += dot(q, pg); }));
-    d.points.forEach(q => { body += dot(q, false); });
+    // a point that is also a polygon vertex prints its name in the same place as the vertex, not a second copy
+    d.points.forEach(q => { body += dot(q, d.polys.find(pg => pg.pts.some(v => v.x === q.x && v.y === q.y)) || false); });
     return dgSvg(T + PH + (d.x.label ? 58 : 30), body);
   }
 
