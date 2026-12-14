@@ -633,9 +633,22 @@
         s += dgT(r2 ? x + 9 : x - 9, y + 10, t, { size: 13, anchor: r2 ? 'start' : 'end', weight: 800 });
         return s;
       }
+      if (t && !polyPt) {
+        // a point's label goes to the first corner (up-right, up-left, down-right, down-left) where it covers
+        // no other dot and no label already placed, so "(20, 9)" is not hidden under the dot at (25, 10)
+        const box = (r, up) => { const x0 = r ? x + 8 : x - 8 - w, by = up ? y - 8 : y + 18; return { r, up, x0, x1: x0 + w, y0: by - 11, y1: by + 3 }; };
+        const hits = b => b.x0 < L - 30 || b.x1 > L + PW + 30 || d.points.some(o => o !== q && (() => { const ox = ax.sx(o.x), oy2 = ax.sy(o.y); return ox + 6 > b.x0 && ox - 6 < b.x1 && oy2 + 6 > b.y0 && oy2 - 6 < b.y1; })())
+          || ptLabs.some(o => o.x0 < b.x1 && o.x1 > b.x0 && o.y0 < b.y1 && o.y1 > b.y0);
+        const c = [box(right, true), box(!right, true), box(right, false), box(!right, false)];
+        const b = c.find(v => !hits(v)) || c[0];
+        ptLabs.push(b);
+        s += dgT(b.r ? x + 8 : x - 8, b.up ? y - 8 : y + 18, t, { size: 13, anchor: b.r ? 'start' : 'end', weight: 800 });
+        return s;
+      }
       if (t) s += dgT(right ? x + 8 : x - 8, y - 8, t, { size: 13, anchor: right ? 'start' : 'end', weight: 800 });
       return s;
     };
+    const ptLabs = [];
     d.polys.forEach(pg => pg.pts.forEach(q => { body += dot(q, pg); }));
     // a point that is also a polygon vertex prints its name in the same place as the vertex, not a second copy
     d.points.forEach(q => { body += dot(q, d.polys.find(pg => pg.pts.some(v => v.x === q.x && v.y === q.y)) || false); });
