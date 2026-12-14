@@ -604,10 +604,19 @@
       // On a rising line, up-and-right sits on the line itself: the label goes up and to the left (the free side).
       const w = dgTextW(t, 13);
       const right = !(rising && !polyPt && x - w - 10 > L - (q.x === 0 && q.y === 0 ? 40 : 4)) && x + w + 12 < L + PW + 30;
+      // A polygon vertex one row below the x-axis would print its name among the axis numbers
+      // ("−4C′−3"): it goes beside the dot instead, on the side away from the middle of the polygon.
+      const oy = ax.sy(Math.min(Math.max(0, d.y.min), d.y.max));
+      if (t && polyPt && polyPt.pts && y - 18 < oy + 24 && y - 6 > oy + 6) {
+        const mx = polyPt.pts.reduce((a, p) => a + p.x, 0) / polyPt.pts.length;
+        const r2 = q.x >= mx ? x + w + 12 < L + PW + 30 : !(x - w - 10 > L - 30);
+        s += dgT(r2 ? x + 9 : x - 9, y + 10, t, { size: 13, anchor: r2 ? 'start' : 'end', weight: 800 });
+        return s;
+      }
       if (t) s += dgT(right ? x + 8 : x - 8, y - 8, t, { size: 13, anchor: right ? 'start' : 'end', weight: 800 });
       return s;
     };
-    d.polys.forEach(pg => pg.pts.forEach(q => { body += dot(q, true); }));
+    d.polys.forEach(pg => pg.pts.forEach(q => { body += dot(q, pg); }));
     d.points.forEach(q => { body += dot(q, false); });
     return dgSvg(T + PH + (d.x.label ? 58 : 30), body);
   }
