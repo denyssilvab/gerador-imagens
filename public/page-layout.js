@@ -285,7 +285,7 @@
         else if (/^points?$/.test(lab)) d.points = dgPoints(r.rest);
         else if (/^(polygon|figure|shape|segment|path)s?$/.test(lab)) { const ps = dgPoints(r.rest); if (ps.length >= 2) d.polys.push({ pts: ps, closed: lab !== 'segment' && lab !== 'path' && ps.length > 2 }); }
         else if (/^(trend|trendline|line of fit|fit)$/.test(lab)) { const ps = dgPoints(r.rest); if (ps.length === 2) d.trend = ps; }
-        else if (lab === 'line') d.line = /^(yes|true|on)$/i.test(r.rest.trim());
+        else if (lab === 'line') d.line = /^(yes|true|on)$|^(segment|only|joins?|between|from)\b/i.test(r.rest.trim()); // "segment from A to B only": the dots are joined (never extended)
         else if (lab === 'labels') d.labels = /^(no|none|off)$/i.test(r.rest.trim()) ? 'no' : /coord/i.test(r.rest) ? 'coords' : 'auto';
       }
       if (!d.x || !d.y || d.points.length > 40 || d.polys.length > 3) return null;
