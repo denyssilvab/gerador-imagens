@@ -1189,7 +1189,7 @@
   // Place-value chart of a column addition or subtraction ("3.4 + 1.75", "30 − 12.68") or of one
   // number ("0.482"), worked by the code: decimal points in one column, placeholder zeros in dashed
   // boxes, the regrouped 1s of an addition above, the answer row. Options: "answer: blank", "zeros: no".
-  const PV_NAMES = { 3: 'Thousands', 2: 'Hundreds', 1: 'Tens', 0: 'Ones', '-1': 'Tenths', '-2': 'Hundredths', '-3': 'Thousandths', '-4': 'Ten-thousandths' };
+  const PV_NAMES = { 6: 'Millions', 5: 'Hundred-thousands', 4: 'Ten-thousands', 3: 'Thousands', 2: 'Hundreds', 1: 'Tens', 0: 'Ones', '-1': 'Tenths', '-2': 'Hundredths', '-3': 'Thousandths', '-4': 'Ten-thousandths' };
   function placeValue(parts) {
     let expr = '', blank = false, zeros = true;
     parts.forEach(p => {
@@ -1211,7 +1211,7 @@
     const rows = nums.map((x, i) => { const [w, f = ''] = x.split('.'); return { w: (w || '0').replace(/^0+(?=\d)/, ''), f, given: f.length, op: i ? op : '' }; });
     const ansD = res != null ? toDigits(res) : null;
     const intLen = Math.max(...rows.map(r => r.w.length), ansD ? ansD.w.length : 1);
-    if (intLen > 4) return null;
+    if (intLen > (op ? 4 : 7)) return null;
     // Regrouped 1s of an addition, by place (index from the right of the whole row).
     const carries = {};
     if (op === '+') {
@@ -1248,6 +1248,11 @@
     const parts = dgSplit(spec);
     const kind = (parts.shift() || '').toLowerCase().replace(/[\s_-]/g, '');
     if (kind === 'tape' || kind === 'tapediagram') {
+      // One row naming a single big or decimal number ("Label: 5,200,000 = downloads", "Label: 0.0006 = …"):
+      // that is a place value, not equal boxes; it is drawn as a place-value chart of the number.
+      const one = parts.length === 1 && dgRow(parts[0]);
+      const pvNum = one && one.rest.trim().match(/^(\d{1,3}(?:,\d{3})+|\d*\.\d+)(?![\d,.])/);
+      if (pvNum) return placeValue([pvNum[1]]);
       const rows = parts.map(dgRow).filter(Boolean).map(r => {
         // "3 boxes = 3/5 mile", "3 equal parts, labeled 3/5 mile", "3 parts (3/5 mile)" → "3 = 3/5 mile"
         const rest = r.rest.trim().replace(/^(\d+)\s+(?:equal\s+)?(?:boxes|box|parts|part|units|unit|sections|section|pieces|piece|equal)\b/i, '$1')
@@ -1839,8 +1844,11 @@
         const end = new RegExp(`^\\[\\[/${mk[1]}\\]\\]$`, 'i');
         const body = [];
         i++;
-        while (i < lines.length && !end.test(lines[i].trim())) { if (lines[i].trim()) body.push(lines[i].trim()); i++; }
-        i++;
+        // A box or callout left without its closing marker ends where the next page, section,
+        // subsection, box or callout starts (else it would swallow the rest of the plan).
+        const stop = /^(--\s*PAGE|\[\[(SECTION|SUB|TITLE|BOX|CALLOUT)\b)/i;
+        while (i < lines.length && !end.test(lines[i].trim()) && !stop.test(lines[i].trim())) { if (lines[i].trim()) body.push(lines[i].trim()); i++; }
+        if (i < lines.length && end.test(lines[i].trim())) i++;
         groups.push({ type: 'box', color: mk[1].toUpperCase() === 'BOX' ? 'blue' : 'green', label: mk[2] || '', lines: body });
         continue;
       }
