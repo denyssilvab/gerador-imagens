@@ -467,7 +467,19 @@
       }
       if (vs.length < 2) continue;
       sides.push(src.slice(last).trim().replace(/^[,;]\s*/, ''));
-      d.figs.push({ name, vs, sides, closed: vs.length > 2 });
+      // A shape written edge by edge repeats each corner ("A(0, 0) (60, 0) B(60, 0) (36, 42) C(36, 42) (0, 0)"):
+      // the repeats are one corner (no zero-length sides, which bent the angle marks), and a closing repeat
+      // of the first corner is dropped.
+      const same = (a, b) => Math.abs(a.x - b.x) < 1e-9 && Math.abs(a.y - b.y) < 1e-9;
+      const V = [vs[0]], Sd = [];
+      for (let i = 1; i < vs.length; i++) {
+        if (same(V[V.length - 1], vs[i])) { V[V.length - 1].name = V[V.length - 1].name || vs[i].name; if (sides[i - 1] && Sd.length) Sd[Sd.length - 1] = Sd[Sd.length - 1] || sides[i - 1]; }
+        else { Sd.push(sides[i - 1]); V.push(vs[i]); }
+      }
+      let close = sides[sides.length - 1];
+      if (V.length > 2 && same(V[V.length - 1], V[0])) { const z = V.pop(); V[0].name = V[0].name || z.name; close = Sd.pop() || close; }
+      Sd.push(close);
+      d.figs.push({ name, vs: V, sides: Sd, closed: V.length > 2 });
     }
     if (!d.figs.length || d.figs.length > 3 || d.figs.some(f => f.vs.length > 16)) return null;
     return d;
