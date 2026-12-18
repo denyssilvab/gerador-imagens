@@ -1559,6 +1559,435 @@ class Notebook extends Deck {
   }
 }
 
+// ── "Comic" layout: a fourth look, every slide is a comic-book page ─────────
+// Panels with thick ink borders on a halftone page, yellow narration boxes,
+// speech and thought balloons, "POW" bursts for reveals, Bangers lettering,
+// and steps/examples told panel by panel like a comic strip.
+const DF = 'Bangers', CF = 'Comic Neue';
+const _dots = {};
+function halftonePng(bg, dot) {
+  const key = bg + dot; if (_dots[key]) return _dots[key];
+  const W = 1333, H = 750, step = 16, rgb = (h) => [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+  const [B, D] = [rgb(bg), rgb(dot)];
+  const raw = Buffer.alloc(H * (W * 3 + 1));
+  for (let y = 0; y < H; y++) {
+    const o = y * (W * 3 + 1); raw[o] = 0;
+    for (let x = 0; x < W; x++) {
+      const cx = Math.round(x / step) * step, cy = Math.round(y / step) * step + ((Math.round(x / step) % 2) * step) / 2;
+      const r = 0.6 + 3.6 * Math.max(0, (x + (H - y)) / (W + H) - 0.25);
+      const d2 = (x - cx) ** 2 + (y - cy) ** 2;
+      raw.set(d2 <= r * r ? D : B, o + 1 + x * 3);
+    }
+  }
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(W, 0); ihdr.writeUInt32BE(H, 4); ihdr[8] = 8; ihdr[9] = 2;
+  const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
+  return (_dots[key] = 'image/png;base64,' + png.toString('base64'));
+}
+const CX = 0.35, CW = 12.63, CT = 1.45, CB = 7.0; // page area under the title row
+
+class Comic extends Deck {
+  newSlide(bg) {
+    const r = super.newSlide(bg);
+    if (!bg || bg === C.cream) r.background = { data: halftonePng('FFFFFF', tint(C.cyan, 0.55)) };
+    return r;
+  }
+  t(s, x, y, w, h, content, { size = 22, font = CF, color = C.navy, hl = C.red, align = 'left', valign = 'top', rot = 0, bold = true, outline = null } = {}) {
+    const paras = Array.isArray(content) ? content : [content];
+    const k = font === DF ? 1.3 : 1.05;
+    const sz = Math.round(fit(paras, w * k, h, size, 11)), runs = [];
+    paras.forEach((p, i) => { const r = rich(p, color, hl); if (!r.length) r.push({ text: ' ', options: { color } }); if (i < paras.length - 1) r[r.length - 1].options.breakLine = true; runs.push(...r); });
+    const o = { x, y, w, h, fontFace: font, fontSize: sz, bold: font === DF ? false : bold, align, valign, margin: 0, rotate: rot, lineSpacingMultiple: font === DF ? 0.95 : 1.0 };
+    if (outline) o.outline = outline;
+    s.addText(runs, o);
+  }
+  panel(s, x, y, w, h, fill = C.white) { s.addShape(this.pres.shapes.RECTANGLE, { x, y, w, h, fill: { color: fill }, line: { color: C.navy, width: 4.5 } }); }
+  caption(s, x, y, w, h, text, { fill = C.yel, size = 20, color = C.navy, font = CF } = {}) {
+    s.addShape(this.pres.shapes.RECTANGLE, { x, y, w, h, fill: { color: fill }, line: { color: C.navy, width: 2.5 } });
+    this.t(s, x + 0.15, y + 0.05, w - 0.3, h - 0.1, text, { size, color, font, valign: 'middle', hl: fill === C.navy ? C.yel : C.red });
+  }
+  bubble(s, x, y, w, h, text, { flip = false, size = 22, think = false } = {}) {
+    s.addShape(think ? this.pres.shapes.CLOUD_CALLOUT : this.pres.shapes.OVAL_CALLOUT, { x, y, w, h, fill: { color: C.white }, line: { color: C.navy, width: 2.5 }, flipH: flip });
+    this.t(s, x + w * 0.16, y + h * 0.14, w * 0.68, h * 0.66, text, { size, align: 'center', valign: 'middle' });
+  }
+  burst(s, x, y, w, h, color, text, { size = 30, tcolor = C.navy, rot = 0 } = {}) {
+    s.addShape(this.pres.shapes.EXPLOSION1, { x, y, w, h, fill: { color }, line: { color: C.navy, width: 3 }, rotate: rot });
+    if (text) this.t(s, x + w * 0.22, y + h * 0.27, w * 0.56, h * 0.46, text, { size, font: DF, color: tcolor, align: 'center', valign: 'middle', rot });
+  }
+  sfx(s, x, y, w, h, text, size, color = C.yel, rot = -4) {
+    this.t(s, x, y, w, h, text, { size, font: DF, color, align: 'left', valign: 'middle', rot, outline: { size: 2.5, color: C.navy } });
+  }
+  frame(sl, title, badge) {
+    const P = ph(sl.phase), s = this.newSlide();
+    const b = sl.optional ? 'IF TIME · OPTIONAL' : badge;
+    const bw = b ? String(b).length * 0.13 + 0.5 : 0, room = (b ? 10.3 - bw : 10.4) - CX;
+    if (title) this.caption(s, CX, 0.3, Math.min(room, plain(title).length * 0.27 + 0.6), 0.9, String(title).toUpperCase(), { size: 38, font: DF });
+    s.addShape(this.pres.shapes.EXPLOSION2, { x: 10.6, y: -0.15, w: 2.7, h: 1.6, fill: { color: P.color }, line: { color: C.navy, width: 3 } });
+    this.t(s, 11.15, 0.32, 1.6, 0.65, sl.section || P.label, { size: 20, font: DF, color: P.text, align: 'center', valign: 'middle' });
+    if (b) { const w = String(b).length * 0.13 + 0.5; s.addShape(this.pres.shapes.RECTANGLE, { x: 10.5 - w, y: 0.42, w, h: 0.5, fill: { color: C.navy }, line: { type: 'none' }, rotate: 2 }); this.t(s, 10.5 - w, 0.42, w, 0.5, b, { size: 18, font: DF, color: C.white, align: 'center', valign: 'middle', rot: 2 }); }
+    this.t(s, CX, 7.12, 9, 0.28, this.foot, { size: 10, color: C.gray, bold: false });
+    return s;
+  }
+  NC() { return [tint(C.yel, 0.3), tint(C.pink, 0.55), tint(C.cyan, 0.4), tint(C.green, 0.55), tint(C.orange, 0.5)]; }
+
+  title(sl) {
+    const m = this.meta, s = this.newSlide();
+    this.panel(s, 0.3, 0.3, 12.73, 6.9, tint(C.yel, 0.15));
+    s.addShape(this.pres.shapes.RECTANGLE, { x: 0.3, y: 0.3, w: 12.73, h: 0.75, fill: { color: C.navy }, line: { color: C.navy, width: 4.5 } });
+    this.t(s, 0.6, 0.33, 8, 0.7, this.gradePill(m), { size: 26, font: DF, color: C.yel, valign: 'middle' });
+    this.t(s, 9.0, 0.33, 3.8, 0.7, [m.ccss].filter(Boolean).join(''), { size: 22, font: DF, color: C.white, align: 'right', valign: 'middle' });
+    this.sfx(s, 0.8, 1.35, 7.6, 3.6, String(m.title || '').toUpperCase(), 84, C.white, -3);
+    const sub = this.subOf(sl, m);
+    this.caption(s, 0.9, 5.25, 5.6, 1.0, sub, { size: 22 });
+    const arts = (sl.art || []).slice(0, 3);
+    this.panel(s, 8.4, 1.4, 4.3, 5.5, C.white);
+    if (arts[0]) this.pic(s, arts[0], 8.7, 2.6, { w: 3.7, h: 4.1 });
+    if (sl.hook) this.bubble(s, 8.55, 1.45, 4.0, 1.5, sl.hook, { size: 20, flip: true });
+    if (arts[1]) this.pic(s, arts[1], 6.55, 4.75, { w: 1.7, h: 2.0 });
+    this.notes(s, sl);
+  }
+  divider(sl) {
+    const P = ph(sl.phase), s = this.newSlide();
+    const art = sl.art || ({ warmup: 'talk', wedo: 'board', youdo: 'board', checkin: 'stand', wrapup: 'bulb' }[sl.phase] || 'bulb');
+    this.panel(s, 0.3, 0.3, 7.9, 6.9, P.color);
+    this.sfx(s, 0.7, 1.4, 7.2, 2.6, (sl.word || P.label) + '!', 110, C.white, -5);
+    this.caption(s, 0.8, 4.6, 6.8, 1.3, sl.sub || '', { size: 24 });
+    this.panel(s, 8.4, 0.3, 4.63, 6.9, C.white);
+    this.pic(s, art, 8.85, 1.9, { w: 3.7, h: 4.3 });
+    this.notes(s, sl);
+  }
+  donow(sl) {
+    const probs = (sl.problems || []).slice(0, 3), n = probs.length || 1, gw = 0.2, w = (CW - gw * (n - 1)) / n;
+    for (let k = 1; k <= 2; k++) {
+      const s = this.frame({ ...sl, phase: 'donow' }, 'Do Now', sl.badge || 'ON YOUR OWN · 4 MIN');
+      probs.forEach((p, i) => {
+        const x = CX + i * (w + gw);
+        this.panel(s, x, CT, w, 4.0, this.NC()[i]);
+        this.burst(s, x - 0.15, CT - 0.25, 1.3, 1.1, C.white, String(i + 1), { size: 26 });
+        this.math(s, x + 0.1, CT + 1.9, p.q, { size: 34, align: 'center', width: w - 0.2 });
+        if (k === 2) this.math(s, x + 0.1, CT + 3.1, p.a, { size: 26, color: C.red, align: 'center', width: w - 0.2 });
+      });
+      this.caption(s, CX, 5.75, CW, 1.1, (k === 1 ? (sl.reminder || 'Show your work.') : (sl.after || "You'll need this skill today!")), { size: 22, fill: k === 2 ? C.navy : C.yel, color: k === 2 ? C.white : C.navy });
+      if (sl.skill) this.t(s, CX + 0.1, CT + 4.05, CW, 0.3, sl.skill, { size: 12, color: C.gray, bold: false });
+      this.notes(s, sl, k - 1);
+    }
+  }
+  goal(sl) {
+    const s = this.frame({ ...sl, phase: 'goal' }, "Today's Mission");
+    this.panel(s, CX, CT, 7.2, 5.5, C.white);
+    this.caption(s, CX, CT, 3.2, 0.7, 'MISSION:', { size: 22, fill: C.navy, color: C.yel });
+    this.t(s, CX + 0.4, CT + 1.0, 6.4, 3.0, sl.target || '', { size: 32, valign: 'middle' });
+    this.pic(s, 'check', CX + 0.4, CT + 4.05, { h: 1.2 });
+    this.panel(s, 7.75, CT, 5.23, 5.5, tint(C.cyan, 0.5));
+    this.bubble(s, 7.95, CT + 0.25, 4.85, 3.6, sl.question || '', { think: true, size: 24 });
+    this.pic(s, 'bulb', 10.0, CT + 3.9, { h: 1.5 });
+    this.notes(s, sl);
+  }
+  cards(sl) {
+    const cards = (sl.cards || []).slice(0, 4), n = cards.length || 1, gw = 0.2, w = (CW - gw * (n - 1)) / n;
+    const builds = sl.prompt && sl.reveal ? 2 : 1, hasBar = sl.prompt || sl.reveal, ph_ = hasBar ? 3.85 : 5.5;
+    for (let k = 1; k <= builds; k++) {
+      const s = this.frame(sl, sl.title, sl.badge);
+      cards.forEach((c, i) => {
+        const x = CX + i * (w + gw);
+        this.panel(s, x, CT, w, ph_, this.NC()[i]);
+        if (c.art) this.pic(s, c.art, x + 0.3, CT + 0.2, { w: w - 0.6, h: ph_ - 1.6 });
+        const showText = c.text && !(sl.hide_text && builds === 2 && k === 1);
+        this.caption(s, x + 0.12, CT + ph_ - 1.35, w - 0.24, 1.2, showText ? [`{{${plain(c.title || '')}}}`, c.text] : (c.title || ''), { size: 18 });
+      });
+      if (hasBar) {
+        const dark = builds === 2 ? k === 2 : !sl.prompt;
+        if (dark) this.caption(s, CX, 5.5, CW, 1.35, sl.reveal, { size: 24, fill: C.navy, color: C.white });
+        else this.bubble(s, CX + 1.0, 5.35, CW - 2.0, 1.6, sl.prompt, { size: 22 });
+      }
+      this.notes(s, sl, k - 1);
+    }
+  }
+  define(sl) {
+    const s = this.frame(sl, sl.title, sl.badge || 'GUIDED NOTES');
+    this.panel(s, CX, CT, 8.3, 3.7, C.white);
+    this.sfx(s, CX + 0.3, CT + 0.15, 7.7, 0.95, String(sl.term || '').toUpperCase(), 44, C.pink, -2);
+    this.t(s, CX + 0.35, CT + 1.15, 7.6, 2.4, sl.note ? [sl.text, `{{${plain(sl.note)}}}`] : sl.text, { size: 22, hl: C.blue });
+    if (sl.callout) this.caption(s, CX, 5.4, 8.3, 1.45, sl.callout, { size: 22 });
+    this.panel(s, 8.85, CT, 4.13, 3.7, tint(C.cyan, 0.5));
+    if (sl.art) this.pic(s, sl.art, 9.15, CT + 0.25, { w: 3.5, h: 3.2 });
+    (sl.side || []).slice(0, 2).forEach((m, i) => { this.panel(s, 8.85 + i * 2.13, 5.4, 2.0, 1.45, this.NC()[i + 1]); this.math(s, 8.85 + i * 2.13, 6.12, m, { size: 24, align: 'center', width: 2.0 }); });
+    this.notes(s, sl);
+  }
+  problem(sl) {
+    const steps = [sl.predict ? 'predict' : null, sl.task ? 'task' : null].filter(Boolean);
+    if (!steps.length) steps.push('none');
+    steps.forEach((st, k) => {
+      const s = this.frame(sl, sl.title, st === 'predict' ? (sl.badge_predict || 'VOTE!') : (sl.badge || 'TRY IT · 3 MIN'));
+      this.panel(s, CX, CT, 8.6, 3.0, C.white);
+      this.caption(s, CX + 0.15, CT + 0.15, 8.3, 2.7, sl.text, { size: 23, fill: tint(C.yel, 0.25) });
+      this.panel(s, 9.15, CT, 3.83, 3.0, tint(C.cyan, 0.5));
+      if (sl.art) this.pic(s, sl.art, 9.4, CT + 0.15, { w: 3.3, h: 2.7 });
+      if (st === 'predict') {
+        this.sfx(s, CX, 4.6, 6.5, 0.7, 'PREDICT!', 40, C.orange, -2);
+        this.t(s, CX + 3.2, 4.62, 9.4, 0.7, sl.predict.question, { size: 20, valign: 'middle' });
+        (sl.predict.options || []).slice(0, 2).forEach((o, i) => {
+          const x = CX + i * 6.42;
+          this.panel(s, x, 5.4, 6.21, 1.5, i ? tint(C.red, 0.3) : tint(C.green, 0.3));
+          this.t(s, x + 0.2, 5.4, 5.8, 1.5, [`${i + 1} FINGER${i ? 'S' : ''}`, o], { size: 22, color: C.navy, align: 'center', valign: 'middle', hl: C.navy });
+        });
+      } else if (st === 'task') {
+        this.panel(s, CX, 4.65, CW, 2.25, tint(C.yel, 0.35));
+        this.pic(s, 'board', CX + 0.3, 4.85, { h: 1.85 });
+        this.bubble(s, CX + 2.6, 4.7, CW - 2.9, 2.15, [sl.task.text, sl.task.hint ? `{{Tip:}} ${sl.task.hint}` : ''].filter(Boolean).join(' '), { size: 20 });
+      }
+      this.notes(s, sl, k);
+    });
+  }
+  numberline(sl) {
+    const rows = (sl.rows || []).slice(0, 2), n = Math.min(Math.max(...rows.map(r => (r.values || []).length), 2), 7);
+    const x0 = 2.6, x1 = 12.1, ys = [2.75, 4.45], cols = [C.navy, C.red];
+    for (let k = 1; k <= n; k++) {
+      const s = this.frame(sl, sl.title, sl.badge || 'WATCH IT GROW');
+      this.panel(s, CX, CT, CW, 4.05, C.white);
+      rows.forEach((r, ri) => {
+        const y = ys[ri], col = cols[ri];
+        this.t(s, CX + 0.15, y - 0.35, 1.85, 0.7, String(r.label).toUpperCase(), { size: 24, font: DF, color: col, align: 'right', valign: 'middle' });
+        this.line(s, x0 - 0.1, y, x1 + 0.3, y, col, 4);
+        for (let i = 0; i < n; i++) {
+          const x = x0 + i * (x1 - x0) / (n - 1);
+          this.line(s, x, y - 0.15, x, y + 0.15, col, 3);
+          const v = (r.values || [])[i], ly = ri === 0 ? y - 0.6 : y + 0.62;
+          if (i < k && v != null && v !== '') this.math(s, x - 0.8, ly, String(v), { size: 24, color: col, align: 'center', width: 1.6 });
+          else if (i === k && k === n - 1) this.t(s, x - 0.45, ri === 0 ? y - 1.0 : y + 0.3, 0.9, 0.75, '?', { size: 40, font: DF, color: C.orange, align: 'center' });
+          if (i >= 1 && i < k && sl.step_labels?.[ri]) {
+            const xm = x - (x1 - x0) / (n - 1) / 2;
+            this.t(s, xm - 0.6, ri === 0 ? y - 0.42 : y + 0.12, 1.2, 0.3, sl.step_labels[ri], { size: 12, color: C.gray, align: 'center', bold: false });
+          }
+        }
+      });
+      if (k === n) this.burst(s, x1 - 1.2, ys[0] - 1.25, 2.4, 1.2, C.yel, 'YES!', { size: 22 });
+      const cap = (sl.captions || [])[k - 1] || '';
+      if (cap) this.caption(s, CX, 5.7, CW, 1.15, cap, { size: 22, fill: k === n ? C.navy : C.yel, color: k === n ? C.white : C.navy });
+      this.notes(s, sl, k - 1);
+    }
+  }
+  reveal(sl) {
+    const s = this.frame(sl, null);
+    this.panel(s, CX, 0.3, 8.6, 6.7, tint(C.pink, 0.35));
+    this.caption(s, CX + 0.15, 0.45, 5.5, 0.8, sl.lead || '', { size: 24 });
+    s.addShape(this.pres.shapes.EXPLOSION1, { x: CX + 0.2, y: 1.3, w: 8.2, h: 4.0, fill: { color: C.yel }, line: { color: C.navy, width: 4 } });
+    this.t(s, CX + 1.9, 2.4, 4.8, 1.8, sl.big || '', { size: 54, font: DF, color: C.navy, align: 'center', valign: 'middle' });
+    if (sl.check) this.caption(s, CX + 0.15, 5.45, 8.3, 1.4, `{{CHECK:}} ${sl.check}`, { size: 20, fill: C.white });
+    this.panel(s, 9.15, 0.3, 3.83, 6.7, C.white);
+    if (sl.art) this.pic(s, sl.art, 9.4, 1.4, { w: 3.3, h: 4.6 });
+    this.notes(s, sl);
+  }
+  equation(sl) {
+    const lines = (sl.lines || []).slice(0, 3), n = lines.length + 1;
+    for (let k = 1; k <= n; k++) {
+      const s = this.frame(sl, sl.title, sl.badge);
+      let lx = CX + 0.5, lw = CW - 1.0;
+      if (sl.complex) {
+        this.panel(s, CX, CT, 4.1, 4.05, tint(C.cyan, 0.5));
+        this.t(s, CX, CT + 0.15, 4.1, 0.45, String(sl.complex_label || 'complex fraction').toUpperCase(), { size: 20, font: DF, align: 'center' });
+        this.math(s, CX, CT + 1.4, sl.complex.top, { size: 28, color: C.red, align: 'center', width: 4.1 });
+        this.line(s, CX + 0.4, CT + 2.0, CX + 3.7, CT + 2.0, C.navy, 5);
+        this.math(s, CX, CT + 2.65, sl.complex.bottom, { size: 28, align: 'center', width: 4.1 });
+        this.panel(s, CX + 4.3, CT, CW - 4.3, 4.05, C.white);
+        lx = CX + 4.7; lw = CW - 5.1;
+      } else this.panel(s, CX, CT, CW, 4.05, C.white);
+      lines.slice(0, k - 1).forEach((l, i) => this.math(s, lx, CT + 0.8 + i * 1.15, l, { size: 30, color: i === lines.length - 1 ? C.red : C.navy, maxW: lw }));
+      const cap = (sl.captions || [])[k - 1];
+      if (cap) this.caption(s, CX, 5.7, CW, 1.15, cap, { size: 22, fill: k === n ? C.navy : C.yel, color: k === n ? C.white : C.navy });
+      this.notes(s, sl, k - 1);
+    }
+  }
+  keyidea(sl) {
+    const s = this.newSlide();
+    this.panel(s, 0.3, 0.3, 12.73, 6.9, tint(C.yel, 0.2));
+    this.sfx(s, 0.8, 0.5, 7, 1.3, (sl.label || 'KEY IDEA') + '!', 70, C.pink, -4);
+    this.caption(s, 0.9, 2.0, 11.5, 2.6, sl.text || '', { size: 32, fill: C.white });
+    if (sl.math) { this.panel(s, 0.9, 4.95, 11.5, 1.5, C.white); this.math(s, 0.9, 5.7, sl.math, { size: 30, align: 'center', width: 11.5 }); }
+    this.pic(s, 'bulb', 10.9, 0.45, { h: 1.6 });
+    this.t(s, 0.5, 7.12, 9, 0.28, this.foot, { size: 10, color: C.gray, bold: false });
+    this.notes(s, sl);
+  }
+  steps(sl) {
+    const st = (sl.steps || []).slice(0, 5), n = st.length || 1, gw = 0.18, w = (CW - gw * (n - 1)) / n;
+    const s = this.frame(sl, sl.title, sl.badge || 'GUIDED NOTES');
+    st.forEach((p, i) => {
+      const x = CX + i * (w + gw);
+      this.panel(s, x, CT, w, 5.45, this.NC()[i % 5]);
+      this.burst(s, x + w / 2 - 0.75, CT + 0.15, 1.5, 1.2, C.white, String(i + 1), { size: 28 });
+      this.t(s, x + 0.15, CT + 1.5, w - 0.3, 2.0, String(p.title || '').toUpperCase(), { size: 30, font: DF, align: 'center', valign: 'middle' });
+      if (p.sub) this.caption(s, x + 0.12, CT + 3.75, w - 0.24, 1.5, p.sub, { size: 16, fill: C.white });
+    });
+    this.notes(s, sl);
+  }
+  worked(sl) {
+    const lines = (sl.lines || []).slice(0, 5);
+    if (sl.mode === 'together') {
+      const n = lines.length + 1, gap = Math.min(0.72, 3.4 / Math.max(lines.length, 1));
+      for (let k = 1; k <= n; k++) {
+        const s = this.frame(sl, sl.title, sl.badge || 'SOLVE TOGETHER');
+        this.panel(s, CX, CT, 3.6, 5.45, tint(C.cyan, 0.5));
+        if (sl.art) this.pic(s, sl.art, CX + 0.25, CT + 2.9, { w: 3.1, h: 2.4 });
+        this.caption(s, CX + 0.12, CT + 0.12, 3.36, 2.6, sl.text, { size: 18, fill: tint(C.yel, 0.25) });
+        this.panel(s, CX + 3.8, CT, CW - 3.8, 5.45, C.white);
+        lines.slice(0, k - 1).forEach((l, i) => {
+          const y = CT + 0.3 + i * gap;
+          this.t(s, CX + 4.05, y, 2.1, 0.55, String(l.label || `Step ${i + 1}`).toUpperCase(), { size: 20, font: DF, color: C.blue, valign: 'middle' });
+          this.math(s, CX + 6.2, y + 0.27, l.math, { size: 22, maxW: CW - 6.5 });
+        });
+        if (k === n && sl.result) {
+          this.caption(s, CX + 3.95, CT + 4.15, CW - 4.1, 1.15, sl.check ? [sl.result, `Check: ${plain(sl.check)}`] : sl.result, { size: 20, fill: C.navy, color: C.white });
+        }
+        this.notes(s, sl, k - 1);
+      }
+      return;
+    }
+    let s = this.frame(sl, sl.title, sl.badge || 'WHITEBOARDS · 2 MIN');
+    this.panel(s, CX, CT, 8.6, 2.9, C.white);
+    this.caption(s, CX + 0.15, CT + 0.15, 8.3, 2.6, sl.text, { size: 23, fill: tint(C.yel, 0.25) });
+    this.panel(s, 9.15, CT, 3.83, 2.9, tint(C.cyan, 0.5));
+    if (sl.art) this.pic(s, sl.art, 9.4, CT + 0.15, { w: 3.3, h: 2.6 });
+    this.panel(s, CX, 4.55, CW, 2.35, tint(C.yel, 0.35));
+    this.pic(s, 'board', CX + 0.3, 4.75, { h: 1.95 });
+    const think = sl.think || {};
+    this.bubble(s, CX + 2.6, 4.6, CW - 2.9, 2.25, [think.text || 'Solve on your whiteboard!', think.hint ? `{{Hint:}} ${think.hint}` : ''].filter(Boolean).join(' '), { size: 20, think: true });
+    this.notes(s, sl, 0);
+    this.flush();
+    s = this.frame(sl, `${sl.title}: solution`, 'CHECK YOUR WORK');
+    this.panel(s, CX, CT, 9.6, 5.45, C.white);
+    const gap = Math.min(0.8, 3.4 / Math.max(lines.length, 1));
+    lines.forEach((l, i) => {
+      const y = CT + 0.35 + i * gap;
+      this.t(s, CX + 0.25, y, 2.4, 0.55, String(l.label || '').toUpperCase(), { size: 20, font: DF, color: C.blue, valign: 'middle' });
+      this.math(s, CX + 2.7, y + 0.27, l.math, { size: 24, maxW: 6.7 });
+    });
+    this.caption(s, CX + 0.15, CT + 4.1, 9.3, 1.2, sl.check ? [sl.result || '', `Check: ${plain(sl.check)}`] : (sl.result || ''), { size: 20, fill: C.navy, color: C.white });
+    this.panel(s, CX + 9.8, CT, CW - 9.8, 5.45, tint(C.cyan, 0.5));
+    if (sl.art) this.pic(s, sl.art, CX + 10.0, CT + 1.4, { w: 2.4, h: 2.6 });
+    this.notes(s, sl, 1);
+  }
+  table(sl) {
+    const rows = (sl.rows || []).slice(0, 3), nr = rows.length, n = Math.min(Math.max(...rows.map(r => (r.values || []).length), 2), 5);
+    const given = new Set((sl.given || [[0, 0], [1, 0]]).map(([r, c]) => `${r},${c}`));
+    const tx = 2.75, ty = nr === 3 ? 2.75 : 2.95, cw = Math.min(1.8, 7.0 / n), rh = nr === 3 ? 0.7 : 0.82;
+    for (let k = 1; k <= 2; k++) {
+      const s = this.frame(sl, sl.title, k === 1 ? (sl.badge || 'USE A RATIO TABLE') : 'CHECK YOUR WORK');
+      this.panel(s, CX, CT, 9.9, 4.05, C.white);
+      this.t(s, CX + 0.25, CT + 0.1, 9.4, 0.95, sl.text || '', { size: 18 });
+      rows.forEach((r, ri) => {
+        const y = ty + ri * rh, col = [C.navy, C.red, C.green][ri];
+        this.rect(s, CX + 0.25, y, 2.15, rh, { fill: col, line: C.navy, lw: 2, shape: 'rect' });
+        this.t(s, CX + 0.3, y, 2.05, rh, String(r.label).toUpperCase(), { size: 20, font: DF, color: C.white, align: 'center', valign: 'middle' });
+        for (let i = 0; i < n; i++) {
+          const x = tx + i * cw;
+          this.rect(s, x, y, cw, rh, { fill: C.white, line: C.navy, lw: 2, shape: 'rect' });
+          const v = (r.values || [])[i];
+          if (v == null) continue;
+          if (k === 2 || given.has(`${ri},${i}`)) this.math(s, x, y + rh / 2, String(v), { size: 22, color: col, align: 'center', width: cw });
+          else this.t(s, x, y, cw, rh, '?', { size: 32, font: DF, color: C.orange, align: 'center', valign: 'middle' });
+        }
+      });
+      if (sl.arrow_label) {
+        const xe = tx + (n - 1) * cw + cw / 2;
+        this.line(s, tx + cw / 2, ty - 0.2, xe, ty - 0.2, C.orange, 3, true);
+        this.t(s, (tx + xe) / 2 - 1.3, ty - 0.68, 2.6, 0.45, sl.arrow_label, { size: 24, font: DF, color: C.orange, align: 'center' });
+      }
+      this.panel(s, CX + 10.1, CT, CW - 10.1, 4.05, tint(C.cyan, 0.5));
+      if (sl.art) this.pic(s, sl.art, CX + 10.25, CT + 0.6, { w: 2.2, h: 2.8 });
+      const msg = k === 1 ? (sl.prompt || '') : (sl.result || '');
+      if (k === 1) this.bubble(s, CX + 1.0, 5.4, CW - 2.0, 1.6, msg, { size: 21 });
+      else this.caption(s, CX, 5.7, CW, 1.15, msg, { size: 22, fill: C.navy, color: C.white });
+      this.notes(s, sl, k - 1);
+    }
+  }
+  mistake(sl) {
+    for (let k = 1; k <= 2; k++) {
+      const s = this.frame(sl, sl.title || 'Spot the mistake!', k === 1 ? 'DETECTIVES · 1 MIN' : 'CASE CLOSED');
+      this.panel(s, CX, CT, 9.0, 2.9, C.white);
+      this.caption(s, CX + 0.15, CT + 0.12, 8.7, 0.95, sl.setup || '', { size: 18, fill: tint(C.yel, 0.25) });
+      this.math(s, CX + 0.4, CT + 1.95, sl.wrong, { size: 24, maxW: 7.2 });
+      this.panel(s, 9.55, CT, 3.43, 2.9, tint(C.cyan, 0.5));
+      this.pic(s, sl.art || 'detective', 9.75, CT + 0.15, { w: 3.0, h: 2.6 });
+      if (k === 1) {
+        this.bubble(s, CX + 1.2, 4.55, CW - 2.4, 2.35, sl.prompt || 'With a partner: find the mistake.', { size: 22 });
+      } else {
+        this.burst(s, 7.2, CT + 0.8, 2.2, 1.6, C.red, 'OOPS!', { size: 24, tcolor: C.white });
+        this.panel(s, CX, 4.55, CW, 1.15, tint(C.green, 0.45));
+        this.pic(s, 'check', CX + 0.2, 4.62, { h: 1.0 });
+        this.math(s, CX + 1.4, 5.13, sl.correct, { size: 24, maxW: CW - 1.7 });
+        this.caption(s, CX, 5.85, CW, 1.05, sl.explanation || '', { size: 18, fill: C.white });
+      }
+      this.notes(s, sl, k - 1);
+    }
+  }
+  agree(sl) {
+    for (let k = 1; k <= 2; k++) {
+      const s = this.frame({ ...sl, phase: sl.phase || 'checkin' }, sl.title || 'Agree or disagree?', 'THUMBS UP · THUMBS DOWN');
+      this.panel(s, CX, CT, CW, 3.0, tint(C.cyan, 0.5));
+      this.pic(s, 'talk', CX + 0.3, CT + 0.4, { h: 2.2 });
+      this.bubble(s, CX + 2.9, CT + 0.15, CW - 3.2, 2.7, `“${plain(sl.statement)}”`, { size: 24 });
+      if (k === 1) {
+        [['AGREE!', C.green], ['DISAGREE!', C.red]].forEach(([a, c], i) => {
+          const x = CX + i * 6.42;
+          this.panel(s, x, 4.65, 6.21, 2.25, tint(c, 0.25));
+          this.sfx(s, x + 0.5, 4.85, 5.3, 1.3, a, 64, C.white, i ? 3 : -3);
+          this.t(s, x, 6.25, 6.21, 0.5, i ? 'thumbs down' : 'thumbs up', { size: 18, align: 'center', bold: false });
+        });
+      } else {
+        const ok = sl.answer !== 'disagree';
+        this.panel(s, CX, 4.65, CW, 2.25, tint(ok ? C.green : C.red, 0.4));
+        this.burst(s, CX + 0.1, 4.7, 3.2, 2.15, C.yel, ok ? 'AGREE!' : 'DISAGREE!', { size: 22 });
+        this.t(s, CX + 3.5, 4.75, CW - 3.8, 2.05, sl.explanation || '', { size: 22, valign: 'middle' });
+      }
+      this.notes(s, sl, k - 1);
+    }
+  }
+  mcq(sl) {
+    const opts = (sl.options || []).slice(0, 4), L = 'ABCD';
+    for (let k = 1; k <= 2; k++) {
+      const s = this.frame({ ...sl, phase: sl.phase || 'checkin' }, sl.title || 'Which one is right?', 'FOUR CORNERS');
+      this.caption(s, CX, CT, CW, 1.0, sl.question || '', { size: 20, fill: tint(C.yel, 0.25) });
+      opts.forEach((o, i) => {
+        const x = CX + (i % 2) * 6.42, y = 2.6 + Math.floor(i / 2) * 2.2, right = i === sl.correct, dim = k === 2 && !right;
+        this.panel(s, x, y, 6.21, 2.0, dim ? C.mute : this.NC()[i]);
+        this.burst(s, x + 0.05, y + 0.25, 1.75, 1.5, dim ? C.white : C.white, L[i], { size: 32, tcolor: dim ? C.mutetx : C.navy });
+        this.math(s, x + 2.0, y + 1.0, o, { size: 28, color: dim ? C.mutetx : C.navy, maxW: 3.9 });
+        if (k === 2 && right) { this.burst(s, x + 4.1, y - 0.35, 2.3, 1.3, C.yel, 'YES!', { size: 22 }); if (sl.answer_label) this.t(s, x + 2.0, y + 1.4, 4.0, 0.5, sl.answer_label, { size: 18, color: C.green }); }
+      });
+      this.notes(s, sl, k - 1);
+    }
+  }
+  uses(sl) {
+    const items = (sl.items || []).slice(0, 4), n = items.length || 1, gw = 0.18, w = (CW - gw * (n - 1)) / n;
+    const s = this.frame({ ...sl, phase: sl.phase || 'wrapup' }, sl.title || 'Where do we use this?');
+    items.forEach((it, i) => {
+      const x = CX + i * (w + gw);
+      this.panel(s, x, CT, w, 5.45, this.NC()[i]);
+      if (it.art) this.pic(s, it.art, x + 0.3, CT + 0.3, { w: w - 0.6, h: 2.6 });
+      this.t(s, x + 0.15, CT + 3.0, w - 0.3, 0.7, String(it.title || '').toUpperCase(), { size: 30, font: DF, align: 'center', valign: 'middle' });
+      this.caption(s, x + 0.12, CT + 3.85, w - 0.24, 1.45, it.text || '', { size: 17, fill: C.white });
+    });
+    this.notes(s, sl);
+  }
+  takeaway(sl) {
+    const s = this.frame({ ...sl, phase: 'wrapup' }, 'The Big Idea');
+    this.panel(s, CX, CT, CW, 3.0, C.white);
+    this.t(s, CX + 0.4, CT + 0.2, CW - 3.2, 2.6, sl.text || '', { size: 32, font: CF, valign: 'middle', hl: C.red });
+    this.pic(s, 'bulb', CX + CW - 2.5, CT + 0.4, { h: 2.2 });
+    if (sl.emphasis) this.caption(s, CX, 4.65, CW, 1.05, sl.emphasis, { size: 22 });
+    (sl.chips || []).slice(0, 3).forEach((t, i) => { const w = (CW - 0.4) / 3; this.panel(s, CX + i * (w + 0.2), 5.9, w, 1.0, this.NC()[i + 1]); this.t(s, CX + i * (w + 0.2) + 0.15, 5.9, w - 0.3, 1.0, t, { size: 18, align: 'center', valign: 'middle' }); });
+    this.notes(s, sl);
+  }
+  exit(sl) {
+    const s = this.newSlide();
+    this.panel(s, 0.3, 0.3, 12.73, 6.9, tint(C.pink, 0.3));
+    s.addShape(this.pres.shapes.EXPLOSION1, { x: 0.6, y: 0.6, w: 8.0, h: 4.6, fill: { color: C.yel }, line: { color: C.navy, width: 4 } });
+    this.t(s, 2.2, 1.85, 4.8, 2.1, String(sl.title || 'Exit Ticket time!').toUpperCase(), { size: 60, font: DF, align: 'center', valign: 'middle' });
+    this.caption(s, 0.9, 5.4, 7.4, 1.3, sl.text || 'Work on your own. Show your steps.', { size: 22, fill: C.white });
+    this.pic(s, 'ticket', 8.8, 1.7, { w: 3.9, h: 3.8 });
+    this.notes(s, sl);
+  }
+}
+
 const TYPES = ['title', 'divider', 'donow', 'goal', 'cards', 'define', 'problem', 'numberline', 'reveal', 'equation', 'keyidea', 'steps', 'worked', 'table', 'mistake', 'agree', 'mcq', 'uses', 'takeaway', 'exit'];
 
 // <p:timing> for one slide: on each click, shapes named anim_<in>_<out>_* with
@@ -1585,7 +2014,7 @@ function timingXml(shapes) {
 
 async function renderDeck(spec, images = {}, { mode = 'native' } = {}) {
   if (!spec || !Array.isArray(spec.slides) || !spec.slides.length) throw new Error('Roteiro sem slides.');
-  const Cls = { studio: Studio, notebook: Notebook }[spec.meta?.style] || Deck;
+  const Cls = { studio: Studio, notebook: Notebook, comic: Comic }[spec.meta?.style] || Deck;
   const d = new Cls(spec, images, mode === 'builds' ? 'builds' : 'native');
   const skipped = [];
   Object.assign(C, BASE, d.theme.colors); // drawing below is synchronous, so the shared C is safe
@@ -1606,7 +2035,7 @@ async function renderDeck(spec, images = {}, { mode = 'native' } = {}) {
     zip.file(f, xml);
   }
   buf = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
-  return { buffer: buf, slides: d.count, skipped, theme: d.themeName, style: d instanceof Studio ? 'studio' : d instanceof Notebook ? 'notebook' : 'pop' };
+  return { buffer: buf, slides: d.count, skipped, theme: d.themeName, style: d instanceof Studio ? 'studio' : d instanceof Notebook ? 'notebook' : d instanceof Comic ? 'comic' : 'pop' };
 }
 
 module.exports = { renderDeck, TYPES, THEMES };
