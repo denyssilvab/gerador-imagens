@@ -1,11 +1,11 @@
-// POST { spec, images: { artId: dataUrl } } → .pptx (Lesson Slides).
+// POST { spec, images: { artId: dataUrl }, mode: "native" | "builds" } → .pptx (Lesson Slides).
 const { renderDeck } = require('./slides-render');
 
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
   try {
-    const { spec, images } = req.body || {};
-    const { buffer, slides, skipped } = await renderDeck(spec, images);
+    const { spec, images, mode } = req.body || {};
+    const { buffer, slides, skipped } = await renderDeck(spec, images, { mode });
     const name = String(spec?.meta?.filename || spec?.meta?.title || 'Lesson Slides').replace(/[^\w .()-]/g, '').trim() || 'Lesson Slides';
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.presentationml.presentation');
     res.setHeader('Content-Disposition', `attachment; filename="${name}.pptx"`);

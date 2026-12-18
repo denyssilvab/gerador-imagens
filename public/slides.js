@@ -174,9 +174,10 @@ ${example}`;
       <div class="card"><div class="card-head"><h2>4 · Baixar</h2>
         <div style="display:flex;gap:8px;align-items:center;">
           <span id="sl-dl-status" style="font-size:12px;color:var(--muted);"></span>
+          <select id="sl-mode" style="font-size:12px;"><option value="native" selected>Animações por clique (1 slide)</option><option value="builds">Revelações em slides separados</option></select>
           <button class="btn btn-primary btn-sm" id="sl-download">⬇ Baixar .pptx</button>
         </div></div>
-        <div class="card-body" style="font-size:12px;color:var(--muted);line-height:1.6;">Abra no Google Slides (Drive → Abrir com Google Slides) ou no PowerPoint. As revelações são slides em sequência com transição suave; as notas do professor ficam em cada slide.</div></div>
+        <div class="card-body" style="font-size:12px;color:var(--muted);line-height:1.6;">Abra no Google Slides (Drive → Abrir com Google Slides) ou no PowerPoint. <b>Animações por clique</b>: cada parte da explicação aparece com fade a cada clique, dentro do mesmo slide (funciona no Google Slides e no PowerPoint). <b>Slides separados</b>: cada revelação vira um slide; use se alguma animação não funcionar. As notas do professor ficam em cada slide, marcadas por clique.</div></div>
     </div>`;
     $('sl-from-app').onclick = fromApp;
     $('sl-files').onchange = (e) => loadFiles(e.target.files);
@@ -257,21 +258,21 @@ ${example}`;
   const BUILDS = {
     donow: () => 2, cards: s => (s.prompt && s.reveal ? 2 : 1), problem: s => (s.predict && s.task ? 2 : 1),
     numberline: s => Math.max(...(s.rows || []).map(r => (r.values || []).length), 2), equation: s => (s.lines || []).length + 1,
-    worked: s => (s.mode === 'together' ? (s.lines || []).length + 1 : 2), table: () => 2, mistake: () => 2, agree: () => 2, mcq: () => 2,
+    worked: s => (s.mode === 'together' ? (s.lines || []).length + 1 : 1), table: () => 2, mistake: () => 2, agree: () => 2, mcq: () => 2,
   };
   function renderOutline() {
     const sl = st.spec.slides;
     let total = 0;
     const rows = sl.map((s, i) => {
-      const b = (BUILDS[s.type] || (() => 1))(s); total += b;
+      const b = (BUILDS[s.type] || (() => 1))(s); total += (s.type === 'worked' && s.mode !== 'together') ? 2 : 1;
       const label = s.title || s.word || s.lead || s.statement || s.question || s.target || (s.type === 'title' ? st.spec.meta?.title : '') || '';
       return `<tr style="border-top:1px solid var(--border);${s.optional ? 'opacity:.6;' : ''}">
         <td style="padding:5px 8px;color:var(--muted);">${i + 1}</td>
         <td style="padding:5px 8px;"><code>${esc(s.type)}</code>${s.phase ? ` <span style="color:var(--muted);font-size:11px;">${esc(s.phase)}</span>` : ''}</td>
         <td style="padding:5px 8px;color:var(--text);">${esc(String(label).replace(/\{\{|\}\}/g, '')).slice(0, 110)}${s.optional ? ' <em style="color:var(--amber);">(opcional)</em>' : ''}</td>
-        <td style="padding:5px 8px;color:var(--muted);text-align:right;">${b > 1 ? b + ' cliques' : ''}</td></tr>`;
+        <td style="padding:5px 8px;color:var(--muted);text-align:right;">${b > 1 ? (b - 1) + (b > 2 ? ' cliques' : ' clique') : ''}</td></tr>`;
     }).join('');
-    $('sl-outline').innerHTML = `<div style="margin-bottom:8px;color:var(--text);">${sl.length} blocos → <b>${total} slides</b> (contando as revelações)</div>
+    $('sl-outline').innerHTML = `<div style="margin-bottom:8px;color:var(--text);">${sl.length} blocos → <b>${total} slides</b> com animações por clique</div>
       <table style="width:100%;border-collapse:collapse;font-size:12px;">${rows}</table>`;
   }
 
@@ -383,7 +384,7 @@ ${example}`;
         else if (a.url) images[id] = await toDataUrl(a.url);
       }
       status.textContent = 'Montando o .pptx…';
-      const r = await fetch('/api/slides', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spec: st.spec, images }) });
+      const r = await fetch('/api/slides', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spec: st.spec, images, mode: $('sl-mode').value }) });
       if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.error || `HTTP ${r.status}`); }
       const blob = await r.blob();
       const m = st.spec.meta || {};

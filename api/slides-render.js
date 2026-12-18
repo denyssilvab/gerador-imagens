@@ -1,7 +1,11 @@
 // Lesson Slides renderer: slide spec (JSON written by Claude from the Lesson
-// Guide) → .pptx buffer. Click-by-click reveals are separate slides with a
-// fade transition ("builds"), which survive import into Google Slides,
-// PowerPoint and Keynote. All text stays editable; fractions are stacked.
+// Guide) → .pptx buffer. All text stays editable; fractions are stacked.
+// Templates draw each click-by-click stage ("build") as if it were its own
+// slide. In "native" mode (default) the builds of one block are merged into a
+// single slide: a shape that is new in build k fades in on click k, and a shape
+// that is gone in build k disappears on click k (PowerPoint/Google Slides click
+// animations). In "builds" mode each build stays a separate slide with a fade
+// transition.
 const fs = require('fs');
 const path = require('path');
 const PptxGenJS = require('pptxgenjs');
@@ -71,8 +75,18 @@ function fit(text, w, h, size, min = 12) {
   return min;
 }
 
+// Records the drawing calls of one build; Deck.flush() plays them on real slides.
+class Rec {
+  constructor(bg) { this.background = { color: bg }; this.ops = []; this.notesTxt = []; }
+  addShape(type, o) { this.ops.push(['addShape', type, o]); }
+  addText(runs, o) { this.ops.push(['addText', runs, o]); }
+  addImage(o) { this.ops.push(['addImage', null, o]); }
+  addNotes(n) { this.notesTxt.push(n); }
+}
+
 class Deck {
-  constructor(spec, images) {
+  constructor(spec, images, mode = 'native') {
+    this.mode = mode; this.pending = [];
     this.spec = spec; this.meta = spec.meta || {};
     this.images = loadImages(images);
     this.pres = new PptxGenJS();
@@ -82,7 +96,42 @@ class Deck {
     this.count = 0;
   }
   img(id) { return id ? (this.images[id] || builtin(id)) : null; }
-  newSlide(bg = C.cream) { const s = this.pres.addSlide(); s.background = { color: bg }; this.count++; return s; }
+  newSlide(bg = C.cream) { const r = new Rec(bg); this.pending.push(r); return r; }
+  play(r, ops, notes) {
+    const s = this.pres.addSlide(); s.background = r.background; this.count++;
+    for (const [m, a, o] of ops) m === 'addImage' ? s.addImage(o) : s[m](a, o);
+    if (notes) s.addNotes(notes);
+  }
+  // Ends the current block: its builds become one animated slide (native) or one slide each.
+  flush() {
+    const recs = this.pending; this.pending = [];
+    if (!recs.length) return;
+    if (this.mode === 'builds' || recs.length === 1) return recs.forEach(r => this.play(r, r.ops, r.notesTxt.join('\n')));
+    // key every op; duplicates within one build get an occurrence number
+    const builds = recs.map(r => { const seen = {}; return r.ops.map(op => {
+      const k = JSON.stringify(op); seen[k] = (seen[k] || 0) + 1; return { key: k + '#' + seen[k], op }; }); });
+    const runs = {}; // key → [{from, to, op}] contiguous presence runs
+    builds.forEach((b, bi) => b.forEach(({ key, op }) => {
+      const rr = runs[key] || (runs[key] = []); const last = rr[rr.length - 1];
+      if (last && last.to === bi - 1) last.to = bi; else rr.push({ from: bi, to: bi, op });
+    }));
+    const merged = [];
+    builds.forEach((b, bi) => { let prev = -1; b.forEach(({ key }) => {
+      const inst = runs[key].find(x => x.from <= bi && bi <= x.to);
+      let at = merged.indexOf(inst);
+      if (at < 0) { at = prev + 1; merged.splice(at, 0, inst); }
+      prev = at;
+    }); });
+    const last = recs.length - 1;
+    const ops = merged.map((x, i) => {
+      const exit = x.to < last ? x.to + 1 : 0;
+      if (!x.from && !exit) return x.op;
+      const [m, a, o] = x.op; return [m, a, { ...o, objectName: `anim_${x.from}_${exit}_${i}` }];
+    });
+    const notes = recs.map(r => r.notesTxt.join('\n'));
+    const allSame = notes.every(n => n === notes[0]);
+    this.play(recs[0], ops, allSame ? notes[0] : notes.map((n, k) => (k ? `▶ CLICK ${k}: ` : '') + n).filter(n => n.trim()).join('\n\n'));
+  }
 
   rect(s, x, y, w, h, { fill = null, line = C.navy, lw = 2.5, r = 0.12, shadow = false, shape = 'round' } = {}) {
     const type = shape === 'oval' ? this.pres.shapes.OVAL : shape === 'rect' ? this.pres.shapes.RECTANGLE : this.pres.shapes.ROUNDED_RECTANGLE;
@@ -152,7 +201,7 @@ class Deck {
   }
   notes(s, sl, k = 0) {
     const n = Array.isArray(sl.notes) ? (sl.notes[k] ?? sl.notes[sl.notes.length - 1]) : sl.notes;
-    const extra = sl.optional ? 'OPTIONAL — use if time allows, or hide/skip this slide.\n' : '';
+    const extra = sl.optional && !k ? 'OPTIONAL — use if time allows, or hide/skip this slide.\n' : '';
     if (n || extra) s.addNotes(extra + (n || ''));
   }
 
@@ -398,6 +447,7 @@ class Deck {
     const think = sl.think || {};
     this.text(s, 3.2, 4.4, 9.0, 2.2, [think.text || 'Solve on your whiteboard. Hold it up when you are done!', think.hint ? `{{Hint:}} ${think.hint}` : ''].filter(Boolean), { size: 22, valign: 'middle', hl: C.dpink });
     this.notes(s, sl, 0);
+    this.flush(); // the solution is its own slide
     s = this.content(sl, `${sl.title}: solution`, 'CHECK YOUR WORK');
     if (sl.art) this.pic(s, sl.art, 10.4, 1.45, { w: 2.2, h: 2.0 });
     const gap = Math.min(0.82, 3.0 / Math.max(lines.length, 1));
@@ -537,20 +587,44 @@ class Deck {
 
 const TYPES = ['title', 'divider', 'donow', 'goal', 'cards', 'define', 'problem', 'numberline', 'reveal', 'equation', 'keyidea', 'steps', 'worked', 'table', 'mistake', 'agree', 'mcq', 'uses', 'takeaway', 'exit'];
 
-async function renderDeck(spec, images = {}) {
+// <p:timing> for one slide: on each click, shapes named anim_<in>_<out>_* with
+// in = click fade in (0.5 s) and those with out = click disappear.
+function timingXml(shapes) {
+  let id = 2; const nid = () => ++id;
+  const maxClick = Math.max(...shapes.map(s => Math.max(s.inC, s.outC)));
+  const tgt = (sp) => `<p:tgtEl><p:spTgt spid="${sp}"/></p:tgtEl>`;
+  const vis = (sp, val, delay = 0) => `<p:set><p:cBhvr><p:cTn id="${nid()}" dur="1" fill="hold"><p:stCondLst><p:cond delay="${delay}"/></p:stCondLst></p:cTn>${tgt(sp)}<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="${val}"/></p:to></p:set>`;
+  let clicks = '';
+  for (let c = 1; c <= maxClick; c++) {
+    const effects = [];
+    shapes.filter(s => s.outC === c).forEach(s => effects.push({ sp: s.sp, cls: 'exit', preset: 1, grp: s.inC ? 1 : 0, body: () => vis(s.sp, 'hidden') }));
+    shapes.filter(s => s.inC === c).forEach(s => effects.push({ sp: s.sp, cls: 'entr', preset: 10, grp: 0, body: () => vis(s.sp, 'visible') +
+      `<p:animEffect transition="in" filter="fade"><p:cBhvr><p:cTn id="${nid()}" dur="500"/>${tgt(s.sp)}</p:cBhvr></p:animEffect>` }));
+    if (!effects.length) continue;
+    const a = nid(), b = nid();
+    const inner = effects.map((e, i) => { const cid = nid(); return `<p:par><p:cTn id="${cid}" presetID="${e.preset}" presetClass="${e.cls}" presetSubtype="0" fill="hold" grpId="${e.grp}" nodeType="${i ? 'withEffect' : 'clickEffect'}"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>${e.body()}</p:childTnLst></p:cTn></p:par>`; }).join('');
+    clicks += `<p:par><p:cTn id="${a}" fill="hold"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst><p:childTnLst><p:par><p:cTn id="${b}" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>${inner}</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>`;
+  }
+  const bld = shapes.flatMap(s => [s.inC ? `<p:bldP spid="${s.sp}" grpId="0" animBg="1"/>` : '', s.outC ? `<p:bldP spid="${s.sp}" grpId="${s.inC ? 1 : 0}" animBg="1"/>` : '']).join('');
+  return `<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst><p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>${clicks}</p:childTnLst></p:cTn><p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst><p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst><p:bldLst>${bld}</p:bldLst></p:timing>`;
+}
+
+async function renderDeck(spec, images = {}, { mode = 'native' } = {}) {
   if (!spec || !Array.isArray(spec.slides) || !spec.slides.length) throw new Error('Roteiro sem slides.');
-  const d = new Deck(spec, images);
+  const d = new Deck(spec, images, mode === 'builds' ? 'builds' : 'native');
   const skipped = [];
   for (const sl of spec.slides) {
     if (!TYPES.includes(sl.type)) { skipped.push(sl.type); continue; }
-    try { d[sl.type](sl); } catch (e) { skipped.push(`${sl.type}: ${e.message}`); }
+    try { d[sl.type](sl); d.flush(); } catch (e) { d.pending = []; skipped.push(`${sl.type}: ${e.message}`); }
   }
   let buf = await d.pres.write({ outputType: 'nodebuffer' });
-  // Fade transition on every slide: builds then feel like click animations.
+  // Fade transition on every slide, plus the click animations of merged builds.
   const zip = await JSZip.loadAsync(buf);
   for (const f of Object.keys(zip.files).filter(f => /^ppt\/slides\/slide\d+\.xml$/.test(f))) {
     let xml = await zip.file(f).async('string');
-    if (!xml.includes('<p:transition')) xml = xml.replace('</p:sld>', '<p:transition spd="fast"><p:fade/></p:transition></p:sld>');
+    const shapes = [...xml.matchAll(/<p:cNvPr id="(\d+)" name="anim_(\d+)_(\d+)_\d+"/g)].map(m => ({ sp: +m[1], inC: +m[2], outC: +m[3] }));
+    const timing = shapes.length ? timingXml(shapes) : '';
+    if (!xml.includes('<p:transition')) xml = xml.replace('</p:sld>', `<p:transition spd="fast"><p:fade/></p:transition>${timing}</p:sld>`);
     zip.file(f, xml);
   }
   buf = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
