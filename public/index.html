@@ -1428,6 +1428,9 @@
     <button class="nav-item" onclick="setPage('combinar',this)">
       <span class="nav-icon">📄</span><span>Combinar Arquivos</span>
     </button>
+    <button class="nav-item" onclick="setPage('slides',this)">
+      <span class="nav-icon">🎞</span><span>Slides</span>
+    </button>
     <div class="nav-spacer"></div>
     <hr class="nav-divider" />
     <div class="user-chip" id="user-chip" style="display:none">
@@ -2604,6 +2607,9 @@
     </div>
   </div>
 
+  <!-- PAGE: LESSON SLIDES (built by /slides.js) -->
+  <div class="pg" id="pg-slides" style="overflow-y:auto;"></div>
+
   <!-- ══════════════════════════════════════════════
        PAGE: COMBINAR ARQUIVOS
   ══════════════════════════════════════════════ -->
@@ -2754,7 +2760,7 @@
 <script>
 // ── Navegação entre páginas ────────────────────────────────────────────────
 
-const PAGE_TITLES = { dashboard:'Dashboard', conteudo:'Gerar Conteúdo', revisao:'Revisão de Conteúdo', gerar:'Gerar Imagens', upscale:'Upscale', combinar:'Combinar Arquivos', config:'Configurações' };
+const PAGE_TITLES = { dashboard:'Dashboard', conteudo:'Gerar Conteúdo', revisao:'Revisão de Conteúdo', gerar:'Gerar Imagens', upscale:'Upscale', combinar:'Combinar Arquivos', slides:'Lesson Slides', config:'Configurações' };
 
 // ── Prompt do Supervisor Agent (revisão de conteúdo ELA, grades 6-8) ───────
 
@@ -8122,6 +8128,7 @@ function setPage(name, el) {
   if (name === 'dashboard')  refreshDashboard();
   if (name === 'upscale')    refreshUpscalePage();
   if (name === 'combinar')   refreshCombinarPage();
+  if (name === 'slides' && window.slidesMount) window.slidesMount();
   _refreshFolderBadges();
   try { localStorage.setItem('active_page', name); } catch (_) {}
 }
@@ -13583,7 +13590,8 @@ function openByKey(key) {
   if (!r) return;
   const url = r.upscaledUrl || r.url;
   const w = window.open('', '_blank');
-  w.document.write(`<!DOCTYPE html><html><body style="margin:0;background:#000"><img src="${url}" style="max-width:100%;display:block;margin:auto"></body></html>`);
+  w.document.write(`<!DOCTYPE html><html><body style="margin:0;background:#000"><img src="${url}" style="max-width:100%;display:block;margin:auto"><script src="/slides.js"></script>
+</body></html>`);
 }
 
 async function downloadAll() {

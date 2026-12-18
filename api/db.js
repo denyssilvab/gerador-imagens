@@ -226,6 +226,53 @@ module.exports = async function handler(req, res) {
       return res.json({ ok: true });
     }
 
+    // ── Slide art library (aba "Slides") ─────────────────────────────────────
+    // Own table + "slide-art/" storage prefix: the per-lesson image cleanup
+    // (bulk-delete-images / clear-images on `images`) never touches it.
+
+    if (action === 'slide-art-list') {
+      const userId = await getUserId();
+      if (!userId) return res.json({ ok: true, items: [] });
+      const { data, error } = await sb.from('slide_art').select('*').eq('user_id', userId).order('created_at', { ascending: false });
+      if (error) throw error;
+      return res.json({ ok: true, items: data });
+    }
+
+    if (action === 'slide-art-save') {
+      const userId = await getUserId();
+      if (!userId) return res.status(401).json({ error: 'Não autenticado' });
+      const { slug, label, tags, prompt, dataUrl } = req.body;
+      const cleanSlug = String(slug || '').toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
+      if (!cleanSlug || !dataUrl?.startsWith('data:image/png;base64,')) return res.status(400).json({ error: 'slug e PNG obrigatórios' });
+
+      const { data: old } = await sb.from('slide_art').select('storage_path').eq('user_id', userId).eq('slug', cleanSlug).maybeSingle();
+      const buffer = Buffer.from(dataUrl.split(',')[1], 'base64');
+      const path = `${userId}/slide-art/${cleanSlug}_${Date.now()}.png`;
+      const { data: upData, error: upErr } = await sb.storage.from('images').upload(path, buffer, { contentType: 'image/png', upsert: true });
+      if (upErr) return res.status(502).json({ error: `Falha no upload ao Storage: ${upErr.message || upErr}` });
+      const { data: urlData } = sb.storage.from('images').getPublicUrl(upData.path);
+      const url = toPublicUrl(urlData.publicUrl);
+
+      const { data, error } = await sb.from('slide_art')
+        .upsert({ user_id: userId, slug: cleanSlug, label: label || cleanSlug, tags: Array.isArray(tags) ? tags : [], prompt: prompt || null, storage_path: upData.path, url },
+                { onConflict: 'user_id,slug' })
+        .select().single();
+      if (error) throw error;
+      if (old?.storage_path && old.storage_path !== upData.path) await sb.storage.from('images').remove([old.storage_path]);
+      return res.json({ ok: true, item: data });
+    }
+
+    if (action === 'slide-art-delete') {
+      const userId = await getUserId();
+      if (!userId) return res.status(401).json({ error: 'Não autenticado' });
+      const { slug } = req.body;
+      const { data: row } = await sb.from('slide_art').select('storage_path').eq('user_id', userId).eq('slug', slug).maybeSingle();
+      if (row?.storage_path) await sb.storage.from('images').remove([row.storage_path]);
+      const { error } = await sb.from('slide_art').delete().eq('user_id', userId).eq('slug', slug);
+      if (error) throw error;
+      return res.json({ ok: true });
+    }
+
     // ── Contents ─────────────────────────────────────────────────────────────
 
     if (action === 'save-content') {

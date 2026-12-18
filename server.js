@@ -29,6 +29,8 @@ app.use(express.static(path.join(__dirname, 'public'), { etag: false, maxAge: 0 
 // ── Node handler (Vercel-style req/res) ───────────────────────────────────
 const dbHandler = require('./api/db');
 app.all('/api/db', express.json({ limit: '50mb' }), (req, res) => dbHandler(req, res));
+const slidesHandler = require('./api/slides');
+app.all('/api/slides', express.json({ limit: '80mb' }), (req, res) => slidesHandler(req, res));
 
 // ── Edge handlers (Web Request → Response) ────────────────────────────────
 function edgeRoute(file) {
@@ -75,6 +77,7 @@ app.all('/api/claude',         edgeRoute('claude.js'));
 app.all('/api/claude-batch',   edgeRoute('claude-batch.js'));
 app.all('/api/upscale',        edgeRoute('upscale.js'));
 app.all('/api/upscale-status', edgeRoute('upscale-status.js'));
+app.all('/api/slide-art',      edgeRoute('slide-art.js'));
 
 app.get('/healthz', (_req, res) => res.json({ ok: true }));
 
