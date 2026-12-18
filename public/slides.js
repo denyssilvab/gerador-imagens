@@ -29,7 +29,7 @@ phase ∈ warmup | challenge | ido | wedo | youdo | checkin | wrapup (sets color
 - donow: { skill, problems: [{q, a}] (2-3), reminder, after, badge? }  → 2 builds (problems, answers)
 - goal: { target, question }
 - divider: { phase, word, sub, art }
-- cards: { phase, title, badge, cards: [{art, title, text}] (2-4), prompt?, reveal? }  → prompt then reveal = 2 builds
+- cards: { phase, title, badge, cards: [{art, title, text}] (2-4), prompt?, reveal?, hide_text? }  → prompt then reveal = 2 builds; hide_text: true hides the card texts until the reveal (use when the texts are answers)
 - define: { phase, title, term, text, note?, callout?, art?, side?: [math, math] }
 - problem: { phase, title, text, art, predict?: {question, options: [2 short options]}, task?: {text, hint} }  → predict slide then task slide
 - numberline: { phase, title, rows: [{label, values}] x2 (same length, 3-7), step_labels?: [top, bottom], captions: [one per value] }  → one build per value
@@ -40,7 +40,7 @@ phase ∈ warmup | challenge | ido | wedo | youdo | checkin | wrapup (sets color
 - worked: { phase, mode: "together"|"youdo", title, text, art, think?: {text, hint} (youdo), lines: [{label, math}] (2-5), result, check }
      together → builds line by line; youdo → problem+whiteboard slide, then solution slide
 - table: { phase, title, text, art, rows: [{label, values}] x2 (2-5 values), given: [[row,col],...], arrow_label?, prompt, result }  → 2 builds
-- mistake: { phase, title, setup, wrong, prompt, correct, explanation, art }  → 2 builds
+- mistake: { phase, title, setup, wrong, prompt, correct, explanation, art }  → 2 builds. ONLY for a real student error (the "wrong" work is crossed out with a red X).
 - agree: { statement, answer: "agree"|"disagree", explanation }  (thumbs up/down, no movement)
 - mcq: { question, options: [4 math strings], correct: index 0-3, answer_label }  (Four Corners: students walk to a corner)
 - uses: { title, items: [{art, title, text}] (3-4) }
@@ -57,6 +57,7 @@ CONTENT RULES
 - Every number and answer must be mathematically correct. Recompute each line.
 - Keep on-slide text short (projected for a classroom). Full explanations go in "notes".
 - Aim for a 45-50 minute class: Do Now → goal → warm-up → challenge/discovery → key idea → we do → you do (2-3 examples) → spot the mistake (if the guide has a common error) → check-in → wrap-up → exit ticket. Mark lower-priority examples "optional": true.
+- The Do Now reviews a real prerequisite skill from an earlier grade that today's lesson uses (e.g. multiplication facts, fractions, equivalent fractions, integers), at grade level. Never trivial one-digit addition.
 - Exactly ONE movement activity per lesson (mcq = Four Corners). Other checks use whiteboards, fingers or thumbs.
 - Predict before solving whenever the lesson has a challenge problem.
 - Reveal answers on the next build, never on the same slide as the question.
@@ -64,7 +65,9 @@ CONTENT RULES
 
 ART
 - Built-in art ids (free, already drawn): ${Object.entries(BUILTIN).map(([k, v]) => `${k} (${v})`).join('; ')}.
-- For lesson-specific characters/objects, add entries to "art" with a short kebab-case id, a label and an English "prompt" describing ONE subject (e.g. "a middle school boy with curly hair holding a pizza box, full body, side view"). Reuse a built-in when it fits. Keep new art to 6 or fewer. Characters named in the lesson get their own art (reuse the same id on every slide about them).
+- Use a built-in only when its subject truly matches the card/slide (a sneaker is not "sports", a price tag is not "music"). Otherwise declare new art.
+- Every art id used in "slides" must be a built-in or declared in "art".
+- For lesson-specific characters/objects, add entries to "art" with a short kebab-case id, a label and an English "prompt" describing ONE subject (e.g. "a middle school boy with curly hair holding a pizza box, full body, side view"). Reuse a built-in when it fits. Keep new art to 8 or fewer. Characters named in the lesson get their own art (reuse the same id on every slide about them).
 
 ${SCHEMA}
 
@@ -195,8 +198,13 @@ ${example}`;
     $('sl-lesson').value = $('content-lesson')?.value || '';
     $('sl-ccss').value = $('content-ccss')?.value || '';
     $('sl-title').value = $('content-lesson-name')?.value || titleFrom(st.sources.lesson);
+    gradeFromCcss();
     $('sl-lesson-text').value = st.sources.lesson;
     srcStatus();
+  }
+  function gradeFromCcss() {
+    const g = /^([678])\./.exec($('sl-ccss').value.trim());
+    if (g) $('sl-grade').value = `${g[1]}th Grade`;
   }
   function titleFrom(t) { const m = /\[TITLE:\s*([^\]]+)\]/.exec(t || ''); return m ? m[1].trim() : ''; }
   async function loadFiles(files) {
@@ -209,6 +217,7 @@ ${example}`;
       if (m && n.includes('lesson guide')) { $('sl-lesson').value = String(+m[1]); $('sl-title').value = m[2].trim(); $('sl-ccss').value = m[3].trim(); }
     }
     if (!$('sl-title').value) $('sl-title').value = titleFrom(st.sources.lesson);
+    gradeFromCcss();
     srcStatus();
   }
   function srcStatus() {
@@ -234,9 +243,10 @@ ${example}`;
       spec.meta = { ...meta, ...(spec.meta || {}), grade: meta.grade, lesson: meta.lesson || spec.meta?.lesson, ccss: meta.ccss || spec.meta?.ccss };
       setSpec(spec);
       let cost = '';
-      if (usage && typeof TEXT_MODEL_PRICES !== 'undefined' && TEXT_MODEL_PRICES[model]) {
-        const p = TEXT_MODEL_PRICES[model];
-        cost = ` · ≈ $${(((usage.input_tokens || 0) * p.input + (usage.output_tokens || 0) * p.output) / 1e6).toFixed(2)}`;
+      if (usage) {
+        const usd = typeof _callCostUSD === 'function' ? _callCostUSD(model, usage) : null;
+        st.lastUsage = { model, ...usage, usd };
+        cost = ` · ${usage.input} tokens in / ${usage.output} out` + (usd != null ? ` · ≈ $${usd.toFixed(3)}` : '');
       }
       status.textContent = `✓ ${spec.slides.length} blocos${cost}`;
     } catch (e) {
@@ -325,12 +335,56 @@ ${example}`;
     $('sl-art').querySelectorAll('[data-save]').forEach(b => b.onclick = () => saveArt(b.dataset.save));
     $('sl-art').querySelectorAll('[data-up]').forEach(b => b.onclick = () => uploadArt(b.dataset.up));
   }
+  function loadImg(src) { return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; }); }
+  // References go flattened on white (a transparent PNG can read as black to the model).
   let _refs = null;
   async function styleRefs() {
     if (_refs) return _refs;
-    _refs = await Promise.all(STYLE_REFS.map(id => toDataUrl(`/slide-art/${id}.png`)));
+    _refs = await Promise.all(STYLE_REFS.map(async id => {
+      const im = await loadImg(`/slide-art/${id}.png`);
+      const c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0);
+      return c.toDataURL('image/png');
+    }));
     return _refs;
   }
+  // Scales to 640 px and, when the model drew on white, makes the white that
+  // touches the edges transparent (flood fill), with a soft 1-px edge.
+  async function finishArt(dataUrl, knockOut) {
+    const im = await loadImg(dataUrl), S = 640;
+    const c = document.createElement('canvas'); c.width = S; c.height = Math.round(S * im.height / im.width);
+    const g = c.getContext('2d'); g.drawImage(im, 0, 0, c.width, c.height);
+    if (knockOut) {
+      const W = c.width, H = c.height, d = g.getImageData(0, 0, W, H), px = d.data;
+      const light = (i) => Math.min(px[i * 4], px[i * 4 + 1], px[i * 4 + 2]);
+      const seen = new Uint8Array(W * H), q = [];
+      for (let x = 0; x < W; x++) { q.push(x, (H - 1) * W + x); }
+      for (let y = 0; y < H; y++) { q.push(y * W, y * W + W - 1); }
+      while (q.length) {
+        const i = q.pop(); if (seen[i] || light(i) < 225) continue;
+        seen[i] = 1; px[i * 4 + 3] = 0;
+        const x = i % W, y = (i / W) | 0;
+        if (x > 0) q.push(i - 1); if (x < W - 1) q.push(i + 1); if (y > 0) q.push(i - W); if (y < H - 1) q.push(i + W);
+      }
+      for (let i = 0; i < W * H; i++) {
+        if (seen[i]) continue;
+        const x = i % W, y = (i / W) | 0;
+        const nb = (x > 0 && seen[i - 1]) || (x < W - 1 && seen[i + 1]) || (y > 0 && seen[i - W]) || (y < H - 1 && seen[i + W]);
+        if (nb && light(i) > 150) px[i * 4 + 3] = Math.round(255 * (255 - light(i)) / 105);
+      }
+      g.putImageData(d, 0, 0);
+    }
+    // trim the empty margin (keeps a small pad) so the subject fills its box on the slide
+    const W = c.width, H = c.height, px = g.getImageData(0, 0, W, H).data;
+    let x0 = W, y0 = H, x1 = -1, y1 = -1;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (px[(y * W + x) * 4 + 3] > 12) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x1 < 0) return c.toDataURL('image/png');
+    const pad = 8; x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(W - 1, x1 + pad); y1 = Math.min(H - 1, y1 + pad);
+    const t = document.createElement('canvas'); t.width = x1 - x0 + 1; t.height = y1 - y0 + 1;
+    t.getContext('2d').drawImage(c, x0, y0, t.width, t.height, 0, 0, t.width, t.height);
+    return t.toDataURL('image/png');
+  }
+  window._slidesFinishArt = finishArt;
   async function genArt(id) {
     const key = openaiKey();
     if (!key) { say('Adicione uma API Key da OpenAI no cofre (Configurações).', 'warn'); return; }
@@ -341,7 +395,8 @@ ${example}`;
         body: JSON.stringify({ apiKey: key, prompt: a.prompt, refs: await styleRefs(), model: $('sl-img-model').value, quality: $('sl-img-quality').value }) });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
-      a.dataUrl = d.dataUrl; a.status = 'generated';
+      a.dataUrl = await finishArt(d.dataUrl, !d.transparent); a.status = 'generated';
+      if (d.usage) { (st.imageUsage ||= []).push({ id, model: $('sl-img-model').value, quality: $('sl-img-quality').value, ...d.usage }); console.info('[custo] slide-art', id, JSON.stringify(d.usage)); }
     } catch (e) { a.status = prevStatus; say(`Ilustração "${a.label}": ${e.message}`, 'err'); }
   }
   async function generateMissing() {

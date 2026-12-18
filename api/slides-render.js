@@ -172,11 +172,17 @@ class Deck {
   // "3/4 ÷ 1/4 = 3" → tokens; a/b tokens become stacked fractions. y = vertical center.
   math(s, x, y, expr, { size = 32, color = C.navy, align = 'left', width = null, maxW = null } = {}) {
     const measure = (sz) => {
-      const parts = String(expr ?? '').trim().split(/\s+/).map(t => {
+      // consecutive non-fraction tokens become one text run ("5 dogs for every 3 cats")
+      const toks = [];
+      String(expr ?? '').trim().split(/\s+/).forEach(t => {
         const m = /^(\d+)\/(\d+)$/.exec(t);
-        if (m) return { f: true, n: m[1], d: m[2], w: Math.max(m[1].length, m[2].length) * 0.6 * sz * 0.8 / 72 + 0.12 };
-        return { f: false, t, w: Math.max(t.length, 1) * 0.6 * sz / 72 };
+        if (m) toks.push({ f: true, n: m[1], d: m[2] });
+        else if (toks.length && !toks[toks.length - 1].f) toks[toks.length - 1].t += ' ' + t;
+        else toks.push({ f: false, t });
       });
+      const parts = toks.map(p => p.f
+        ? { ...p, w: Math.max(p.n.length, p.d.length) * 0.6 * sz * 0.8 / 72 + 0.12 }
+        : { ...p, w: Math.max(p.t.length, 1) * 0.56 * sz / 72 });
       const gap = sz / 72 * 0.28;
       return { parts, gap, total: parts.reduce((a, p) => a + p.w, 0) + gap * (parts.length - 1) };
     };
@@ -285,7 +291,7 @@ class Deck {
         if (c.art) this.pic(s, c.art, x + 0.2, 2.15, { w: cw - 0.4, h: hasBar ? 1.45 : 1.9 });
         const ty = c.art ? (hasBar ? 3.7 : 4.2) : 2.3;
         this.text(s, x + 0.1, ty, cw - 0.2, 0.55, c.title || '', { size: 24, font: TF, bold: false, align: 'center' });
-        if (c.text) this.text(s, x + 0.2, ty + 0.6, cw - 0.4, Math.max(0.4, 2.0 + ch - (ty + 0.6) - 0.12), c.text, { size: 15, color: C.gray, align: 'center' });
+        if (c.text && !(sl.hide_text && builds === 2 && k === 1)) this.text(s, x + 0.2, ty + 0.6, cw - 0.4, Math.max(0.4, 2.0 + ch - (ty + 0.6) - 0.12), c.text, { size: 15, color: C.gray, align: 'center' });
       });
       if (hasBar) {
         const dark = builds === 2 ? k === 2 : !sl.prompt;

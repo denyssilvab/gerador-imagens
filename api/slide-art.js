@@ -1,7 +1,9 @@
 export const config = { runtime: 'edge' };
 
-// One illustration for Lesson Slides, in the house style, with a transparent
-// background. When reference images are sent, uses /v1/images/edits so the
+// One illustration for Lesson Slides, in the house style. gpt-image-1 models
+// return a transparent background; the others (gpt-image-2…) do not support it,
+// so they draw on plain white and the browser removes the white from the edges
+// (response field "transparent" says which). When reference images are sent, uses /v1/images/edits so the
 // model copies their line weight, palette and proportions (style lock).
 
 const STYLE = [
@@ -10,7 +12,7 @@ const STYLE = [
   'Bold simple shapes, flat fills, no gradients, no shading, no texture.',
   'Limited palette: pink #ff4fa3, yellow #ffd23f, cyan #6fe3ef, green #5cc489, orange #ff7a1a, purple #7b4fd6, navy #1d2a5c, white.',
   'One centered subject, fully inside the frame, generous empty margin.',
-  'Transparent background. No text, no letters, no numbers, no watermark.',
+  'No text, no letters, no numbers, no watermark.',
   'Friendly, inclusive, age-appropriate.',
 ].join(' ');
 
@@ -36,7 +38,9 @@ export default async function handler(req) {
   if (!apiKey) return json({ error: 'API key da OpenAI obrigatória.' }, 400);
   if (!prompt?.trim()) return json({ error: 'Descrição da ilustração obrigatória.' }, 400);
 
-  const fullPrompt = `${STYLE}\n\nSubject: ${prompt.trim()}` +
+  const transparent = /^gpt-image-1/.test(model);
+  const bg = transparent ? 'Transparent background.' : 'Plain solid pure white (#ffffff) background with nothing else on it: no floor, no ground shadow, no frame.';
+  const fullPrompt = `${STYLE} ${bg}\n\nSubject: ${prompt.trim()}` +
     (refs.length ? '\n\nMatch the drawing style of the reference images exactly (outline weight, palette, proportions), but draw only the new subject.' : '');
   const q = ['low', 'medium', 'high'].includes(quality) ? quality : 'medium';
 
@@ -48,7 +52,7 @@ export default async function handler(req) {
     fd.append('prompt', fullPrompt);
     fd.append('size', '1024x1024');
     fd.append('quality', q);
-    fd.append('background', 'transparent');
+    if (transparent) fd.append('background', 'transparent');
     fd.append('output_format', 'png');
     blobs.forEach((b, i) => fd.append('image[]', b, `ref${i}.png`));
     res = await fetch('https://api.openai.com/v1/images/edits', {
@@ -59,7 +63,7 @@ export default async function handler(req) {
     res = await fetch('https://api.openai.com/v1/images/generations', {
       method: 'POST', signal: req.signal,
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({ model, prompt: fullPrompt, n: 1, size: '1024x1024', quality: q, background: 'transparent', output_format: 'png' }),
+      body: JSON.stringify({ model, prompt: fullPrompt, n: 1, size: '1024x1024', quality: q, ...(transparent ? { background: 'transparent' } : {}), output_format: 'png' }),
     });
   }
 
@@ -67,5 +71,5 @@ export default async function handler(req) {
   if (!res.ok) return json({ error: data.error?.message || `OpenAI HTTP ${res.status}` }, res.status);
   const b64 = data.data?.[0]?.b64_json;
   if (!b64) return json({ error: 'Nenhuma imagem retornada pela OpenAI' }, 502);
-  return json({ ok: true, dataUrl: `data:image/png;base64,${b64}`, usage: data.usage || null });
+  return json({ ok: true, dataUrl: `data:image/png;base64,${b64}`, usage: data.usage || null, transparent });
 }
