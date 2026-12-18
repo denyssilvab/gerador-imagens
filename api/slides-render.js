@@ -22,25 +22,25 @@ const C = { ...BASE };
 // motif, cover order, section dividers). "navy" is the ink, "cream" the page,
 // "pink" the highlight on white.
 const THEMES = {
-  classic: { colors: {}, header: 'bar', motif: 'tape', divider: 'circles', covers: ['hero', 'number', 'sticker', 'question', 'scene'] },
+  classic: { colors: {}, header: 'bar', motif: 'tape', divider: 'circles', covers: ['hero', 'panel', 'sticker', 'question', 'scene'] },
   sunset: { // Ratios & Proportional Relationships
     colors: { navy: '2B1D4E', cream: 'FFF5EA', pink: 'E8456B', dpink: 'A3123F', yel: 'FFC23D', cyan: '7FD8D0', green: '2FA97B', orange: 'FF7A3D', lilac: 'C9A7FF', blue: '4F6BD8', gray: '76668F' },
-    header: 'bar', motif: 'tape', divider: 'circles', covers: ['hero', 'number', 'sticker', 'question', 'scene'] },
+    header: 'bar', motif: 'tape', divider: 'circles', covers: ['hero', 'panel', 'sticker', 'question', 'scene'] },
   arctic: { // The Number System
     colors: { navy: '0F2A4A', cream: 'EFF6FF', pink: '2F6FE4', dpink: '17459E', yel: 'FFD95A', cyan: '8FDDF7', green: '1FA37A', orange: 'FF8A3D', lilac: 'A9B8FF', blue: '6C5CE0', gray: '5E7391' },
-    header: 'side', motif: 'numberline', divider: 'split', covers: ['number', 'question', 'scene', 'hero', 'sticker'] },
+    header: 'side', motif: 'numberline', divider: 'split', covers: ['panel', 'question', 'scene', 'hero', 'sticker'] },
   mint: { // Expressions & Equations
     colors: { navy: '133B3A', cream: 'F0FAF4', pink: 'D9467E', dpink: 'A01B52', yel: 'FFD23F', cyan: '7FE0D6', green: '23A26E', orange: 'FF8A3D', lilac: 'B9A4FF', blue: '3F7AD6', gray: '5F7B78' },
-    header: 'corner', motif: 'symbols', divider: 'motif', covers: ['sticker', 'hero', 'question', 'number', 'scene'] },
+    header: 'corner', motif: 'symbols', divider: 'motif', covers: ['sticker', 'hero', 'question', 'panel', 'scene'] },
   grape: { // Geometry
     colors: { navy: '2A1B5C', cream: 'F7F3FF', pink: 'E2408F', dpink: 'A3125E', yel: 'FFC93C', cyan: '6FDFF0', green: '33B07E', orange: 'FF7A1A', lilac: '9F86FF', blue: '5B6BE0', gray: '6F6790' },
-    header: 'corner', motif: 'shapes', divider: 'motif', covers: ['scene', 'sticker', 'number', 'hero', 'question'] },
+    header: 'corner', motif: 'shapes', divider: 'motif', covers: ['scene', 'sticker', 'panel', 'hero', 'question'] },
   berry: { // Statistics & Probability
     colors: { navy: '3A1530', cream: 'FFF2F3', pink: 'D93A55', dpink: '9E1530', yel: 'FFD166', cyan: '76D7E8', green: '2FAE80', orange: 'FF8C42', lilac: 'C3A6FF', blue: '4D72D9', gray: '84687A' },
-    header: 'side', motif: 'bars', divider: 'split', covers: ['question', 'scene', 'hero', 'sticker', 'number'] },
+    header: 'side', motif: 'bars', divider: 'split', covers: ['question', 'scene', 'hero', 'sticker', 'panel'] },
   ocean: { // Functions
     colors: { navy: '0B2E4F', cream: 'EEF8FB', pink: 'F2557F', dpink: 'B0184A', yel: 'FFCF4A', cyan: '7FDCEB', green: '22A57C', orange: 'FF8A3D', lilac: 'AFA5FF', blue: '3D6FD9', gray: '5D7488' },
-    header: 'bar', motif: 'grid', divider: 'motif', covers: ['question', 'number', 'hero', 'scene', 'sticker'] },
+    header: 'bar', motif: 'grid', divider: 'motif', covers: ['question', 'panel', 'hero', 'scene', 'sticker'] },
 };
 const DOMAIN_THEME = { RP: 'sunset', NS: 'arctic', EE: 'mint', G: 'grape', SP: 'berry', F: 'ocean' };
 function themeFor(meta = {}) {
@@ -93,6 +93,9 @@ const plain = (s) => String(s ?? '').replace(/\{\{|\}\}/g, '');
 // Shrinks the font until the estimated wrapped text fits the box.
 function fit(text, w, h, size, min = 12) {
   const t = plain(Array.isArray(text) ? text.join('\n') : text);
+  // never break inside a word: the longest word must fit on one line
+  const longest = Math.max(1, ...t.split(/\s+/).map(x => x.length));
+  size = Math.max(min, Math.min(size, Math.floor((w * 72) / (longest * 0.66))));
   for (let s = size; s >= min; s -= 1) {
     const cpl = Math.max(1, (w * 72) / (s * 0.56));
     const lines = t.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / cpl)), 0);
@@ -307,7 +310,7 @@ class Deck {
     const m = this.meta, covers = this.theme.covers;
     const n = parseInt(m.lesson, 10) || 1;
     const layout = sl.layout || m.cover || covers[(n - 1) % covers.length];
-    const fn = { hero: 'coverHero', number: 'coverNumber', question: 'coverQuestion', scene: 'coverScene', sticker: 'coverSticker' }[layout] || 'coverHero';
+    const fn = { hero: 'coverHero', number: 'coverPanel', panel: 'coverPanel', question: 'coverQuestion', scene: 'coverScene', sticker: 'coverSticker' }[layout] || 'coverHero';
     const s = this[fn](sl, m);
     this.notes(s, sl);
   }
@@ -316,7 +319,8 @@ class Deck {
     const sub = sl.subtitle && plain(sl.subtitle).trim().toLowerCase() !== String(m.title || '').trim().toLowerCase() ? sl.subtitle : '';
     return sub || [m.ccss, m.domain].filter(Boolean).join('  ·  ');
   }
-  gradePill(m) { return `${(m.grade || '').toUpperCase()} MATH  ·  LESSON ${m.lesson || ''}`.trim(); }
+  // covers are for students: grade only, no lesson number (it stays in the footer and file name)
+  gradePill(m) { return `${(m.grade || '').toUpperCase()} MATH`.trim(); }
   coverHero(sl, m) {
     const s = this.newSlide();
     this.rect(s, 0, 0, 13.333, 2.1, { fill: C.cyan, line: null, shape: 'rect' });
@@ -330,18 +334,19 @@ class Deck {
     arts.forEach((a, i) => this.pic(s, a, pos[i][0], pos[i][1], { w: 2.1, h: 2.2 }));
     return s;
   }
-  coverNumber(sl, m) {
+  // topic panel: the lesson title is the hero on a color panel, illustrations on the right
+  coverPanel(sl, m) {
     const s = this.newSlide();
-    this.rect(s, 0, 0, 4.7, 7.5, { fill: C.pink, line: null, shape: 'rect' });
-    this.motif(s, this.theme.motif, 0.55, 5.9, 3.6, 1.0, { alpha: 55 });
-    this.text(s, 0.5, 0.75, 3.7, 0.6, 'LESSON', { size: 30, font: TF, bold: false, color: C.white, align: 'center', shrink: false });
-    this.text(s, 0.2, 1.3, 4.3, 3.6, String(m.lesson || '').padStart(2, '0'), { size: 190, font: TF, bold: false, color: C.yel, align: 'center', valign: 'middle', shrink: false });
-    this.text(s, 0.5, 4.9, 3.7, 0.5, (m.grade || '').toUpperCase() + ' MATH', { size: 20, font: TF, bold: false, color: C.white, align: 'center', shrink: false });
-    this.pill(s, 5.3, 0.7, [m.ccss, m.domain].filter(Boolean).join('  ·  ') || ' ', C.navy, C.white, 15, 0.5);
-    this.text(s, 5.3, 1.5, 7.5, 2.7, this.coverText(m), { size: 56, font: TF, bold: false, spacing: 0.95, valign: 'middle' });
-    this.text(s, 5.35, 4.25, 7.3, 0.8, this.subOf(sl, m), { size: 22, color: C.gray });
+    this.rect(s, 0, 0, 7.4, 7.5, { fill: C.pink, line: null, shape: 'rect' });
+    this.rect(s, 7.4, 0, 0.12, 7.5, { fill: C.navy, line: null, shape: 'rect' });
+    this.motif(s, this.theme.motif, 0.75, 6.15, 3.2, 0.85, { alpha: 45, dark: true });
+    this.text(s, 0.75, 0.75, 6.2, 0.45, this.gradePill(m), { size: 16, font: TF, bold: false, color: C.yel, shrink: false });
+    const tt = this.coverText(m);
+    this.text(s, 0.75, 1.35, 6.3, 3.3, [tt[0], tt[1].replace(/\{\{|\}\}/g, '')], { size: 56, font: TF, bold: false, color: C.white, valign: 'middle', spacing: 0.95 });
+    this.text(s, 0.78, 4.8, 6.2, 1.0, this.subOf(sl, m), { size: 22, color: C.white, hl: C.yel });
     const arts = (sl.art || []).slice(0, 3);
-    arts.forEach((a, i) => this.pic(s, a, 5.3 + i * 2.6, 5.05, { w: 2.3, h: 2.0 }));
+    const pos = arts.length === 1 ? [[8.4, 1.3, 4.3, 4.9]] : arts.length === 2 ? [[8.2, 0.8, 3.2, 3.2], [9.9, 3.9, 3.0, 3.0]] : [[8.1, 0.7, 2.6, 2.7], [10.5, 1.6, 2.4, 2.6], [8.9, 4.0, 3.1, 3.0]];
+    arts.forEach((a, i) => this.pic(s, a, pos[i][0], pos[i][1], { w: pos[i][2], h: pos[i][3] }));
     return s;
   }
   coverQuestion(sl, m) {
@@ -640,15 +645,16 @@ class Deck {
     this.notes(s, sl, 1);
   }
   table(sl) {
-    const rows = (sl.rows || []).slice(0, 2), n = Math.min(Math.max(...rows.map(r => (r.values || []).length), 2), 5);
+    const rows = (sl.rows || []).slice(0, 3), nr = rows.length, n = Math.min(Math.max(...rows.map(r => (r.values || []).length), 2), 5);
     const given = new Set((sl.given || [[0, 0], [1, 0]]).map(([r, c]) => `${r},${c}`));
-    const tx = 2.9, ty = 3.35, cw = Math.min(2.0, 9.2 / n), rh = 0.9;
+    const tx = 2.9, ty = nr === 3 ? 3.15 : 3.35, cw = Math.min(2.0, 9.2 / n), rh = nr === 3 ? 0.8 : 0.9;
+    const rowCol = (ri) => [C.navy, C.pink, C.green][ri];
     for (let k = 1; k <= 2; k++) {
       const s = this.content(sl, sl.title, k === 1 ? (sl.badge || 'USE A RATIO TABLE') : 'CHECK YOUR WORK');
       if (sl.art) this.pic(s, sl.art, 10.5, 1.4, { w: 2.3, h: 2.1 });
       this.text(s, 0.9, 1.85, 9.4, 1.0, sl.text || '', { size: 20 });
       rows.forEach((r, ri) => {
-        const y = ty + ri * rh, col = ri ? C.pink : C.navy;
+        const y = ty + ri * rh, col = rowCol(ri);
         this.rect(s, 0.9, y, 2.0, rh, { fill: col, shape: 'rect' });
         this.text(s, 0.95, y, 1.9, rh, r.label, { size: 18, font: TF, bold: false, color: C.white, align: 'center', valign: 'middle' });
         for (let i = 0; i < n; i++) {
@@ -664,8 +670,10 @@ class Deck {
         const xe = tx + (n - 1) * cw + cw / 2;
         this.line(s, tx + cw / 2, ty - 0.28, xe, ty - 0.28, C.orange, 4, true);
         this.text(s, (tx + xe) / 2 - 1.4, ty - 0.78, 2.8, 0.45, sl.arrow_label, { size: 22, font: TF, bold: false, color: C.orange, align: 'center', shrink: false });
-        this.line(s, tx + cw / 2, ty + 2 * rh + 0.28, xe, ty + 2 * rh + 0.28, C.orange, 4, true);
-        this.text(s, (tx + xe) / 2 - 1.4, ty + 2 * rh + 0.3, 2.8, 0.45, sl.arrow_label, { size: 22, font: TF, bold: false, color: C.orange, align: 'center', shrink: false });
+        if (nr === 2) {
+          this.line(s, tx + cw / 2, ty + 2 * rh + 0.28, xe, ty + 2 * rh + 0.28, C.orange, 4, true);
+          this.text(s, (tx + xe) / 2 - 1.4, ty + 2 * rh + 0.3, 2.8, 0.45, sl.arrow_label, { size: 22, font: TF, bold: false, color: C.orange, align: 'center', shrink: false });
+        }
       }
       this.bar(s, 6.0, k === 1 ? (sl.prompt || '') : (sl.result || ''), { dark: k === 2 });
       this.notes(s, sl, k - 1);
@@ -762,6 +770,361 @@ class Deck {
   }
 }
 
+// ── "Studio" layout: a second, structurally different look for the lesson ────
+// Every content slide has a full-height color panel on the left (section,
+// title, activity, illustration) and the content on white at the right; soft
+// tinted cards without outlines or offset shadows; vertical timelines and rows.
+const tint = (hex, f) => {
+  const n = parseInt(hex, 16), m = (v) => Math.round(v + (255 - v) * f);
+  return ((1 << 24) + (m(n >> 16) << 16) + (m((n >> 8) & 255) << 8) + m(n & 255)).toString(16).slice(1).toUpperCase();
+};
+const X = 4.75, W = 8.1; // content area
+
+class Studio extends Deck {
+  frame(sl, title, badge, art) {
+    const P = ph(sl.phase), s = this.newSlide(C.white), tc = P.text;
+    this.rect(s, 0, 0, 4.25, 7.5, { fill: P.color, line: null, shape: 'rect' });
+    s.addText(String(sl.section || P.label), { x: 0.45, y: 0.5, w: 3.4, h: 0.4, fontFace: BF, fontSize: 14, bold: true, color: tc, charSpacing: 3, margin: 0 });
+    this.rect(s, 0.45, 0.95, 0.55, 0.07, { fill: tc, line: null, shape: 'rect' });
+    if (title) this.text(s, 0.45, 1.2, 3.45, 2.5, title, { size: 32, color: tc, hl: tc, spacing: 1.0 });
+    const b = sl.optional ? 'IF TIME · OPTIONAL' : badge;
+    if (b) this.pill(s, 0.45, 3.85, b, C.white, C.navy, 13, 0.44);
+    if (art) this.pic(s, art, 0.45, 4.55, { w: 3.35, h: 2.45 });
+    else this.motif(s, this.theme.motif, 0.6, 5.6, 3.0, 1.0, { alpha: 35, dark: tc === C.white });
+    this.text(s, X, 7.08, W, 0.28, this.foot, { size: 10, color: C.gray, bold: false, shrink: false });
+    return s;
+  }
+  box(s, x, y, w, h, fill) { this.rect(s, x, y, w, h, { fill, line: null, r: 0.16 }); }
+  bandMsg(s, y, txt, dark, h = 1.0) {
+    this.box(s, X, y, W, h, dark ? C.navy : tint(C.yel, 0.55));
+    this.text(s, X + 0.3, y, W - 0.6, h, txt, { size: 20, valign: 'middle', color: dark ? C.white : C.navy, hl: dark ? C.yel : C.dpink });
+  }
+  story(s, y, h, txt, size = 24) {
+    this.rect(s, X, y + 0.05, 0.09, h - 0.1, { fill: C.pink, line: null, shape: 'rect' });
+    this.text(s, X + 0.35, y, W - 0.35, h, txt, { size, valign: 'middle' });
+  }
+  divider(sl) { const t = this.theme; this.theme = { ...t, divider: 'split' }; super.divider(sl); this.theme = t; }
+
+  donow(sl) {
+    const probs = (sl.problems || []).slice(0, 3);
+    for (let k = 1; k <= 2; k++) {
+      const s = this.frame({ ...sl, phase: 'donow' }, 'Do Now', sl.badge || 'ON YOUR OWN · 4 MIN', sl.art || 'timer');
+      if (sl.skill) this.text(s, X, 0.6, W, 0.5, sl.skill, { size: 16, color: C.gray });
+      probs.forEach((p, i) => {
+        const y = 1.3 + i * 1.3;
+        this.box(s, X, y, W, 1.1, tint(SC()[i], 0.84));
+        this.rect(s, X + 0.25, y + 0.2, 0.7, 0.7, { fill: SC()[i], line: null, shape: 'oval' });
+        this.text(s, X + 0.25, y + 0.2, 0.7, 0.7, String(i + 1), { size: 22, font: TF, bold: false, color: C.white, align: 'center', valign: 'middle', shrink: false });
+        this.math(s, X + 1.25, y + 0.55, p.q, { size: 30, maxW: 3.9 });
+        if (k === 2) this.math(s, X + 5.3, y + 0.55, p.a, { size: 24, color: C.dpink, maxW: 2.6 });
+      });
+      this.bandMsg(s, 5.4, k === 1 ? (sl.reminder || 'Show your work.') : (sl.after || "You'll need this skill today!"), k === 2);
+      this.notes(s, sl, k - 1);
+    }
+  }
+  goal(sl) {
+    const s = this.frame({ ...sl, phase: 'goal' }, "Today's Goal", null, 'check');
+    s.addText('LEARNING TARGET', { x: X, y: 0.8, w: W, h: 0.4, fontFace: BF, fontSize: 15, bold: true, color: C.pink, charSpacing: 3, margin: 0 });
+    this.text(s, X, 1.3, W, 2.3, sl.target || '', { size: 32, valign: 'top' });
+    this.rect(s, X, 3.85, W, 0.04, { fill: tint(C.navy, 0.8), line: null, shape: 'rect' });
+    s.addText('ESSENTIAL QUESTION', { x: X, y: 4.15, w: W, h: 0.4, fontFace: BF, fontSize: 15, bold: true, color: C.orange, charSpacing: 3, margin: 0 });
+    this.text(s, X, 4.65, W, 2.0, sl.question || '', { size: 26, color: C.navy });
+    this.notes(s, sl);
+  }
+  cards(sl) {
+    const cards = (sl.cards || []).slice(0, 4), n = cards.length || 1, cw = (W - (n - 1) * 0.25) / n;
+    const builds = sl.prompt && sl.reveal ? 2 : 1, hasBar = sl.prompt || sl.reveal, ch = hasBar ? 3.55 : 5.6;
+    for (let k = 1; k <= builds; k++) {
+      const s = this.frame(sl, sl.title, sl.badge, null);
+      cards.forEach((c, i) => {
+        const x = X + i * (cw + 0.25);
+        this.box(s, x, 0.65, cw, ch, tint(SC()[i], 0.85));
+        if (c.art) this.pic(s, c.art, x + 0.2, 0.85, { w: cw - 0.4, h: hasBar ? 1.45 : 2.2 });
+        const ty = c.art ? (hasBar ? 2.4 : 3.2) : 0.95;
+        this.text(s, x + 0.15, ty, cw - 0.3, 0.5, c.title || '', { size: 20, align: 'center' });
+        if (c.text && !(sl.hide_text && builds === 2 && k === 1)) this.text(s, x + 0.2, ty + 0.55, cw - 0.4, 0.65 + ch - (ty + 0.55) - 0.1, c.text, { size: 14, color: C.gray, align: 'center', bold: false });
+      });
+      if (hasBar) {
+        const dark = builds === 2 ? k === 2 : !sl.prompt;
+        this.bandMsg(s, 4.55, dark ? sl.reveal : sl.prompt, dark, 1.9);
+      }
+      this.notes(s, sl, k - 1);
+    }
+  }
+  define(sl) {
+    const s = this.frame(sl, sl.title, sl.badge || 'GUIDED NOTES', sl.art);
+    this.text(s, X, 0.65, W, 0.8, sl.term || '', { size: 38, font: TF, bold: false, color: C.pink });
+    this.text(s, X, 1.5, W, 1.7, sl.text || '', { size: 24 });
+    if (sl.note) this.text(s, X, 3.2, W, 0.95, sl.note, { size: 18, color: C.gray, bold: false });
+    if (sl.callout) { this.box(s, X, 4.3, W, 1.2, tint(C.yel, 0.55)); this.text(s, X + 0.3, 4.3, W - 0.6, 1.2, sl.callout, { size: 21, valign: 'middle', hl: C.dpink }); }
+    (sl.side || []).slice(0, 2).forEach((m, i) => this.math(s, X + 0.2 + i * 3.4, 6.25, m, { size: 30, color: i ? C.pink : C.navy, maxW: 3.1 }));
+    this.notes(s, sl);
+  }
+  problem(sl) {
+    const steps = [sl.predict ? 'predict' : null, sl.task ? 'task' : null].filter(Boolean);
+    if (!steps.length) steps.push('none');
+    steps.forEach((st, k) => {
+      const s = this.frame(sl, sl.title, st === 'predict' ? (sl.badge_predict || 'VOTE!') : (sl.badge || 'TRY IT · 3 MIN'), sl.art);
+      this.story(s, 0.6, 2.85, sl.text, 25);
+      if (st === 'predict') {
+        this.text(s, X, 3.75, W, 0.55, sl.predict.question, { size: 21, color: C.orange });
+        (sl.predict.options || []).slice(0, 2).forEach((o, i) => {
+          const w = (W - 0.3) / 2, x = X + i * (w + 0.3);
+          this.box(s, x, 4.5, w, 1.75, i ? C.red : C.green);
+          this.text(s, x + 0.2, 4.5, w - 0.4, 1.75, [`${i + 1} finger${i ? 's' : ''}`, o], { size: 22, color: C.white, hl: C.white, align: 'center', valign: 'middle' });
+        });
+      } else if (st === 'task') {
+        this.box(s, X, 3.8, W, 2.5, tint(C.yel, 0.55));
+        this.pic(s, 'board', X + 0.3, 4.15, { h: 1.8 });
+        this.text(s, X + 2.4, 3.8, W - 2.7, 2.5, [sl.task.text, sl.task.hint ? `{{Tip:}} ${sl.task.hint}` : ''].filter(Boolean), { size: 21, valign: 'middle', hl: C.dpink });
+      }
+      this.notes(s, sl, k);
+    });
+  }
+  numberline(sl) {
+    const rows = (sl.rows || []).slice(0, 2), n = Math.min(Math.max(...rows.map(r => (r.values || []).length), 2), 7);
+    const x0 = X + 1.75, x1 = X + W - 0.45, ys = [1.9, 3.75], cols = [C.navy, C.pink];
+    for (let k = 1; k <= n; k++) {
+      const s = this.frame(sl, sl.title, sl.badge || 'WATCH IT GROW', null);
+      rows.forEach((r, ri) => {
+        const y = ys[ri], col = cols[ri];
+        this.text(s, X, y - 0.3, 1.55, 0.6, r.label, { size: 18, color: col, align: 'right', valign: 'middle' });
+        this.line(s, x0 - 0.1, y, x1 + 0.25, y, col, 4);
+        for (let i = 0; i < n; i++) {
+          const x = x0 + i * (x1 - x0) / (n - 1);
+          this.line(s, x, y - 0.15, x, y + 0.15, col, 3);
+          const v = (r.values || [])[i], ly = ri === 0 ? y - 0.62 : y + 0.66;
+          if (i < k && v != null && v !== '') this.math(s, x - 0.8, ly, String(v), { size: 24, color: col, align: 'center', width: 1.6 });
+          else if (i === k && k === n - 1) this.text(s, x - 0.45, ri === 0 ? y - 1.0 : y + 0.3, 0.9, 0.75, '?', { size: 34, font: TF, bold: false, color: C.orange, align: 'center', shrink: false });
+          if (i >= 1 && i < k && sl.step_labels?.[ri]) {
+            const xm = x - (x1 - x0) / (n - 1) / 2;
+            this.text(s, xm - 0.6, ri === 0 ? y - 0.42 : y + 0.12, 1.2, 0.3, sl.step_labels[ri], { size: 11, color: C.gray, align: 'center', shrink: false, bold: false });
+          }
+        }
+      });
+      if (k === n) this.rect(s, x1 - 0.62, ys[0] - 1.05, 1.24, 3.1, { fill: null, line: C.pink, lw: 3.5, r: 0.3 });
+      const cap = (sl.captions || [])[k - 1] || '';
+      if (cap) this.bandMsg(s, 5.25, cap, k === n, 1.2);
+      this.notes(s, sl, k - 1);
+    }
+  }
+  reveal(sl) {
+    const s = this.frame(sl, sl.lead || '', null, sl.art);
+    this.text(s, X, 0.9, W, 3.2, sl.big || '', { size: 66, font: TF, bold: false, color: C.pink, valign: 'middle', spacing: 0.95 });
+    if (sl.check) {
+      this.box(s, X, 4.55, W, 1.9, tint(C.green, 0.82));
+      this.pic(s, 'check', X + 0.3, 4.8, { h: 1.4 });
+      this.text(s, X + 2.0, 4.55, W - 2.3, 1.9, `{{Check:}} ${sl.check}`, { size: 20, valign: 'middle', hl: C.green });
+    }
+    this.notes(s, sl);
+  }
+  equation(sl) {
+    const lines = (sl.lines || []).slice(0, 3), n = lines.length + 1;
+    for (let k = 1; k <= n; k++) {
+      const s = this.frame(sl, sl.title, sl.badge, null);
+      let lx = X + 0.2, lw = W - 0.4;
+      if (sl.complex) {
+        this.box(s, X, 0.7, 3.4, 3.9, tint(C.cyan, 0.75));
+        this.text(s, X, 0.85, 3.4, 0.4, sl.complex_label || 'complex fraction', { size: 13, color: C.gray, align: 'center', shrink: false, bold: false });
+        this.math(s, X, 2.05, sl.complex.top, { size: 28, color: C.pink, align: 'center', width: 3.4 });
+        this.line(s, X + 0.35, 2.65, X + 3.05, 2.65, C.navy, 5);
+        this.math(s, X, 3.3, sl.complex.bottom, { size: 28, align: 'center', width: 3.4 });
+        lx = X + 3.8; lw = W - 3.9;
+      }
+      lines.slice(0, k - 1).forEach((l, i) => this.math(s, lx, 1.3 + i * 1.3, l, { size: 30, color: i === lines.length - 1 ? C.pink : C.navy, maxW: lw }));
+      const cap = (sl.captions || [])[k - 1];
+      if (cap) this.bandMsg(s, 5.1, cap, k === n, 1.3);
+      this.notes(s, sl, k - 1);
+    }
+  }
+  keyidea(sl) {
+    const s = this.newSlide(C.yel);
+    this.text(s, 0.7, -0.35, 2.2, 2.6, '“', { size: 220, font: TF, bold: false, color: C.pink, shrink: false });
+    s.addText(String(sl.label || 'KEY IDEA'), { x: 2.6, y: 0.9, w: 6, h: 0.45, fontFace: BF, fontSize: 18, bold: true, color: C.navy, charSpacing: 4, margin: 0 });
+    this.rect(s, 2.6, 1.42, 0.7, 0.08, { fill: C.navy, line: null, shape: 'rect' });
+    this.text(s, 2.6, 1.7, 9.9, 2.9, sl.text || '', { size: 36, font: TF, bold: false, color: C.navy, hl: C.dpink, spacing: 1.0, valign: 'middle' });
+    if (sl.math) { this.box(s, 2.6, 4.95, 9.9, 1.55, C.white); this.math(s, 2.6, 5.72, sl.math, { size: 30, align: 'center', width: 9.9 }); }
+    this.text(s, 2.6, 7.08, 9, 0.28, this.foot, { size: 10, color: C.navy, bold: false, shrink: false });
+    this.notes(s, sl);
+  }
+  steps(sl) {
+    const st = (sl.steps || []).slice(0, 5), n = st.length || 1, rh = Math.min(1.3, 6.0 / n);
+    const s = this.frame(sl, sl.title, sl.badge || 'GUIDED NOTES', null);
+    this.line(s, X + 0.4, 0.95, X + 0.4, 0.65 + (n - 1) * rh + 0.3, tint(C.navy, 0.7), 3);
+    st.forEach((p, i) => {
+      const y = 0.6 + i * rh;
+      this.rect(s, X + 0.05, y, 0.7, 0.7, { fill: SC()[i], line: null, shape: 'oval' });
+      this.text(s, X + 0.05, y, 0.7, 0.7, String(i + 1), { size: 22, font: TF, bold: false, color: C.white, align: 'center', valign: 'middle', shrink: false });
+      this.text(s, X + 1.1, y - 0.02, W - 1.1, 0.5, p.title || '', { size: 22 });
+      if (p.sub) this.text(s, X + 1.1, y + 0.45, W - 1.1, Math.max(0.35, rh - 0.55), p.sub, { size: 15, color: C.gray, bold: false });
+    });
+    this.notes(s, sl);
+  }
+  worked(sl) {
+    const lines = (sl.lines || []).slice(0, 5);
+    if (sl.mode === 'together') {
+      const n = lines.length + 1, gap = Math.min(0.72, 3.3 / Math.max(lines.length, 1));
+      for (let k = 1; k <= n; k++) {
+        const s = this.frame(sl, sl.title, sl.badge || 'SOLVE TOGETHER', sl.art);
+        this.story(s, 0.55, 1.45, sl.text, 21);
+        lines.slice(0, k - 1).forEach((l, i) => {
+          const y = 2.35 + i * gap;
+          this.pill(s, X, y, l.label || `Step ${i + 1}`, SC()[i % 5], C.white, 12, 0.48, 1.65);
+          this.math(s, X + 1.9, y + 0.24, l.math, { size: 22, maxW: W - 2.0 });
+        });
+        if (k === n && sl.result) {
+          this.box(s, X, 6.05, W, 0.85, C.navy);
+          this.text(s, X + 0.25, 6.05, sl.check ? 4.4 : W - 0.5, 0.85, sl.result, { size: 22, font: TF, bold: false, color: C.yel, valign: 'middle', align: sl.check ? 'left' : 'center' });
+          if (sl.check) this.text(s, X + 4.8, 6.07, W - 5.0, 0.81, `Check: ${plain(sl.check)}`, { size: 12, color: C.white, valign: 'middle', bold: false });
+        }
+        this.notes(s, sl, k - 1);
+      }
+      return;
+    }
+    let s = this.frame(sl, sl.title, sl.badge || 'WHITEBOARDS · 2 MIN', sl.art);
+    this.story(s, 0.6, 2.4, sl.text, 24);
+    this.box(s, X, 3.45, W, 2.9, tint(C.yel, 0.55));
+    this.pic(s, 'board', X + 0.3, 3.95, { h: 1.9 });
+    const think = sl.think || {};
+    this.text(s, X + 2.5, 3.45, W - 2.8, 2.9, [think.text || 'Solve on your whiteboard. Hold it up when you are done!', think.hint ? `{{Hint:}} ${think.hint}` : ''].filter(Boolean), { size: 21, valign: 'middle', hl: C.dpink });
+    this.notes(s, sl, 0);
+    this.flush();
+    s = this.frame(sl, `${sl.title}: solution`, 'CHECK YOUR WORK', sl.art);
+    const gap = Math.min(0.85, 3.7 / Math.max(lines.length, 1));
+    lines.forEach((l, i) => {
+      const y = 1.0 + i * gap;
+      this.text(s, X, y - 0.25, 2.1, 0.5, l.label || '', { size: 15, color: C.gray, valign: 'middle', bold: false });
+      this.math(s, X + 2.2, y, l.math, { size: 24, maxW: W - 2.3 });
+    });
+    const yb = Math.min(1.0 + lines.length * gap, 5.0);
+    this.box(s, X, yb, W, 1.0, C.navy);
+    this.text(s, X + 0.2, yb, W - 0.4, 1.0, sl.result || '', { size: 24, font: TF, bold: false, color: C.yel, align: 'center', valign: 'middle' });
+    if (sl.check) this.text(s, X, yb + 1.1, W, 0.7, `Check: ${plain(sl.check)}`, { size: 16, color: C.green, align: 'center' });
+    this.notes(s, sl, 1);
+  }
+  table(sl) {
+    const rows = (sl.rows || []).slice(0, 3), nr = rows.length, n = Math.min(Math.max(...rows.map(r => (r.values || []).length), 2), 5);
+    const given = new Set((sl.given || [[0, 0], [1, 0]]).map(([r, c]) => `${r},${c}`));
+    const tx = X + 1.7, ty = nr === 3 ? 2.45 : 2.6, cw = Math.min(1.5, (W - 1.8) / n), rh = nr === 3 ? 0.78 : 0.85;
+    const rowCol = (ri) => [C.navy, C.pink, C.green][ri], rowTint = (ri) => tint([C.cyan, C.pink, C.green][ri], 0.85);
+    for (let k = 1; k <= 2; k++) {
+      const s = this.frame(sl, sl.title, k === 1 ? (sl.badge || 'USE A RATIO TABLE') : 'CHECK YOUR WORK', sl.art);
+      this.text(s, X, 0.6, W, 1.2, sl.text || '', { size: 19 });
+      rows.forEach((r, ri) => {
+        const y = ty + ri * rh, col = rowCol(ri);
+        this.rect(s, X, y, 1.7, rh, { fill: col, line: C.white, lw: 2, shape: 'rect' });
+        this.text(s, X + 0.05, y, 1.6, rh, r.label, { size: 16, color: C.white, align: 'center', valign: 'middle' });
+        for (let i = 0; i < n; i++) {
+          const x = tx + i * cw;
+          this.rect(s, x, y, cw, rh, { fill: rowTint(ri), line: C.white, lw: 2, shape: 'rect' });
+          const v = (r.values || [])[i];
+          if (v == null) continue;
+          if (k === 2 || given.has(`${ri},${i}`)) this.math(s, x, y + rh / 2, String(v), { size: 22, color: col, align: 'center', width: cw });
+          else this.text(s, x, y, cw, rh, '?', { size: 26, font: TF, bold: false, color: C.orange, align: 'center', valign: 'middle', shrink: false });
+        }
+      });
+      if (sl.arrow_label) {
+        const xe = tx + (n - 1) * cw + cw / 2;
+        this.line(s, tx + cw / 2, ty - 0.25, xe, ty - 0.25, C.orange, 3.5, true);
+        this.text(s, (tx + xe) / 2 - 1.3, ty - 0.72, 2.6, 0.42, sl.arrow_label, { size: 18, color: C.orange, align: 'center', shrink: false });
+        if (nr === 2) {
+          this.line(s, tx + cw / 2, ty + 2 * rh + 0.25, xe, ty + 2 * rh + 0.25, C.orange, 3.5, true);
+          this.text(s, (tx + xe) / 2 - 1.3, ty + 2 * rh + 0.3, 2.6, 0.42, sl.arrow_label, { size: 18, color: C.orange, align: 'center', shrink: false });
+        }
+      }
+      this.bandMsg(s, 5.35, k === 1 ? (sl.prompt || '') : (sl.result || ''), k === 2, 1.2);
+      this.notes(s, sl, k - 1);
+    }
+  }
+  mistake(sl) {
+    for (let k = 1; k <= 2; k++) {
+      const s = this.frame(sl, sl.title || 'Spot the mistake!', k === 1 ? 'DETECTIVES · 1 MIN' : 'CASE CLOSED', sl.art || 'detective');
+      this.text(s, X, 0.55, W, 0.95, sl.setup || '', { size: 21 });
+      this.box(s, X, 1.6, W, 1.3, tint(C.red, 0.86));
+      this.math(s, X + 0.2, 2.25, sl.wrong, { size: 24, maxW: W - 1.4 });
+      if (k === 1) {
+        this.box(s, X, 3.3, W, 2.0, tint(C.yel, 0.55));
+        this.text(s, X + 0.3, 3.3, W - 0.6, 2.0, sl.prompt || 'With a partner: find the mistake.', { size: 23, align: 'center', valign: 'middle', hl: C.dpink });
+      } else {
+        this.pic(s, 'cross', X + W - 1.05, 1.75, { h: 1.0 });
+        this.box(s, X, 3.2, W, 1.3, tint(C.green, 0.82));
+        this.pic(s, 'check', X + 0.2, 3.35, { h: 1.0 });
+        this.math(s, X + 1.4, 3.85, sl.correct, { size: 24, maxW: W - 1.6 });
+        this.text(s, X, 4.75, W, 1.6, sl.explanation || '', { size: 18, bold: false });
+      }
+      this.notes(s, sl, k - 1);
+    }
+  }
+  agree(sl) {
+    for (let k = 1; k <= 2; k++) {
+      const s = this.frame({ ...sl, phase: sl.phase || 'checkin' }, sl.title || 'Agree or disagree?', 'THUMBS UP · THUMBS DOWN', 'stand');
+      this.text(s, X, 0.7, W, 2.6, `“${plain(sl.statement)}”`, { size: 30, font: TF, bold: false, valign: 'middle' });
+      if (k === 1) {
+        [['AGREE', 'Thumbs up', C.green], ['DISAGREE', 'Thumbs down', C.red]].forEach(([a, b, c], i) => {
+          const w = (W - 0.3) / 2, x = X + i * (w + 0.3);
+          this.box(s, x, 3.75, w, 2.4, c);
+          this.text(s, x, 4.05, w, 1.1, a, { size: 38, font: TF, bold: false, color: C.white, align: 'center', valign: 'middle' });
+          this.text(s, x, 5.15, w, 0.6, b, { size: 18, color: C.white, align: 'center', bold: false });
+        });
+      } else {
+        const ok = sl.answer !== 'disagree';
+        this.box(s, X, 3.75, W, 2.5, tint(ok ? C.green : C.red, 0.85));
+        this.pic(s, ok ? 'check' : 'cross', X + 0.3, 4.3, { h: 1.4 });
+        this.text(s, X + 2.0, 3.75, W - 2.3, 2.5, `{{${ok ? 'AGREE!' : 'DISAGREE!'}}} ${sl.explanation || ''}`, { size: 21, valign: 'middle', hl: ok ? C.green : C.red });
+      }
+      this.notes(s, sl, k - 1);
+    }
+  }
+  mcq(sl) {
+    const opts = (sl.options || []).slice(0, 4), L = 'ABCD';
+    for (let k = 1; k <= 2; k++) {
+      const s = this.frame({ ...sl, phase: sl.phase || 'checkin' }, sl.title || 'Which one is right?', 'FOUR CORNERS', null);
+      this.text(s, X, 0.55, W, 1.25, sl.question || '', { size: 22, valign: 'middle' });
+      opts.forEach((o, i) => {
+        const w = (W - 0.3) / 2, x = X + (i % 2) * (w + 0.3), y = 2.0 + Math.floor(i / 2) * 2.25, right = i === sl.correct, dim = k === 2 && !right;
+        this.rect(s, x, y, w, 2.0, { fill: dim ? C.mute : tint(SC()[i], 0.85), line: k === 2 && right ? C.green : null, lw: 5, r: 0.16 });
+        this.rect(s, x + 0.25, y + 0.5, 1.0, 1.0, { fill: dim ? C.mutetx : SC()[i], line: null, shape: 'oval' });
+        this.text(s, x + 0.25, y + 0.5, 1.0, 1.0, L[i], { size: 28, font: TF, bold: false, color: C.white, align: 'center', valign: 'middle', shrink: false });
+        this.math(s, x + 1.5, y + 1.0, o, { size: 28, color: dim ? C.mutetx : C.navy, maxW: w - 1.7 });
+        if (k === 2 && right && sl.answer_label) this.text(s, x + 1.5, y + 1.45, w - 1.7, 0.45, sl.answer_label, { size: 16, color: C.green });
+      });
+      this.notes(s, sl, k - 1);
+    }
+  }
+  uses(sl) {
+    const items = (sl.items || []).slice(0, 4), n = items.length || 1, rh = Math.min(1.5, 6.2 / n);
+    const s = this.frame({ ...sl, phase: sl.phase || 'wrapup' }, sl.title || 'Where do we use this?', null, null);
+    items.forEach((it, i) => {
+      const y = 0.55 + i * rh;
+      this.box(s, X, y, W, rh - 0.18, tint(SC()[i], 0.86));
+      if (it.art) this.pic(s, it.art, X + 0.2, y + 0.08, { w: 1.4, h: rh - 0.34 });
+      this.text(s, X + 1.9, y + 0.1, W - 2.1, 0.5, it.title || '', { size: 20 });
+      this.text(s, X + 1.9, y + 0.58, W - 2.1, rh - 0.85, it.text || '', { size: 15, color: C.gray, bold: false });
+    });
+    this.notes(s, sl);
+  }
+  takeaway(sl) {
+    const s = this.frame({ ...sl, phase: 'wrapup' }, 'Key Takeaway', null, 'bulb');
+    this.text(s, X, 0.6, W, 2.6, sl.text || '', { size: 30, font: TF, bold: false, hl: C.pink, spacing: 1.0, valign: 'middle' });
+    if (sl.emphasis) { this.box(s, X, 3.4, W, 1.25, tint(C.pink, 0.85)); this.text(s, X + 0.3, 3.4, W - 0.6, 1.25, sl.emphasis, { size: 22, valign: 'middle', hl: C.dpink }); }
+    (sl.chips || []).slice(0, 3).forEach((t, i) => {
+      const y = 4.95 + i * 0.62;
+      this.rect(s, X, y + 0.08, 0.36, 0.36, { fill: SC()[i], line: null, shape: 'oval' });
+      this.text(s, X + 0.55, y, W - 0.6, 0.52, t, { size: 19, valign: 'middle' });
+    });
+    this.notes(s, sl);
+  }
+  exit(sl) {
+    const s = this.newSlide(C.white);
+    s.addShape(this.pres.shapes.OVAL, { x: 7.6, y: 0.6, w: 6.6, h: 6.6, fill: { color: C.pink }, line: { type: 'none' } });
+    this.pic(s, 'ticket', 8.6, 2.0, { w: 4.4, h: 3.6 });
+    this.text(s, 0.9, 1.6, 6.6, 2.2, sl.title || 'Time for your Exit Ticket!', { size: 54, font: TF, bold: false, color: C.navy, spacing: 0.95 });
+    this.rect(s, 0.95, 3.95, 0.8, 0.09, { fill: C.pink, line: null, shape: 'rect' });
+    this.text(s, 0.95, 4.25, 6.2, 1.6, sl.text || 'Work on your own. Show your steps.', { size: 22, color: C.gray });
+    this.notes(s, sl);
+  }
+}
+
 const TYPES = ['title', 'divider', 'donow', 'goal', 'cards', 'define', 'problem', 'numberline', 'reveal', 'equation', 'keyidea', 'steps', 'worked', 'table', 'mistake', 'agree', 'mcq', 'uses', 'takeaway', 'exit'];
 
 // <p:timing> for one slide: on each click, shapes named anim_<in>_<out>_* with
@@ -788,7 +1151,8 @@ function timingXml(shapes) {
 
 async function renderDeck(spec, images = {}, { mode = 'native' } = {}) {
   if (!spec || !Array.isArray(spec.slides) || !spec.slides.length) throw new Error('Roteiro sem slides.');
-  const d = new Deck(spec, images, mode === 'builds' ? 'builds' : 'native');
+  const Cls = spec.meta?.style === 'studio' ? Studio : Deck;
+  const d = new Cls(spec, images, mode === 'builds' ? 'builds' : 'native');
   const skipped = [];
   Object.assign(C, BASE, d.theme.colors); // drawing below is synchronous, so the shared C is safe
   try {
@@ -808,7 +1172,7 @@ async function renderDeck(spec, images = {}, { mode = 'native' } = {}) {
     zip.file(f, xml);
   }
   buf = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
-  return { buffer: buf, slides: d.count, skipped, theme: d.themeName };
+  return { buffer: buf, slides: d.count, skipped, theme: d.themeName, style: d instanceof Studio ? 'studio' : 'pop' };
 }
 
 module.exports = { renderDeck, TYPES, THEMES };

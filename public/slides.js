@@ -41,7 +41,7 @@ phase ∈ warmup | challenge | ido | wedo | youdo | checkin | wrapup (sets color
 - steps: { phase, title, steps: [{title (≤ 4 words), sub (≤ 8 words)}] (3-5) }
 - worked: { phase, mode: "together"|"youdo", title, text, art, think?: {text, hint} (youdo), lines: [{label, math}] (2-5), result, check }
      together → builds line by line; youdo → problem+whiteboard slide, then solution slide
-- table: { phase, title, text, art, rows: [{label, values}] x2 (2-5 values), given: [[row,col],...], arrow_label?, prompt, result }  → 2 builds
+- table: { phase, title, text, art, rows: [{label, values}] x2 or x3 (2-5 values), given: [[row,col],...], arrow_label?, prompt, result }  → 2 builds
 - mistake: { phase, title, setup, wrong, prompt, correct, explanation, art }  → 2 builds. ONLY for a real student error (the "wrong" work is crossed out with a red X).
 - agree: { statement, answer: "agree"|"disagree", explanation }  (thumbs up/down, no movement)
 - mcq: { question, options: [4 math strings], correct: index 0-3, answer_label }  (Four Corners: students walk to a corner)
@@ -154,7 +154,8 @@ ${example}`;
           <label style="font-size:12px;color:var(--muted);">CCSS<input id="sl-ccss" style="width:100%;margin-top:4px;" placeholder="7.RP.A.1" /></label>
           <label style="font-size:12px;color:var(--muted);">Título<input id="sl-title" style="width:100%;margin-top:4px;" placeholder="Unit Rate with Fraction Ratios" /></label>
           <label style="font-size:12px;color:var(--muted);">Tema<select id="sl-theme" style="width:100%;margin-top:4px;"><option value="">Automático (pela unidade)</option><option value="sunset">Sunset (Ratios)</option><option value="arctic">Arctic (Number System)</option><option value="mint">Mint (Expressions & Equations)</option><option value="grape">Grape (Geometry)</option><option value="berry">Berry (Statistics)</option><option value="ocean">Ocean (Functions)</option><option value="classic">Classic</option></select></label>
-          <label style="font-size:12px;color:var(--muted);">Capa<select id="sl-cover" style="width:100%;margin-top:4px;"><option value="">Automática (varia por aula)</option><option value="hero">Personagens</option><option value="number">Número grande</option><option value="question">Pergunta-gancho</option><option value="scene">Cena</option><option value="sticker">Cartão</option></select></label>
+          <label style="font-size:12px;color:var(--muted);">Layout dos slides<select id="sl-style" style="width:100%;margin-top:4px;"><option value="pop">Pop (cartões com contorno)</option><option value="studio">Studio (painel lateral)</option></select></label>
+          <label style="font-size:12px;color:var(--muted);">Capa<select id="sl-cover" style="width:100%;margin-top:4px;"><option value="">Automática (varia por aula)</option><option value="hero">Personagens</option><option value="panel">Painel com o tema</option><option value="question">Pergunta-gancho</option><option value="scene">Cena</option><option value="sticker">Cartão</option></select></label>
           <div style="grid-column:1/-1;font-size:12px;color:var(--muted);" id="sl-src-status">Nenhum texto carregado. O Lesson Guide é obrigatório; Guided Notes e Exit Ticket ajudam a alinhar os slides.</div>
           <textarea id="sl-lesson-text" placeholder="…ou cole aqui o texto do Lesson Guide" style="grid-column:1/-1;min-height:110px;font-family:monospace;font-size:11px;"></textarea>
         </div></div>
@@ -444,7 +445,7 @@ ${example}`;
         else if (a.url) images[id] = await toDataUrl(a.url);
       }
       status.textContent = 'Montando o .pptx…';
-      const r = await fetch('/api/slides', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spec: { ...st.spec, meta: { ...(st.spec.meta || {}), theme: $('sl-theme').value || undefined, cover: $('sl-cover').value || undefined } }, images, mode: $('sl-mode').value }) });
+      const r = await fetch('/api/slides', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spec: { ...st.spec, meta: { ...(st.spec.meta || {}), theme: $('sl-theme').value || undefined, cover: $('sl-cover').value || undefined, style: $('sl-style').value } }, images, mode: $('sl-mode').value }) });
       if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.error || `HTTP ${r.status}`); }
       const blob = await r.blob();
       const m = st.spec.meta || {};
