@@ -10,8 +10,10 @@
     maya: 'Maya (girl walking)', jordan: 'Jordan (boy with cap & backpack)', walk: 'Sneaker on a path',
     bike: 'Bicycle', mower: 'Riding lawn mower', hose: 'Garden hose + bucket', sunflower: 'Sunflower in pot', dressing: 'Oil & vinegar bottles',
   };
-  const STYLE_REFS = ['maya', 'sunflower', 'bike'];
-  const IMG_PRICE = { low: 0.02, medium: 0.06, high: 0.20 }; // rough USD per 1024² image (check OpenAI pricing)
+  // One small style reference per image: a character for people, an object otherwise.
+  // (Low quality + one 256-px reference looks the same as Medium + 3 full-size refs at a fraction of the cost.)
+  const PERSON_RE = /\b(girl|boy|man|woman|teacher|student|kid|child|person|people|chef|coach|player|baker|farmer|driver|runner|friend)s?\b/i;
+  const IMG_PRICE = { low: 0.015, medium: 0.08, high: 0.25 }; // rough USD per image with the reference (2026-12-18: medium measured ≈ $0.08)
 
   const st = { spec: null, art: {}, library: [], busy: false, sources: { lesson: '', notes: '', exit: '' } };
   const $ = (id) => document.getElementById(id);
@@ -47,7 +49,7 @@ phase ∈ warmup | challenge | ido | wedo | youdo | checkin | wrapup (sets color
 - takeaway: { text, emphasis, chips: [3 short tips] }
 - exit: { text }
 `;
-  function systemPrompt(example) {
+  function systemPrompt(example, library = []) {
     return `You turn a US middle school math lesson (Lesson Guide, plus Guided Notes and Exit Ticket when given) into an engaging, projectable slide deck for the teacher. Output ONLY one JSON object, no prose, no code fences.
 
 TOP-LEVEL JSON: { "meta": {grade, lesson, title, ccss, domain}, "art": [{id, label, prompt}], "slides": [...] }
@@ -64,10 +66,12 @@ CONTENT RULES
 - Use the lesson's diagrams: double number line → numberline; ratio/value table → table; step-by-step methods → steps + worked (together).
 
 ART
-- Built-in art ids (free, already drawn): ${Object.entries(BUILTIN).map(([k, v]) => `${k} (${v})`).join('; ')}.
+- Built-in art ids (free, already drawn): ${Object.entries(BUILTIN).map(([k, v]) => `${k} (${v})`).join('; ')}.${library.length ? `
+- Library art ids (free, drawn for earlier lessons): ${library.map(x => `${x.slug} (${x.label})`).join('; ')}.` : ''}
+- New art costs money: before declaring one, reuse a built-in or library id that fits. Declare new art only for what the slide really needs (main characters, the lesson's key objects).
 - Use a built-in only when its subject truly matches the card/slide (a sneaker is not "sports", a price tag is not "music"). Otherwise declare new art.
 - Every art id used in "slides" must be a built-in or declared in "art".
-- For lesson-specific characters/objects, add entries to "art" with a short kebab-case id, a label and an English "prompt" describing ONE subject (e.g. "a middle school boy with curly hair holding a pizza box, full body, side view"). Reuse a built-in when it fits. Keep new art to 8 or fewer. Characters named in the lesson get their own art (reuse the same id on every slide about them).
+- For lesson-specific characters/objects, add entries to "art" with a short kebab-case id, a label and an English "prompt" describing ONE subject (e.g. "a middle school boy with curly hair holding a pizza box, full body, side view"). Reuse a built-in when it fits. Keep new art to 5 or fewer. Characters named in the lesson get their own art (reuse the same id on every slide about them).
 
 ${SCHEMA}
 
@@ -169,7 +173,7 @@ ${example}`;
       <div class="card"><div class="card-head"><h2>3 · Ilustrações</h2>
         <div style="display:flex;gap:8px;align-items:center;">
           <select id="sl-img-model" style="font-size:12px;"><option value="gpt-image-2" selected>GPT Image 2</option><option value="gpt-image-2.5-flare">GPT Image 2.5 Flare</option><option value="gpt-image-1">GPT Image 1</option></select>
-          <select id="sl-img-quality" style="font-size:12px;"><option value="low">Low</option><option value="medium" selected>Medium</option><option value="high">High</option></select>
+          <select id="sl-img-quality" style="font-size:12px;"><option value="low" selected>Low</option><option value="medium">Medium</option><option value="high">High</option></select>
           <button class="btn btn-primary btn-sm" id="sl-gen-missing">🖼 Gerar faltantes</button>
         </div></div>
         <div class="card-body"><div id="sl-art" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;font-size:13px;color:var(--muted);">Gere o roteiro primeiro.</div></div></div>
@@ -238,7 +242,8 @@ ${example}`;
       const input = `META: ${JSON.stringify(meta)}\n\n=== LESSON GUIDE ===\n${lesson}` +
         (st.sources.notes ? `\n\n=== GUIDED NOTES (students fill these in during the lesson) ===\n${st.sources.notes}` : '') +
         (st.sources.exit ? `\n\n=== EXIT TICKET (end of lesson; do not reveal its answers) ===\n${st.sources.exit}` : '');
-      const { text, usage, model } = await callClaude(input, systemPrompt(example), (n) => { status.textContent = `Escrevendo o roteiro… ${Math.round(n / 1000)}k caracteres`; });
+      await loadLibrary();
+      const { text, usage, model } = await callClaude(input, systemPrompt(example, st.library.filter(x => !BUILTIN[x.slug])), (n) => { status.textContent = `Escrevendo o roteiro… ${Math.round(n / 1000)}k caracteres`; });
       const spec = parseJSON(text);
       spec.meta = { ...meta, ...(spec.meta || {}), grade: meta.grade, lesson: meta.lesson || spec.meta?.lesson, ccss: meta.ccss || spec.meta?.ccss };
       setSpec(spec);
@@ -337,16 +342,14 @@ ${example}`;
   }
   function loadImg(src) { return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; }); }
   // References go flattened on white (a transparent PNG can read as black to the model).
-  let _refs = null;
-  async function styleRefs() {
-    if (_refs) return _refs;
-    _refs = await Promise.all(STYLE_REFS.map(async id => {
-      const im = await loadImg(`/slide-art/${id}.png`);
-      const c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
-      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0);
-      return c.toDataURL('image/png');
-    }));
-    return _refs;
+  const _refs = {};
+  async function styleRefs(prompt) {
+    const id = PERSON_RE.test(prompt || '') ? 'maya' : 'sunflower';
+    if (_refs[id]) return _refs[id];
+    const im = await loadImg(`/slide-art/${id}.png`), k = 256 / Math.max(im.width, im.height);
+    const c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+    return (_refs[id] = [c.toDataURL('image/png')]);
   }
   // Scales to 640 px and, when the model drew on white, makes the white that
   // touches the edges transparent (flood fill), with a soft 1-px edge.
@@ -392,7 +395,7 @@ ${example}`;
     a.status = 'working'; renderArt();
     try {
       const r = await fetch('/api/slide-art', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ apiKey: key, prompt: a.prompt, refs: await styleRefs(), model: $('sl-img-model').value, quality: $('sl-img-quality').value }) });
+        body: JSON.stringify({ apiKey: key, prompt: a.prompt, refs: await styleRefs(a.prompt), model: $('sl-img-model').value, quality: $('sl-img-quality').value }) });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
       a.dataUrl = await finishArt(d.dataUrl, !d.transparent); a.status = 'generated';
