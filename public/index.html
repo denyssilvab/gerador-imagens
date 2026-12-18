@@ -13590,8 +13590,7 @@ function openByKey(key) {
   if (!r) return;
   const url = r.upscaledUrl || r.url;
   const w = window.open('', '_blank');
-  w.document.write(`<!DOCTYPE html><html><body style="margin:0;background:#000"><img src="${url}" style="max-width:100%;display:block;margin:auto"><script src="/slides.js"></script>
-</body></html>`);
+  w.document.write(`<!DOCTYPE html><html><body style="margin:0;background:#000"><img src="${url}" style="max-width:100%;display:block;margin:auto"></body></html>`);
 }
 
 async function downloadAll() {
@@ -16993,5 +16992,6 @@ async function deleteApiKey(id) {
   } catch (e) { toast('Erro ao remover key.', 'err'); }
 }
 </script>
+<script src="/slides.js"></script>
 </body>
 </html>
