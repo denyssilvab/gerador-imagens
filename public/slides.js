@@ -27,7 +27,7 @@ Fields named "text", "prompt", "reveal", "question", "setup", "explanation", "ca
 Fields named "math", "q", "a", "wrong", "correct", "lines", "values", "options", "side", "top", "bottom" are MATH STRINGS: tokens separated by single spaces; a fraction is written a/b (it is drawn stacked); mixed numbers are "1 1/2"; use × ÷ = + − and units as plain words. Example: "3/4 ÷ 1/4 = 3/4 × 4 = 3".
 phase ∈ warmup | challenge | ido | wedo | youdo | checkin | wrapup (sets colors and the section label).
 
-- title: { subtitle, art: [up to 4 art ids] }
+- title: { subtitle, hook: a short, curious question about the lesson's story for the cover (≤ 55 chars, may use {{highlight}}), art: [2-4 art ids, the main character first] }
 - donow: { skill, problems: [{q, a}] (2-3), reminder, after, badge? }  → 2 builds (problems, answers)
 - goal: { target, question }
 - divider: { phase, word, sub, art }
@@ -153,6 +153,8 @@ ${example}`;
           <label style="font-size:12px;color:var(--muted);">Lesson nº<input id="sl-lesson" style="width:100%;margin-top:4px;" placeholder="1" /></label>
           <label style="font-size:12px;color:var(--muted);">CCSS<input id="sl-ccss" style="width:100%;margin-top:4px;" placeholder="7.RP.A.1" /></label>
           <label style="font-size:12px;color:var(--muted);">Título<input id="sl-title" style="width:100%;margin-top:4px;" placeholder="Unit Rate with Fraction Ratios" /></label>
+          <label style="font-size:12px;color:var(--muted);">Tema<select id="sl-theme" style="width:100%;margin-top:4px;"><option value="">Automático (pela unidade)</option><option value="sunset">Sunset (Ratios)</option><option value="arctic">Arctic (Number System)</option><option value="mint">Mint (Expressions & Equations)</option><option value="grape">Grape (Geometry)</option><option value="berry">Berry (Statistics)</option><option value="ocean">Ocean (Functions)</option><option value="classic">Classic</option></select></label>
+          <label style="font-size:12px;color:var(--muted);">Capa<select id="sl-cover" style="width:100%;margin-top:4px;"><option value="">Automática (varia por aula)</option><option value="hero">Personagens</option><option value="number">Número grande</option><option value="question">Pergunta-gancho</option><option value="scene">Cena</option><option value="sticker">Cartão</option></select></label>
           <div style="grid-column:1/-1;font-size:12px;color:var(--muted);" id="sl-src-status">Nenhum texto carregado. O Lesson Guide é obrigatório; Guided Notes e Exit Ticket ajudam a alinhar os slides.</div>
           <textarea id="sl-lesson-text" placeholder="…ou cole aqui o texto do Lesson Guide" style="grid-column:1/-1;min-height:110px;font-family:monospace;font-size:11px;"></textarea>
         </div></div>
@@ -442,7 +444,7 @@ ${example}`;
         else if (a.url) images[id] = await toDataUrl(a.url);
       }
       status.textContent = 'Montando o .pptx…';
-      const r = await fetch('/api/slides', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spec: st.spec, images, mode: $('sl-mode').value }) });
+      const r = await fetch('/api/slides', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spec: { ...st.spec, meta: { ...(st.spec.meta || {}), theme: $('sl-theme').value || undefined, cover: $('sl-cover').value || undefined } }, images, mode: $('sl-mode').value }) });
       if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.error || `HTTP ${r.status}`); }
       const blob = await r.blob();
       const m = st.spec.meta || {};
