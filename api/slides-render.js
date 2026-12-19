@@ -2807,6 +2807,390 @@ class Focus extends Deck {
   }
 }
 
+// ── "Flashcards" layout: the lesson is a deck of cards on a table ──────────
+// Every question is a big white card; a click flips it to a colored back with
+// the answer. Used cards go to a pile in the corner and a counter shows the
+// card number. Each solution step is a question/answer card, the method's
+// steps are dealt onto the table one per click, wrong choices turn face down,
+// and the key idea is a gold "keep this card".
+const PFN = 'Poppins';
+const MX = 2.2, MY = 1.05, MW = 8.93, MH = 5.65; // the main card
+const WX = 0.75, WW = 11.83;                     // a wide card
+class Flash extends Deck {
+  constructor(...a) { super(...a); this.cardNo = 0; }
+  newSlide() { return super.newSlide(tint(C.navy, 0.9)); }
+  t(s, x, y, w, h, content, { size = 28, color = C.navy, hl = null, bold = true, align = 'left', valign = 'top', rot = 0 } = {}) {
+    const paras = Array.isArray(content) ? content : [content];
+    const sz = Math.round(fit(paras, w * 0.9, h, size, 11)), runs = [];
+    paras.forEach((p, i) => { const r = rich(p, color, hl || C.pink); if (!r.length) r.push({ text: ' ', options: { color } }); if (i < paras.length - 1) r[r.length - 1].options.breakLine = true; runs.push(...r); });
+    s.addText(runs, { x, y, w, h, fontFace: PFN, fontSize: sz, bold, align, valign, margin: 0, rotate: rot, lineSpacingMultiple: 1.05 });
+  }
+  card(s, x, y, w, h, { fill = 'FFFFFF', rot = 0, line = 'D9DCE5' } = {}) {
+    const R = this.pres.shapes.ROUNDED_RECTANGLE;
+    s.addShape(R, { x: x + 0.07, y: y + 0.11, w, h, fill: { color: '1D2433', transparency: 84 }, line: { type: 'none' }, rectRadius: 0.22, rotate: rot });
+    s.addShape(R, { x, y, w, h, fill: { color: fill }, line: { color: line, width: 1 }, rectRadius: 0.22, rotate: rot });
+  }
+  back(s, x, y, w, h, color, { rot = 0, mark = true } = {}) {
+    this.card(s, x, y, w, h, { fill: color, rot, line: color });
+    const i = Math.min(w, h) * 0.07;
+    s.addShape(this.pres.shapes.ROUNDED_RECTANGLE, { x: x + i, y: y + i, w: w - 2 * i, h: h - 2 * i, fill: { type: 'none' }, line: { color: 'FFFFFF', width: 1.5, transparency: 35 }, rectRadius: 0.16, rotate: rot });
+    if (mark) { const d = Math.min(w, h) * 0.32; s.addShape(this.pres.shapes.DIAMOND, { x: x + (w - d) / 2, y: y + (h - d) / 2, w: d, h: d, fill: { color: 'FFFFFF', transparency: 72 }, line: { type: 'none' }, rotate: rot }); }
+  }
+  tag(s, x, y, label, color, tcolor = C.white) {
+    const L = String(label).toUpperCase(), w = L.length * 0.105 + 0.5;
+    s.addShape(this.pres.shapes.ROUNDED_RECTANGLE, { x, y, w, h: 0.36, fill: { color }, line: { type: 'none' }, rectRadius: 0.18 });
+    s.addText(L, { x, y, w, h: 0.36, fontFace: PFN, fontSize: 11, bold: true, color: tcolor, align: 'center', valign: 'middle', margin: 0, charSpacing: 1 });
+  }
+  hud(s, sl, title) {
+    const p = sl.phase || this.lastPhase || 'donow'; if (sl.phase) this.lastPhase = sl.phase;
+    const P = ph(p), k = Math.min(5, 1 + Math.floor(this.cardNo / 4));
+    for (let i = 0; i < k; i++) this.back(s, 0.45 + i * 0.05, 0.28 - i * 0.03, 0.72, 0.98, [C.pink, C.blue, C.orange, C.green, C.lilac][i], { rot: -8 + i * 4, mark: false });
+    if (title) this.t(s, 1.75, 0.38, 7.6, 0.6, title, { size: 24, valign: 'middle' });
+    const L = String(sl.section || P.label), pw = L.length * 0.105 + 0.5;
+    this.tag(s, 12.88 - pw, 0.5, L, P.color, P.text);
+    if (this.cardNo) s.addText(`CARD ${this.cardNo}`, { x: 12.88 - pw - 1.7, y: 0.5, w: 1.55, h: 0.36, fontFace: PFN, fontSize: 12, bold: true, color: C.gray, align: 'right', valign: 'middle', margin: 0 });
+    s.addText(this.foot, { x: 0.5, y: 7.05, w: 9, h: 0.3, fontFace: PFN, fontSize: 10, color: C.gray, margin: 0 });
+  }
+  slide(sl, title, newCard = true) { if (newCard) this.cardNo++; const s = this.newSlide(); this.hud(s, sl, title); return s; }
+  flipHint(s, x, y, w) { s.addText('click to flip  ↻', { x, y, w, h: 0.35, fontFace: PFN, fontSize: 13, color: C.gray, align: 'center', valign: 'middle', margin: 0 }); }
+  get ANS() { return tint(C.green, 0.82); }
+  opt(sl) { return sl.optional ? '  ·  optional' : ''; }
+
+  title(sl) {
+    const m = this.meta, s = this.newSlide();
+    this.back(s, 3.5, 0.95, 6.3, 5.8, C.pink, { rot: -9 });
+    this.back(s, 3.5, 0.95, 6.3, 5.8, C.blue, { rot: 7 });
+    this.card(s, 3.4, 0.8, 6.5, 6.0);
+    this.tag(s, 3.75, 1.1, this.gradePill(m), C.navy);
+    this.t(s, 3.8, 1.65, 5.7, 1.85, m.title || '', { size: 44, align: 'center', valign: 'middle' });
+    this.t(s, 3.9, 3.5, 5.5, 0.75, this.subOf(sl, m), { size: 18, color: C.gray, bold: false, align: 'center', valign: 'middle' });
+    const arts = sl.art || [];
+    if (arts[0]) this.pic(s, arts[0], 4.9, 4.3, { w: 3.5, h: 2.3 });
+    if (m.ccss) s.addText(m.ccss, { x: 3.4, y: 6.4, w: 6.5, h: 0.3, fontFace: PFN, fontSize: 11, color: C.gray, align: 'center', margin: 0 });
+    this.notes(s, sl);
+    if (sl.hook) {
+      this.flush(); const h = this.slide({ phase: 'donow' }, null);
+      this.card(h, MX, MY, MW, MH); this.tag(h, MX + 0.4, MY + 0.35, 'Before we start', C.pink);
+      this.t(h, MX + 0.7, MY + 1.0, MW - 1.4, 3.9, sl.hook, { size: 46, align: 'center', valign: 'middle' });
+      this.notes(h, sl);
+    }
+  }
+  divider(sl) {
+    const P = ph(sl.phase); this.lastPhase = sl.phase;
+    const s = this.newSlide(); this.hud(s, sl, null);
+    this.back(s, 3.0, 1.15, 7.3, 5.4, mix(P.color, '000000', 0.12), { rot: 5, mark: false });
+    this.back(s, 3.0, 1.0, 7.3, 5.4, P.color, { rot: -2, mark: false });
+    this.t(s, 3.5, 2.0, 6.3, 1.9, sl.word || P.label, { size: 72, color: P.text, align: 'center', valign: 'middle', rot: -2 });
+    if (sl.sub) this.t(s, 3.6, 4.1, 6.1, 1.0, sl.sub, { size: 22, color: P.text, bold: false, align: 'center', valign: 'middle', rot: -2 });
+    this.notes(s, sl);
+  }
+  donow(sl) {
+    const probs = (sl.problems || []).slice(0, 3), n = probs.length || 1, w = 3.55, gap = 0.45, x0 = (13.333 - (n * w + (n - 1) * gap)) / 2;
+    this.cardNo++;
+    for (let k = 1; k <= 2; k++) {
+      const s = this.slide({ ...sl, phase: 'donow' }, `Do Now  ·  ${sl.badge || 'on your own, 4 min'}`, false);
+      probs.forEach((p, i) => {
+        const x = x0 + i * (w + gap), y = 1.45 + (i === 1 ? -0.15 : 0);
+        if (k === 1) { this.card(s, x, y, w, 3.8); this.tag(s, x + 0.3, y + 0.3, `#${i + 1}`, C.blue); this.math(s, x + 0.15, y + 2.0, p.q, { size: 34, color: C.navy, align: 'center', width: w - 0.3 }); }
+        else { this.card(s, x, y, w, 3.8, { fill: this.ANS, line: this.ANS }); this.tag(s, x + 0.3, y + 0.3, 'answer', C.green); this.math(s, x + 0.15, y + 1.45, p.q, { size: 22, color: C.gray, align: 'center', width: w - 0.3 }); this.math(s, x + 0.15, y + 2.45, p.a, { size: 36, color: mix(C.green, '000000', 0.3), align: 'center', width: w - 0.3 }); }
+      });
+      this.t(s, 1.0, 5.75, 11.3, 0.9, k === 1 ? (sl.reminder || '') : (sl.after || ''), { size: 20, align: 'center', valign: 'middle', bold: false });
+      this.notes(s, sl, k - 1);
+    }
+  }
+  goal(sl) {
+    const s = this.slide({ ...sl, phase: 'goal' }, null);
+    this.card(s, 0.9, 1.2, 6.9, 5.3); this.tag(s, 1.25, 1.5, "Today's goal", C.blue);
+    this.t(s, 1.35, 2.15, 6.0, 3.9, sl.target || '', { size: 34, valign: 'middle', hl: C.blue });
+    this.card(s, 8.2, 1.5, 4.25, 4.7, { fill: tint(C.yel, 0.55), line: tint(C.yel, 0.3) }); this.tag(s, 8.5, 1.8, 'Big question', C.navy);
+    this.t(s, 8.5, 2.4, 3.65, 2.3, sl.question || '', { size: 24, align: 'center', valign: 'middle' });
+    this.pic(s, 'bulb', 9.65, 4.8, { h: 1.2 });
+    this.notes(s, sl);
+  }
+  hand(sl, items, kicker, hide) {
+    const n = items.length || 1, gap = 0.35, w = Math.min(3.7, (11.83 - gap * (n - 1)) / n), x0 = (13.333 - (n * w + (n - 1) * gap)) / 2;
+    this.cardNo++;
+    const s = this.slide(sl, kicker, false);
+    items.forEach((c, i) => {
+      const x = x0 + i * (w + gap), y = 1.35 + (i % 2 ? 0.15 : 0);
+      this.card(s, x, y, w, 5.0);
+      if (c.art) this.pic(s, c.art, x + 0.3, y + 0.35, { w: w - 0.6, h: 2.5 });
+      this.t(s, x + 0.2, y + 3.0, w - 0.4, 0.8, c.title || '', { size: 24, align: 'center', valign: 'middle' });
+      if (c.text && !hide) this.t(s, x + 0.25, y + 3.8, w - 0.5, 1.05, c.text, { size: 16, color: C.gray, bold: false, align: 'center' });
+    });
+    return s;
+  }
+  qa(sl, title, front, backFn, { tagF = 'Question', colF = C.blue, tagB = 'Answer', colB = C.green, fillB = null, k0 = 0, wide = false } = {}) {
+    // one card, two builds: the front, then the back
+    this.cardNo++;
+    const x = wide ? WX : MX, w = wide ? WW : MW;
+    for (let k = 1; k <= (backFn ? 2 : 1); k++) {
+      const s = this.slide(sl, title, false);
+      if (k === 1) { this.card(s, x, MY, w, MH); this.tag(s, x + 0.4, MY + 0.35, tagF, colF); front(s, x, w); if (backFn) this.flipHint(s, x, MY + MH - 0.5, w); }
+      else { const f = fillB || this.ANS; this.card(s, x, MY, w, MH, { fill: f, line: f }); this.tag(s, x + 0.4, MY + 0.35, tagB, colB); backFn(s, x, w); }
+      this.notes(s, sl, k0 + k - 1);
+    }
+  }
+  cards(sl) {
+    const cards = (sl.cards || []).slice(0, 4);
+    this.hand(sl, cards, sl.title, sl.hide_text && sl.reveal); this.notes(this.pending[this.pending.length - 1], sl, 0);
+    if (!sl.prompt && !sl.reveal) return;
+    this.flush();
+    const back = sl.reveal ? (s, x, w) => this.t(s, x + 0.7, MY + 1.0, w - 1.4, MH - 1.6, sl.reveal, { size: 38, align: 'center', valign: 'middle', hl: mix(C.green, '000000', 0.35) }) : null;
+    if (sl.prompt) this.qa(sl, null, (s, x, w) => this.t(s, x + 0.7, MY + 1.0, w - 1.4, MH - 1.8, sl.prompt, { size: 40, align: 'center', valign: 'middle' }), back, { tagF: sl.badge || 'Turn & talk', tagB: 'So…', k0: 0 });
+    else this.qa(sl, null, back, null, { tagF: 'So…', colF: C.green });
+  }
+  define(sl) {
+    const a = C.pink;
+    this.qa(sl, sl.title, (s, x, w) => {
+      this.t(s, x + 0.5, MY + 0.95, w - 1.0, 1.5, sl.term || '', { size: 60, align: 'center', valign: 'middle' });
+      if (sl.art) this.pic(s, sl.art, x + (w - 3.6) / 2, MY + 2.55, { w: 3.6, h: 2.4 });
+    }, (s, x, w) => {
+      this.t(s, x + 0.6, MY + 0.95, w - 1.2, 1.6, `{{${plain(sl.term)}}} ${plain(sl.text)}`, { size: 28, hl: a });
+      if (sl.note) this.t(s, x + 0.6, MY + 2.6, w - 1.2, 0.85, sl.note, { size: 19, color: C.gray, bold: false });
+      if (sl.callout) this.t(s, x + 0.6, MY + 3.5, w - 1.2, 0.95, sl.callout, { size: 21, hl: a });
+      const side = (sl.side || []).slice(0, 2);
+      side.forEach((m, i) => this.math(s, x + 0.6 + i * (w - 1.2) / 2, MY + 4.95, m, { size: 26, color: C.navy, align: 'center', width: (w - 1.2) / 2 }));
+    }, { tagF: 'New word', colF: a, tagB: sl.badge || 'Guided notes', colB: a, fillB: tint(a, 0.86) });
+  }
+  problem(sl) {
+    this.qa(sl, sl.title + this.opt(sl), (s, x, w) => {
+      this.t(s, x + 0.55, MY + 0.95, 5.2, 4.5, sl.text, { size: 28, valign: 'middle', bold: false, hl: C.orange });
+      if (sl.art) this.pic(s, sl.art, x + 6.0, MY + 0.9, { w: 2.6, h: 4.5 });
+    }, null, { tagF: 'Problem', colF: C.orange });
+    if (sl.predict) {
+      this.flush();
+      this.qa(sl, sl.title, (s, x, w) => {
+        this.t(s, x + 0.6, MY + 0.9, w - 1.2, 1.3, sl.predict.question, { size: 30, valign: 'middle' });
+        (sl.predict.options || []).slice(0, 2).forEach((o, i) => {
+          const y = MY + 2.45 + i * 1.4, c = i ? C.pink : C.green;
+          s.addShape(this.pres.shapes.OVAL, { x: x + 0.7, y, w: 1.0, h: 1.0, fill: { color: c }, line: { type: 'none' } });
+          s.addText(String(i + 1), { x: x + 0.7, y, w: 1.0, h: 1.0, fontFace: PFN, fontSize: 32, bold: true, color: C.white, align: 'center', valign: 'middle', margin: 0 });
+          this.t(s, x + 2.0, y, w - 2.6, 1.0, o, { size: 30, valign: 'middle' });
+        });
+      }, null, { tagF: sl.badge_predict || 'Predict · vote with fingers', colF: C.blue, k0: 0 });
+    }
+    if (sl.task) {
+      this.flush();
+      this.qa(sl, sl.title, (s, x, w) => {
+        this.t(s, x + 0.7, MY + 1.0, w - 1.4, 2.9, sl.task.text, { size: 38, align: 'center', valign: 'middle' });
+        if (sl.task.hint) this.t(s, x + 0.7, MY + 4.0, w - 1.4, 0.9, `Tip: ${sl.task.hint}`, { size: 22, color: C.pink, align: 'center', valign: 'middle' });
+      }, null, { tagF: sl.badge || 'Try it · 3 min', colF: C.pink, k0: 1 });
+    }
+  }
+  numberline(sl) {
+    const rows = (sl.rows || []).slice(0, 2), n = Math.min(Math.max(...rows.map(r => (r.values || []).length), 2), 7);
+    const x0 = 3.6, x1 = 11.9, ys = [2.75, 4.35], cols = [C.navy, C.pink];
+    this.cardNo++;
+    for (let k = 1; k <= n; k++) {
+      const s = this.slide(sl, sl.title, false);
+      this.card(s, WX, MY, WW, MH); this.tag(s, WX + 0.4, MY + 0.35, sl.badge || 'Watch the pattern', C.blue);
+      rows.forEach((r, ri) => {
+        const y = ys[ri], col = cols[ri];
+        this.t(s, WX + 0.4, y - 0.4, 2.2, 0.8, r.label, { size: 20, color: col, align: 'right', valign: 'middle' });
+        this.line(s, x0 - 0.2, y, x1 + 0.3, y, col, 3);
+        for (let i = 0; i < n; i++) {
+          const x = x0 + i * (x1 - x0) / (n - 1), v = (r.values || [])[i], ly = ri === 0 ? y - 0.55 : y + 0.55;
+          this.line(s, x, y - 0.13, x, y + 0.13, col, 3);
+          if (i < k && v != null && v !== '') this.math(s, x - 0.8, ly, String(v), { size: 26, color: col, align: 'center', width: 1.6 });
+          else if (i === k && k === n - 1) this.t(s, x - 0.45, ri === 0 ? y - 0.95 : y + 0.2, 0.9, 0.75, '?', { size: 34, color: C.orange, align: 'center' });
+        }
+      });
+      this.t(s, WX + 0.6, 5.55, WW - 1.2, 0.9, (sl.captions || [])[k - 1] || '', { size: 22, align: 'center', valign: 'middle', color: k === n ? mix(C.green, '000000', 0.3) : C.navy });
+      this.notes(s, sl, k - 1);
+    }
+  }
+  reveal(sl) {
+    const dk = mix(C.green, '000000', 0.3);
+    this.qa(sl, null, (s, x, w) => {
+      this.t(s, x + 0.6, MY + 1.0, w - 1.2, 1.2, sl.lead || '', { size: 36, align: 'center', valign: 'middle' });
+      this.t(s, x + 0.6, MY + 2.2, w - 1.2, 2.3, '?', { size: 140, color: C.orange, align: 'center', valign: 'middle' });
+    }, (s, x, w) => {
+      this.t(s, x + 0.6, MY + 0.9, 5.3, 0.7, sl.lead || '', { size: 22, color: C.gray, bold: false });
+      this.t(s, x + 0.6, MY + 1.6, 5.3, 2.3, sl.big || '', { size: 80, color: dk, valign: 'middle' });
+      if (sl.check) this.t(s, x + 0.6, MY + 4.1, 5.3, 1.2, sl.check, { size: 18, bold: false });
+      if (sl.art) this.pic(s, sl.art, x + 6.1, MY + 0.8, { w: 2.5, h: 4.5 });
+    }, { tagF: 'Question', tagB: 'Answer' });
+  }
+  equation(sl) {
+    const lines = (sl.lines || []).slice(0, 3), n = lines.length + 1;
+    this.cardNo++;
+    for (let k = 1; k <= n; k++) {
+      const s = this.slide(sl, sl.title, false);
+      this.card(s, WX, MY, WW, MH); this.tag(s, WX + 0.4, MY + 0.35, sl.badge || 'Step by step', C.blue);
+      if (sl.complex) { this.math(s, WX + 0.5, 2.6, sl.complex.top, { size: 28, color: C.pink, align: 'center', width: 3.4 }); this.line(s, WX + 0.8, 3.15, WX + 3.6, 3.15, C.navy, 4); this.math(s, WX + 0.5, 3.7, sl.complex.bottom, { size: 28, color: C.navy, align: 'center', width: 3.4 }); }
+      const lx = sl.complex ? WX + 4.4 : WX + 0.8, lw = sl.complex ? 6.9 : WW - 1.6;
+      lines.slice(0, k - 1).forEach((l, i) => this.math(s, lx, 2.3 + i * 1.05, l, { size: 32, color: i === lines.length - 1 ? C.pink : C.navy, maxW: lw }));
+      this.t(s, WX + 0.6, 5.55, WW - 1.2, 0.9, (sl.captions || [])[k - 1] || '', { size: 22, align: 'center', valign: 'middle' });
+      this.notes(s, sl, k - 1);
+    }
+  }
+  gold(sl, label, text, extra) {
+    const s = this.slide(sl, null);
+    this.back(s, MX + 0.2, MY + 0.1, MW, MH, C.orange, { rot: 4, mark: false });
+    this.card(s, MX, MY, MW, MH, { fill: tint(C.yel, 0.45), line: tint(C.yel, 0.1) });
+    this.tag(s, MX + 0.4, MY + 0.35, label, C.navy);
+    this.t(s, MX + 0.7, MY + 1.0, MW - 1.4, extra ? 2.9 : 4.2, text || '', { size: 36, valign: 'middle', hl: C.dpink });
+    return s;
+  }
+  keyidea(sl) {
+    const s = this.gold(sl, `${sl.label || 'Key idea'}  ·  keep this card`, sl.text, sl.math);
+    if (sl.math) this.math(s, MX + 0.7, MY + 4.5, sl.math, { size: 30, color: C.navy, align: 'center', width: MW - 1.4 });
+    this.notes(s, sl);
+  }
+  steps(sl) {
+    const st = (sl.steps || []).slice(0, 5), n = st.length || 1, gap = 0.3, w = Math.min(2.7, (11.83 - gap * (n - 1)) / n), x0 = (13.333 - (n * w + (n - 1) * gap)) / 2;
+    this.cardNo++;
+    for (let k = 1; k <= n; k++) {
+      const s = this.slide(sl, sl.title, false);
+      st.slice(0, k).forEach((p, i) => {
+        const x = x0 + i * (w + gap), y = 1.4 + (i % 2 ? 0.2 : 0), c = SC()[i % 5];
+        this.card(s, x, y, w, 4.9);
+        s.addShape(this.pres.shapes.OVAL, { x: x + w / 2 - 0.5, y: y + 0.3, w: 1.0, h: 1.0, fill: { color: c }, line: { type: 'none' } });
+        s.addText(String(i + 1), { x: x + w / 2 - 0.5, y: y + 0.3, w: 1.0, h: 1.0, fontFace: PFN, fontSize: 34, bold: true, color: C.white, align: 'center', valign: 'middle', margin: 0 });
+        this.t(s, x + 0.15, y + 1.45, w - 0.3, 1.6, p.title || '', { size: 28, align: 'center', valign: 'middle' });
+        if (p.sub) this.t(s, x + 0.2, y + 3.15, w - 0.4, 1.55, p.sub, { size: 19, color: C.gray, bold: false, align: 'center' });
+      });
+      if (k < n) this.back(s, 11.9, 5.6, 0.95, 1.25, C.blue, { rot: 6 });
+      this.notes(s, sl, k - 1);
+    }
+  }
+  worked(sl) {
+    const lines = (sl.lines || []).slice(0, 5), dk = mix(C.green, '000000', 0.3), nn = Array.isArray(sl.notes) ? sl.notes.length : 1;
+    const solution = (s, x, w) => {
+      const gap = Math.min(0.75, 3.1 / Math.max(lines.length, 1));
+      lines.forEach((l, i) => {
+        const y = MY + 0.95 + i * gap;
+        this.t(s, x + 0.55, y, 2.6, 0.6, l.label || '', { size: 17, color: C.blue, valign: 'middle' });
+        this.math(s, x + 3.25, y + 0.3, l.math, { size: 24, color: C.navy, maxW: w - 3.8 });
+      });
+      this.t(s, x + 0.55, MY + 4.25, w - 1.1, 0.6, sl.result || '', { size: 24, color: dk, valign: 'middle' });
+      if (sl.check) this.t(s, x + 0.55, MY + 4.85, w - 1.1, 0.55, `✓ ${plain(sl.check)}`, { size: 15, color: C.gray, bold: false, valign: 'middle' });
+    };
+    if (sl.mode === 'together') {
+      this.qa(sl, sl.title, (s, x, w) => {
+        this.t(s, x + 0.55, MY + 0.95, 5.2, 4.5, sl.text, { size: 28, valign: 'middle', bold: false, hl: C.orange });
+        if (sl.art) this.pic(s, sl.art, x + 6.0, MY + 0.9, { w: 2.6, h: 4.5 });
+      }, null, { tagF: `Problem  ·  ${sl.badge || 'solve together'}`, colF: C.orange });
+      lines.forEach((l, i) => {
+        this.flush();
+        this.qa(sl, sl.title, (s, x, w) => {
+          this.t(s, x + 0.6, MY + 0.9, w - 1.2, 0.8, sl.text, { size: 16, color: C.gray, bold: false });
+          lines.slice(0, i).forEach((p, j) => this.t(s, x + 0.6, MY + 1.75 + j * 0.38, w - 1.2, 0.36, `${plain(p.label || '')}:  ${plain(p.math)}`, { size: 15, color: C.blue, bold: false }));
+          this.t(s, x + 0.6, MY + 3.05, w - 1.2, 1.1, l.label || `Step ${i + 1}`, { size: 44, align: 'center', valign: 'middle' });
+          this.t(s, x + 0.6, MY + 4.15, w - 1.2, 0.5, 'What comes next?', { size: 20, color: C.gray, bold: false, align: 'center' });
+        }, (s, x, w) => {
+          this.t(s, x + 0.6, MY + 0.9, w - 1.2, 0.8, l.label || `Step ${i + 1}`, { size: 24, color: dk, align: 'center' });
+          this.math(s, x + 0.6, MY + 2.8, l.math, { size: 48, color: C.navy, align: 'center', width: w - 1.2, maxW: w - 1.2 });
+        }, { tagF: `Step ${i + 1} of ${lines.length}`, tagB: `Step ${i + 1} of ${lines.length}`, k0: Math.min(i + 1, nn - 1) });
+      });
+      if (sl.result) {
+        this.flush();
+        this.qa(sl, sl.title, (s, x, w) => {
+          this.t(s, x + 0.6, MY + 1.0, w - 1.2, 2.4, sl.result, { size: 48, color: dk, align: 'center', valign: 'middle' });
+          if (sl.check) this.t(s, x + 0.6, MY + 3.6, w - 1.2, 1.4, `✓ ${plain(sl.check)}`, { size: 20, bold: false, align: 'center', valign: 'middle' });
+        }, null, { tagF: 'Answer', colF: C.green, k0: nn - 1 });
+      }
+      return;
+    }
+    const t = sl.think || {};
+    this.qa(sl, sl.title + this.opt(sl), (s, x, w) => {
+      this.t(s, x + 0.55, MY + 0.95, 5.2, 3.4, sl.text, { size: 27, valign: 'middle', bold: false, hl: C.orange });
+      if (sl.art) this.pic(s, sl.art, x + 6.0, MY + 0.9, { w: 2.6, h: 3.5 });
+      this.t(s, x + 0.55, MY + 4.45, w - 1.1, 0.6, [t.text, t.hint ? `Hint: ${t.hint}` : ''].filter(Boolean).join('  '), { size: 17, color: C.pink, valign: 'middle' });
+    }, solution, { tagF: `Try it  ·  ${sl.badge || 'whiteboards, 2 min'}`, colF: C.pink, tagB: 'Solution' });
+  }
+  table(sl) {
+    const rows = (sl.rows || []).slice(0, 3), nr = rows.length, n = Math.min(Math.max(...rows.map(r => (r.values || []).length), 2), 5);
+    const given = new Set((sl.given || [[0, 0], [1, 0]]).map(([r, c]) => `${r},${c}`));
+    const tx = 3.6, cw = Math.min(1.6, 6.3 / n), rh = nr === 3 ? 0.7 : 0.82, ty = nr === 3 ? 2.95 : 3.1, cols = [C.navy, C.pink, C.green];
+    this.cardNo++;
+    for (let k = 1; k <= 2; k++) {
+      const s = this.slide(sl, sl.title + this.opt(sl), false);
+      if (k === 1) this.card(s, WX, MY, WW, MH); else this.card(s, WX, MY, WW, MH, { fill: this.ANS, line: this.ANS });
+      this.tag(s, WX + 0.4, MY + 0.35, k === 1 ? (sl.badge || 'Fill the table') : 'Answer', k === 1 ? C.blue : C.green);
+      this.t(s, WX + 0.5, MY + 0.85, 9.3, 0.8, sl.text || '', { size: 19, bold: false, hl: C.pink });
+      rows.forEach((r, ri) => {
+        const y = ty + ri * rh, col = cols[ri];
+        this.t(s, WX + 0.5, y, 2.2, rh, r.label, { size: 18, color: col, align: 'right', valign: 'middle' });
+        for (let i = 0; i < n; i++) {
+          const x = tx + i * cw, v = (r.values || [])[i];
+          s.addShape(this.pres.shapes.ROUNDED_RECTANGLE, { x: x + 0.06, y: y + 0.06, w: cw - 0.12, h: rh - 0.12, fill: { color: k === 1 ? tint(C.navy, 0.94) : 'FFFFFF' }, line: { type: 'none' }, rectRadius: 0.1 });
+          if (v == null) continue;
+          if (k === 2 || given.has(`${ri},${i}`)) this.math(s, x, y + rh / 2, String(v), { size: 26, color: col, align: 'center', width: cw });
+          else this.t(s, x, y, cw, rh, '?', { size: 28, color: C.orange, align: 'center', valign: 'middle' });
+        }
+      });
+      if (sl.arrow_label) {
+        const xe = tx + (n - 1) * cw + cw / 2;
+        this.line(s, tx + cw / 2, ty - 0.15, xe, ty - 0.15, C.orange, 3, true);
+        this.t(s, tx, ty - 0.62, xe - tx + cw / 2, 0.42, sl.arrow_label, { size: 18, color: C.orange, align: 'center', valign: 'middle' });
+      }
+      if (sl.art) this.pic(s, sl.art, 10.4, 2.0, { w: 1.9, h: 3.1 });
+      if (k === 1) this.t(s, WX + 0.5, 5.6, WW - 1.0, 0.85, sl.prompt || '', { size: 20, align: 'center', valign: 'middle' });
+      else this.t(s, WX + 0.5, 5.6, WW - 1.0, 0.85, sl.result || '', { size: 24, color: mix(C.green, '000000', 0.3), align: 'center', valign: 'middle', hl: C.navy });
+      this.notes(s, sl, k - 1);
+    }
+  }
+  mistake(sl) {
+    this.qa(sl, sl.title || 'Spot the mistake', (s, x, w) => {
+      this.t(s, x + 0.6, MY + 0.9, w - 1.2, 1.3, sl.setup || '', { size: 20, color: C.gray, bold: false, hl: C.navy });
+      this.math(s, x + 0.6, MY + 2.65, sl.wrong, { size: 28, color: C.red, maxW: w - 1.2 });
+      this.t(s, x + 0.6, MY + 3.3, w - 3.0, 1.2, sl.prompt || 'What went wrong?', { size: 22, hl: C.pink });
+      this.pic(s, sl.art || 'detective', x + w - 2.2, MY + 3.4, { w: 1.7, h: 1.6 });
+    }, (s, x, w) => {
+      const ww = this.math(s, x + 0.6, MY + 1.15, sl.wrong, { size: 20, color: C.gray, maxW: w - 1.2 });
+      s.addShape(this.pres.shapes.LINE, { x: x + 0.55, y: MY + 1.15, w: ww + 0.1, h: 0, line: { color: C.red, width: 2.5 } });
+      this.math(s, x + 0.6, MY + 2.0, sl.correct, { size: 28, color: mix(C.green, '000000', 0.3), maxW: w - 1.2 });
+      this.t(s, x + 0.6, MY + 2.65, w - 1.2, 2.4, sl.explanation || '', { size: 20, bold: false });
+    }, { tagF: 'Spot the mistake · 1 min', colF: C.red, tagB: 'Fixed' });
+  }
+  agree(sl) {
+    const ok = sl.answer !== 'disagree';
+    this.qa({ ...sl, phase: sl.phase || 'checkin' }, null, (s, x, w) => {
+      this.t(s, x + 0.7, MY + 1.0, w - 1.4, 3.2, `“${plain(sl.statement)}”`, { size: 36, align: 'center', valign: 'middle' });
+      this.t(s, x + 0.7, MY + 4.3, w - 1.4, 0.6, '{{thumbs up}} = agree   ·   {{thumbs down}} = disagree', { size: 20, color: C.gray, align: 'center', hl: C.navy });
+    }, (s, x, w) => {
+      this.t(s, x + 0.7, MY + 1.0, w - 1.4, 1.5, ok ? 'Agree!' : 'Disagree!', { size: 64, color: ok ? mix(C.green, '000000', 0.3) : C.red, align: 'center', valign: 'middle' });
+      this.t(s, x + 0.7, MY + 2.7, w - 1.4, 2.3, sl.explanation || '', { size: 24, bold: false, align: 'center', valign: 'middle' });
+    }, { tagF: 'Agree or disagree?', tagB: 'Answer', fillB: ok ? this.ANS : tint(C.red, 0.85), colB: ok ? C.green : C.red });
+  }
+  mcq(sl) {
+    const opts = (sl.options || []).slice(0, 4), L = 'ABCD', lc = [C.pink, C.blue, C.green, C.orange], n = opts.length || 1, gap = 0.3, w = (WW - gap * (n - 1)) / n;
+    this.cardNo++;
+    for (let k = 1; k <= 2; k++) {
+      const s = this.slide({ ...sl, phase: sl.phase || 'checkin' }, null, false);
+      this.card(s, WX, MY, WW, 1.7); this.tag(s, WX + 0.4, MY + 0.3, 'Four corners', C.blue);
+      this.t(s, WX + 0.5, MY + 0.75, WW - 1.0, 0.85, sl.question || '', { size: 22, align: 'center', valign: 'middle', hl: C.pink });
+      opts.forEach((o, i) => {
+        const x = WX + i * (w + gap), y = 3.1, right = i === sl.correct;
+        if (k === 2 && !right) { this.back(s, x, y, w, 3.5, 'C9CCD8'); return; }
+        this.card(s, x, y, w, 3.5, k === 2 ? { fill: this.ANS, line: this.ANS } : {});
+        this.t(s, x, y + 0.25, w, 0.9, L[i], { size: 40, color: lc[i], align: 'center', valign: 'middle' });
+        this.math(s, x + 0.15, y + 1.85, o, { size: 26, color: C.navy, align: 'center', width: w - 0.3, maxW: w - 0.3 });
+        if (k === 2 && sl.answer_label) this.t(s, x + 0.15, y + 2.55, w - 0.3, 0.7, `✓ ${sl.answer_label}`, { size: 16, color: mix(C.green, '000000', 0.3), align: 'center', valign: 'middle' });
+      });
+      this.notes(s, sl, k - 1);
+    }
+  }
+  uses(sl) { const s = this.hand({ ...sl, phase: sl.phase || 'wrapup' }, (sl.items || []).slice(0, 4), sl.title || 'Where we use this'); this.notes(s, sl); }
+  takeaway(sl) {
+    const s = this.gold({ ...sl, phase: 'wrapup' }, 'The big idea  ·  keep this card', sl.text, true);
+    if (sl.emphasis) this.t(s, MX + 0.7, MY + 4.0, MW - 1.4, 0.7, sl.emphasis, { size: 22, color: C.dpink, valign: 'middle', hl: C.navy });
+    if ((sl.chips || []).length) this.t(s, MX + 0.7, MY + 4.8, MW - 1.4, 0.5, sl.chips.slice(0, 3).join('   ·   '), { size: 15, color: C.gray, bold: false, valign: 'middle' });
+    this.notes(s, sl);
+  }
+  exit(sl) {
+    const s = this.slide({ phase: 'wrapup' }, null);
+    this.back(s, MX + 0.25, MY + 0.15, MW, MH, C.pink, { rot: 5, mark: false });
+    this.back(s, MX, MY, MW, MH, C.navy, { mark: false });
+    this.t(s, MX + 0.7, MY + 1.1, MW - 1.4, 2.2, sl.title || 'Exit Ticket', { size: 66, color: C.white, align: 'center', valign: 'middle' });
+    this.t(s, MX + 0.9, MY + 3.4, MW - 1.8, 1.4, sl.text || 'Work on your own. Show your steps.', { size: 22, color: C.white, bold: false, align: 'center', valign: 'middle' });
+    s.addText('LAST CARD', { x: MX, y: MY + 4.9, w: MW, h: 0.4, fontFace: PFN, fontSize: 13, bold: true, color: C.yel, align: 'center', margin: 0, charSpacing: 3 });
+    this.notes(s, sl);
+  }
+}
+
 const TYPES = ['title', 'divider', 'donow', 'goal', 'cards', 'define', 'problem', 'numberline', 'reveal', 'equation', 'keyidea', 'steps', 'worked', 'table', 'mistake', 'agree', 'mcq', 'uses', 'takeaway', 'exit'];
 
 // <p:timing> for one slide: on each click, shapes named anim_<in>_<out>_* with
@@ -2833,7 +3217,7 @@ function timingXml(shapes) {
 
 async function renderDeck(spec, images = {}, { mode = 'native' } = {}) {
   if (!spec || !Array.isArray(spec.slides) || !spec.slides.length) throw new Error('Roteiro sem slides.');
-  const Cls = { studio: Studio, notebook: Notebook, comic: Comic, quest: Quest, focus: Focus }[spec.meta?.style] || Deck;
+  const Cls = { studio: Studio, notebook: Notebook, comic: Comic, quest: Quest, focus: Focus, flash: Flash }[spec.meta?.style] || Deck;
   const d = new Cls(spec, images, mode === 'builds' ? 'builds' : 'native');
   const skipped = [];
   Object.assign(C, BASE, d.theme.colors); // drawing below is synchronous, so the shared C is safe
@@ -2855,7 +3239,7 @@ async function renderDeck(spec, images = {}, { mode = 'native' } = {}) {
     zip.file(f, xml);
   }
   buf = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
-  return { buffer: buf, slides: d.count, skipped, theme: d.themeName, style: d instanceof Studio ? 'studio' : d instanceof Notebook ? 'notebook' : d instanceof Comic ? 'comic' : d instanceof Quest ? 'quest' : d instanceof Focus ? 'focus' : 'pop' };
+  return { buffer: buf, slides: d.count, skipped, theme: d.themeName, style: d instanceof Studio ? 'studio' : d instanceof Notebook ? 'notebook' : d instanceof Comic ? 'comic' : d instanceof Quest ? 'quest' : d instanceof Focus ? 'focus' : d instanceof Flash ? 'flash' : 'pop' };
 }
 
 module.exports = { renderDeck, TYPES, THEMES };
