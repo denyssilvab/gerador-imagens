@@ -1988,6 +1988,483 @@ class Comic extends Deck {
   }
 }
 
+// ── "Quest" layout: a fifth look, the lesson is a video game ───────────────
+// Dark screens with neon glow, a game HUD (level + lesson progress) on top, a
+// retro sunset stage for the cover, dividers and exit, RPG dialog boxes, the
+// steps as a level map, choices as controller buttons, answers as unlocked
+// achievements, mistakes as bug reports and the summary as a save point.
+const QF = 'Lilita One', PF = 'Press Start 2P';
+const mix = (a, b, t) => {
+  const p = (h) => [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+  const A = p(a), B = p(b);
+  return A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0')).join('').toUpperCase();
+};
+const rgbOf = (h) => [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+function pngOf(W, H, px) {
+  const raw = Buffer.alloc(H * (W * 3 + 1));
+  for (let y = 0; y < H; y++) { const o = y * (W * 3 + 1); raw[o] = 0; for (let x = 0; x < W; x++) raw.set(px(x, y), o + 1 + x * 3); }
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(W, 0); ihdr.writeUInt32BE(H, 4); ihdr[8] = 8; ihdr[9] = 2;
+  const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
+  return 'image/png;base64,' + png.toString('base64');
+}
+const lerp3 = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * Math.max(0, Math.min(1, t))));
+const _qbg = {};
+const star = (x, y) => { const h = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return h - Math.floor(h); };
+// content screens: dark gradient, faint grid and a few stars
+function questBg(navy, grid) {
+  const key = 'c' + navy + grid; if (_qbg[key]) return _qbg[key];
+  const top = rgbOf(mix(navy, '000000', 0.55)), bot = rgbOf(mix(navy, '000000', 0.25)), g = rgbOf(grid), W = 1333, H = 750;
+  return (_qbg[key] = pngOf(W, H, (x, y) => {
+    let c = lerp3(top, bot, y / H);
+    if (x % 44 === 0 || y % 44 === 0) c = lerp3(c, g, 0.07);
+    if (star(Math.floor(x / 3), Math.floor(y / 3)) > 0.9965) c = lerp3(c, [255, 255, 255], 0.55);
+    return c;
+  }));
+}
+// retro stage: starry sky, striped sun, perspective grid floor
+function questStage(navy, pink, yel, cyan) {
+  const key = 's' + navy + pink + yel + cyan; if (_qbg[key]) return _qbg[key];
+  const W = 1333, H = 750, hy = 480, vx = 666, sx = 1060, sy = 330, sr = 175;
+  const sky0 = rgbOf(mix(navy, '000000', 0.6)), sky1 = rgbOf(mix(navy, pink, 0.45)), floor = rgbOf(mix(navy, '000000', 0.5));
+  const P = rgbOf(pink), Y = rgbOf(yel), Cy = rgbOf(cyan);
+  const rows = new Set(); for (let k = 0, d = 9; hy + d < H; k++, d *= 1.38) for (let t = 0; t < 2; t++) rows.add(Math.round(hy + d) + t);
+  return (_qbg[key] = pngOf(W, H, (x, y) => {
+    if (y < hy) {
+      let c = lerp3(sky0, sky1, Math.pow(y / hy, 2.2));
+      const d = Math.hypot(x - sx, y - sy);
+      if (d < sr) {
+        const t = (y - (sy - sr)) / (2 * sr), stripe = y > sy && ((y - sy) % 26) < Math.max(2, (y - sy) / 9);
+        if (!stripe) return lerp3(Y, P, t);
+      } else if (d < sr + 60) c = lerp3(c, P, 0.25 * (1 - (d - sr) / 60));
+      if (star(Math.floor(x / 3), Math.floor(y / 3)) > 0.996 && y < hy - 80) c = lerp3(c, [255, 255, 255], 0.7);
+      return c;
+    }
+    if (y === hy || y === hy + 1) return Cy;
+    const dz = y - hy, fade = Math.min(1, dz / 160);
+    let c = floor;
+    const u = (x - vx) / dz * 46, fu = Math.abs(u - Math.round(u)) * dz / 46;
+    if ((fu < 1.1 && dz > 14) || rows.has(y)) c = lerp3(floor, P, 0.15 + 0.6 * fade);
+    return c;
+  }));
+}
+const NEON = { donow: 'cyan', goal: 'lilac', warmup: 'cyan', challenge: 'orange', ido: 'orange', wedo: 'yel', youdo: 'pink', checkin: 'green', wrapup: 'lilac' };
+const LEVEL = { warmup: 1, challenge: 2, ido: 2, wedo: 3, youdo: 4, checkin: 5, wrapup: 6 };
+const LEVELS = ['WARM-UP', 'CHALLENGE', 'WE DO', 'YOU DO', 'CHECK-IN', 'WRAP-UP'];
+const QX = 0.45, QW = 12.43, QT = 1.75;
+
+class Quest extends Deck {
+  get BG() { return mix(C.navy, '000000', 0.45); }
+  get SCR() { return mix(C.navy, '000000', 0.12); }
+  get DLG() { return mix(C.navy, '000000', 0.7); }
+  get TX() { return 'F5F3FF'; }
+  get SUB() { return mix('F5F3FF', C.navy, 0.38); }
+  newSlide() { const r = super.newSlide(); r.background = { data: questBg(C.navy, C.cyan) }; return r; }
+  stage() { const r = super.newSlide(); r.background = { data: questStage(C.navy, C.pink, C.yel, C.cyan) }; return r; }
+  neon(p) { return C[NEON[p] || 'cyan']; }
+  q(s, x, y, w, h, content, o = {}) { this.text(s, x, y, w, h, content, { color: this.TX, hl: C.yel, ...o }); }
+  px(s, x, y, w, h, t, { size = 12, color = C.cyan, align = 'left', valign = 'middle' } = {}) {
+    t = String(t ?? '').toUpperCase(); const sz = Math.max(6, Math.min(size, Math.floor((w * 72) / Math.max(1, t.length) * 0.98)));
+    s.addText(t, { x, y, w, h, fontFace: PF, fontSize: sz, color, align, valign, margin: 0, wrap: false });
+  }
+  big(s, x, y, w, h, t, { size = 64, color = this.TX, glow = C.pink, align = 'left', valign = 'middle' } = {}) {
+    const sz = Math.round(fit(String(t), w * 1.12, h, size, 20));
+    const o = { w, h, fontFace: QF, fontSize: sz, align, valign, margin: 0, bold: false, lineSpacingMultiple: 0.9 };
+    if (glow) s.addText(String(t), { ...o, x: x + 0.06, y: y + 0.06, color: glow });
+    s.addText(String(t), { ...o, x, y, color });
+  }
+  screen(s, x, y, w, h, { color = C.cyan, tag = null, fill = null, lw = 2.25 } = {}) {
+    const R = this.pres.shapes.ROUNDED_RECTANGLE, r = 0.12;
+    s.addShape(R, { x: x - 0.05, y: y - 0.05, w: w + 0.1, h: h + 0.1, fill: { type: 'none' }, line: { color, width: 7, transparency: 78 }, rectRadius: r + 0.05 });
+    s.addShape(R, { x, y, w, h, fill: { color: fill || this.SCR }, line: { color, width: lw }, rectRadius: r });
+    if (tag) { const tw = String(tag).length * 0.14 + 0.4; s.addShape(this.pres.shapes.RECTANGLE, { x: x + 0.25, y: y - 0.17, w: tw, h: 0.34, fill: { color }, line: { type: 'none' } }); this.px(s, x + 0.25, y - 0.17, tw, 0.34, tag, { size: 10, color: this.BG, align: 'center' }); }
+  }
+  dialog(s, x, y, w, h, text, { who = null, size = 22 } = {}) {
+    s.addShape(this.pres.shapes.RECTANGLE, { x, y, w, h, fill: { color: this.DLG, transparency: 8 }, line: { color: this.TX, width: 3 } });
+    s.addShape(this.pres.shapes.RECTANGLE, { x: x + 0.07, y: y + 0.07, w: w - 0.14, h: h - 0.14, fill: { type: 'none' }, line: { color: this.SUB, width: 0.75 } });
+    if (who) { const tw = String(who).length * 0.14 + 0.4; s.addShape(this.pres.shapes.RECTANGLE, { x: x + 0.3, y: y - 0.19, w: tw, h: 0.36, fill: { color: this.TX }, line: { type: 'none' } }); this.px(s, x + 0.3, y - 0.19, tw, 0.36, who, { size: 10, color: this.BG, align: 'center' }); }
+    this.q(s, x + 0.35, y + 0.2, w - 0.9, h - 0.38, text, { size, valign: 'middle', bold: false });
+    s.addShape(this.pres.shapes.ISOSCELES_TRIANGLE, { x: x + w - 0.42, y: y + h - 0.32, w: 0.2, h: 0.14, fill: { color: C.yel }, line: { type: 'none' }, rotate: 180 });
+  }
+  toast(s, x, y, w, h, text, { title = 'ACHIEVEMENT UNLOCKED', color = C.yel, size = 21 } = {}) {
+    this.screen(s, x, y, w, h, { color, lw: 3 });
+    const d = Math.min(h - 0.3, 0.95);
+    s.addShape(this.pres.shapes.STAR_5_POINT, { x: x + 0.25, y: y + (h - d) / 2, w: d, h: d, fill: { color }, line: { color: this.TX, width: 1.5 } });
+    this.px(s, x + d + 0.5, y + 0.14, w - d - 0.8, 0.3, title, { size: 11, color });
+    this.q(s, x + d + 0.5, y + 0.5, w - d - 0.8, h - 0.62, text, { size, valign: 'middle' });
+  }
+  btn(s, x, y, d, label, color, { dim = false } = {}) {
+    const c = dim ? '55536A' : color;
+    s.addShape(this.pres.shapes.OVAL, { x, y: y + 0.07, w: d, h: d, fill: { color: mix(c, '000000', 0.45) }, line: { type: 'none' } });
+    s.addShape(this.pres.shapes.OVAL, { x, y, w: d, h: d, fill: { color: c }, line: { color: dim ? '77758A' : this.TX, width: 2 } });
+    s.addText(String(label), { x, y, w: d, h: d, fontFace: QF, fontSize: Math.round(d * 30), color: dim ? '9A98AC' : this.TX, align: 'center', valign: 'middle', margin: 0 });
+  }
+  spot(s, id, x, y, w, h, color = C.cyan) {
+    if (!this.img(id)) return;
+    const d = Math.min(w, h) * 0.92;
+    s.addShape(this.pres.shapes.OVAL, { x: x + (w - d) / 2, y: y + (h - d) / 2, w: d, h: d, fill: { color, transparency: 84 }, line: { color, width: 1.5, transparency: 55 } });
+    s.addShape(this.pres.shapes.OVAL, { x: x + w * 0.15, y: y + h - 0.32, w: w * 0.7, h: 0.26, fill: { color, transparency: 55 }, line: { type: 'none' } });
+    this.pic(s, id, x + 0.15, y + 0.1, { w: w - 0.3, h: h - 0.3 });
+  }
+  frame(sl, title, badge) {
+    const p = sl.phase || this.lastPhase || 'donow'; if (sl.phase) this.lastPhase = sl.phase;
+    const s = this.newSlide(), col = this.neon(p), P = ph(p), lv = LEVEL[p];
+    const b = sl.optional ? 'BONUS LEVEL · OPTIONAL' : badge;
+    this.px(s, QX, 0.3, 7, 0.3, lv ? `LEVEL ${lv} · ${sl.section || P.label}` : `START · ${sl.section || P.label}`, { size: 12, color: col });
+    if (title) this.q(s, QX, 0.62, 8.8, 0.72, title, { size: 32, font: QF, bold: false, valign: 'middle', shrink: true });
+    const tot = Math.max(1, (this.spec.slides || []).length), done = Math.round(12 * ((this.cur ?? 0) + 1) / tot);
+    this.px(s, 9.55, 0.28, 2, 0.26, 'LESSON', { size: 9, color: this.SUB });
+    this.px(s, 11.3, 0.28, 1.55, 0.26, `${Math.round(100 * ((this.cur ?? 0) + 1) / tot)}%`, { size: 9, color: col, align: 'right' });
+    for (let i = 0; i < 12; i++) s.addShape(this.pres.shapes.RECTANGLE, { x: 9.55 + i * 0.275, y: 0.62, w: 0.23, h: 0.34, fill: { color: i < done ? col : this.SCR }, line: { color: i < done ? col : this.SUB, width: 0.75 } });
+    s.addShape(this.pres.shapes.LINE, { x: QX, y: 1.4, w: QW, h: 0, line: { color: col, width: 1.5, transparency: 45 } });
+    if (b) { const tw = String(b).length * 0.12 + 0.75; s.addShape(this.pres.shapes.RECTANGLE, { x: QX, y: 7.0, w: tw, h: 0.32, fill: { color: col }, line: { type: 'none' } }); this.px(s, QX + 0.12, 7.0, tw - 0.2, 0.32, '> ' + b, { size: 9, color: this.BG }); }
+    this.q(s, 6.5, 7.02, 6.38, 0.28, this.foot, { size: 10, color: this.SUB, bold: false, align: 'right', shrink: false });
+    return s;
+  }
+  cyc() { return [C.cyan, C.pink, C.yel, C.green, C.orange]; }
+
+  title(sl) {
+    const m = this.meta, s = this.stage();
+    this.px(s, 0.6, 0.5, 6.5, 0.35, this.gradePill(m), { size: 14, color: C.cyan });
+    if (m.ccss) this.px(s, 0.6, 0.95, 4, 0.3, m.ccss, { size: 10, color: this.SUB });
+    this.big(s, 0.6, 1.35, 7.4, 2.5, m.title || '', { size: 66 });
+    this.q(s, 0.6, 3.95, 7.0, 0.85, this.subOf(sl, m), { size: 22, color: C.cyan, bold: false });
+    this.px(s, 0.6, 4.95, 5, 0.35, '> PRESS START', { size: 15, color: C.yel });
+    const arts = sl.art || [];
+    if (arts[0]) this.pic(s, arts[0], 8.6, 0.85, { w: 3.9, h: 4.5 });
+    if (sl.hook) this.dialog(s, 0.6, 5.65, 12.13, 1.3, sl.hook, { who: 'QUESTION', size: 24 });
+    this.notes(s, sl);
+  }
+  levelMap(s, x, y, w, cur) {
+    const step = w / (LEVELS.length - 1);
+    s.addShape(this.pres.shapes.LINE, { x, y, w, h: 0, line: { color: this.SUB, width: 2, dashType: 'dash' } });
+    LEVELS.forEach((L, i) => {
+      const cx = x + i * step, now = i + 1 === cur, done = i + 1 < cur, d = now ? 0.62 : 0.42;
+      if (now) s.addShape(this.pres.shapes.OVAL, { x: cx - 0.45, y: y - 0.45, w: 0.9, h: 0.9, fill: { color: C.yel, transparency: 75 }, line: { type: 'none' } });
+      s.addShape(this.pres.shapes.OVAL, { x: cx - d / 2, y: y - d / 2, w: d, h: d, fill: { color: now ? C.yel : done ? C.cyan : this.DLG }, line: { color: now || done ? this.TX : this.SUB, width: 1.5 } });
+      this.px(s, cx - 0.8, y + 0.42, 1.6, 0.25, L, { size: 8, color: now ? C.yel : this.TX, align: 'center' });
+    });
+  }
+  divider(sl) {
+    const P = ph(sl.phase), s = this.stage(), lv = LEVEL[sl.phase];
+    this.lastPhase = sl.phase;
+    const art = sl.art || ({ warmup: 'talk', wedo: 'board', youdo: 'board', checkin: 'stand', wrapup: 'bulb' }[sl.phase] || 'bulb');
+    this.px(s, 0.7, 0.8, 6, 0.45, lv ? `LEVEL ${lv}` : 'NEXT LEVEL', { size: 22, color: this.neon(sl.phase) });
+    this.big(s, 0.7, 1.4, 7.6, 2.2, (sl.word || P.label) + '!', { size: 100, glow: this.neon(sl.phase) });
+    if (sl.sub) this.dialog(s, 0.7, 4.0, 7.0, 1.15, sl.sub, { who: 'NEXT UP', size: 22 });
+    this.pic(s, art, 9.1, 1.1, { w: 3.0, h: 3.4 });
+    if (lv) this.levelMap(s, 1.1, 6.35, 10.9, lv);
+    this.notes(s, sl);
+  }
+  donow(sl) {
+    const probs = (sl.problems || []).slice(0, 3), n = probs.length || 1, gw = 0.3, w = (QW - gw * (n - 1)) / n;
+    for (let k = 1; k <= 2; k++) {
+      const s = this.frame({ ...sl, phase: 'donow' }, 'Do Now', sl.badge || 'SOLO · 4 MIN');
+      probs.forEach((p, i) => {
+        const x = QX + i * (w + gw), c = this.cyc()[i];
+        this.screen(s, x, QT, w, 3.25, { color: c, tag: `Q${i + 1}` });
+        this.math(s, x + 0.15, QT + 1.3, p.q, { size: 36, color: this.TX, align: 'center', width: w - 0.3 });
+        if (k === 2) { this.math(s, x + 0.15, QT + 2.3, p.a, { size: 28, color: C.green, align: 'center', width: w - 0.3 }); this.px(s, x + w - 1.45, QT + 2.85, 1.25, 0.26, '+10 XP', { size: 10, color: C.green, align: 'right' }); }
+      });
+      if (sl.skill) this.q(s, QX, 5.1, QW, 0.3, sl.skill, { size: 12, color: this.SUB, bold: false, shrink: false });
+      this.dialog(s, QX, 5.6, QW, 1.15, k === 1 ? (sl.reminder || 'Show your work.') : (sl.after || "You'll need this today!"), { who: k === 1 ? 'TIP' : 'NICE!' });
+      this.notes(s, sl, k - 1);
+    }
+  }
+  goal(sl) {
+    const s = this.frame({ ...sl, phase: 'goal' }, 'Mission Briefing');
+    this.screen(s, QX, QT, 7.6, 5.0, { color: C.yel, tag: 'MAIN QUEST' });
+    s.addShape(this.pres.shapes.RECTANGLE, { x: QX + 0.45, y: QT + 0.6, w: 0.55, h: 0.55, fill: { type: 'none' }, line: { color: C.yel, width: 3 } });
+    this.q(s, QX + 1.3, QT + 0.5, 6.0, 3.2, sl.target || '', { size: 30, valign: 'top' });
+    this.px(s, QX + 0.45, QT + 4.35, 5, 0.3, 'OBJECTIVE 1/1 · REWARD +100 XP', { size: 10, color: this.SUB });
+    this.screen(s, 8.3, QT, 4.58, 5.0, { color: C.lilac, tag: 'BIG QUESTION' });
+    this.q(s, 8.6, QT + 0.45, 4.0, 2.5, sl.question || '', { size: 24, align: 'center', valign: 'middle' });
+    this.pic(s, 'bulb', 9.85, QT + 3.05, { h: 1.7 });
+    this.notes(s, sl);
+  }
+  cards(sl) {
+    const cards = (sl.cards || []).slice(0, 4), n = cards.length || 1, gw = 0.3, w = (QW - gw * (n - 1)) / n;
+    const builds = sl.prompt && sl.reveal ? 2 : 1, hasBar = sl.prompt || sl.reveal, h = hasBar ? 3.5 : 5.0;
+    for (let k = 1; k <= builds; k++) {
+      const s = this.frame(sl, sl.title, sl.badge);
+      cards.forEach((c, i) => {
+        const x = QX + i * (w + gw), col = this.cyc()[i];
+        this.screen(s, x, QT, w, h, { color: col, tag: `ITEM ${i + 1}` });
+        if (c.art) this.spot(s, c.art, x + 0.35, QT + 0.3, w - 0.7, h - 1.75, col);
+        this.q(s, x + 0.15, QT + h - 1.4, w - 0.3, 0.55, c.title || '', { size: 24, font: QF, bold: false, align: 'center', valign: 'middle' });
+        if (c.text && !(sl.hide_text && builds === 2 && k === 1)) this.q(s, x + 0.2, QT + h - 0.85, w - 0.4, 0.75, c.text, { size: 16, color: this.SUB, bold: false, align: 'center' });
+      });
+      if (hasBar) {
+        const rev = builds === 2 ? k === 2 : !sl.prompt;
+        if (rev) this.toast(s, QX, 5.5, QW, 1.3, sl.reveal, { title: 'UNLOCKED', size: 22 });
+        else this.dialog(s, QX, 5.6, QW, 1.15, sl.prompt, { who: 'TEAM UP' });
+      }
+      this.notes(s, sl, k - 1);
+    }
+  }
+  define(sl) {
+    const s = this.frame(sl, sl.title, sl.badge || 'GUIDED NOTES');
+    this.screen(s, QX, QT, 8.1, 3.45, { color: C.cyan, tag: 'CODEX · NEW WORD' });
+    this.q(s, QX + 0.4, QT + 0.35, 7.3, 0.85, sl.term || '', { size: 44, font: QF, bold: false, color: C.yel, valign: 'middle' });
+    this.q(s, QX + 0.4, QT + 1.3, 7.3, 2.0, sl.note ? [sl.text, `{{${plain(sl.note)}}}`] : sl.text, { size: 22, hl: C.cyan, bold: false });
+    if (sl.callout) this.dialog(s, QX, 5.5, 8.1, 1.3, sl.callout, { who: 'REMEMBER', size: 20 });
+    this.spot(s, sl.art, 8.85, QT - 0.05, 4.0, 3.5, C.cyan);
+    (sl.side || []).slice(0, 2).forEach((m, i) => { const x = 8.85 + i * 2.06; this.screen(s, x, 5.5, 1.96, 1.3, { color: [C.pink, C.yel][i] }); this.math(s, x + 0.05, 6.15, m, { size: 22, color: this.TX, align: 'center', width: 1.86 }); });
+    this.notes(s, sl);
+  }
+  problem(sl) {
+    const steps = [sl.predict ? 'predict' : null, sl.task ? 'task' : null].filter(Boolean);
+    if (!steps.length) steps.push('none');
+    steps.forEach((st, k) => {
+      const s = this.frame(sl, sl.title, st === 'predict' ? (sl.badge_predict || 'VOTE') : (sl.badge || 'CO-OP · 3 MIN'));
+      this.screen(s, QX, QT, 8.4, 2.95, { color: C.orange, tag: 'QUEST' });
+      this.q(s, QX + 0.4, QT + 0.3, 7.6, 2.45, sl.text, { size: 23, valign: 'middle', bold: false });
+      this.spot(s, sl.art, 9.1, QT - 0.1, 3.8, 3.1, C.orange);
+      if (st === 'predict') {
+        this.px(s, QX, 5.0, 3.2, 0.32, 'CHOOSE YOUR PATH', { size: 12, color: C.orange });
+        this.q(s, QX + 3.4, 4.9, QW - 3.4, 0.52, sl.predict.question, { size: 18, valign: 'middle', bold: false });
+        (sl.predict.options || []).slice(0, 2).forEach((o, i) => {
+          const x = QX + i * 6.33, c = i ? C.pink : C.green;
+          this.screen(s, x, 5.55, 6.1, 1.25, { color: c });
+          this.btn(s, x + 0.25, 5.7, 0.9, String(i + 1), c);
+          this.q(s, x + 1.35, 5.55, 4.55, 1.25, o, { size: 22, valign: 'middle' });
+        });
+      } else if (st === 'task') {
+        this.dialog(s, QX, 5.0, QW, 1.75, [sl.task.text, sl.task.hint ? `{{Tip:}} ${sl.task.hint}` : ''].filter(Boolean).join(' '), { who: 'CO-OP MISSION' });
+      }
+      this.notes(s, sl, k);
+    });
+  }
+  numberline(sl) {
+    const rows = (sl.rows || []).slice(0, 2), n = Math.min(Math.max(...rows.map(r => (r.values || []).length), 2), 7);
+    const x0 = 2.85, x1 = 12.3, ys = [2.85, 4.4], cols = [C.cyan, C.pink];
+    for (let k = 1; k <= n; k++) {
+      const s = this.frame(sl, sl.title, sl.badge || 'TRACK IT');
+      this.screen(s, QX, QT, QW, 3.6, { color: C.cyan, tag: 'TRACK' });
+      rows.forEach((r, ri) => {
+        const y = ys[ri], col = cols[ri];
+        this.q(s, QX + 0.2, y - 0.35, 2.05, 0.7, r.label, { size: 22, font: QF, bold: false, color: col, align: 'right', valign: 'middle' });
+        s.addShape(this.pres.shapes.LINE, { x: x0 - 0.1, y, w: x1 - x0 + 0.4, h: 0, line: { color: col, width: 10, transparency: 82 } });
+        this.line(s, x0 - 0.1, y, x1 + 0.3, y, col, 3);
+        for (let i = 0; i < n; i++) {
+          const x = x0 + i * (x1 - x0) / (n - 1), v = (r.values || [])[i], ly = ri === 0 ? y - 0.55 : y + 0.55;
+          this.line(s, x, y - 0.13, x, y + 0.13, col, 2.5);
+          if (i < k && v != null && v !== '') this.math(s, x - 0.8, ly, String(v), { size: 24, color: this.TX, align: 'center', width: 1.6 });
+          else if (i === k && k === n - 1) this.q(s, x - 0.45, ri === 0 ? y - 0.95 : y + 0.2, 0.9, 0.75, '?', { size: 36, font: QF, bold: false, color: C.yel, align: 'center', shrink: false });
+          if (i >= 1 && i < k && sl.step_labels?.[ri]) { const xm = x - (x1 - x0) / (n - 1) / 2; this.q(s, xm - 0.65, ri === 0 ? y - 0.4 : y + 0.1, 1.3, 0.3, sl.step_labels[ri], { size: 11, color: this.SUB, bold: false, align: 'center', shrink: false }); }
+        }
+      });
+      const cap = (sl.captions || [])[k - 1] || '';
+      if (cap) { if (k === n) this.toast(s, QX, 5.55, QW, 1.25, cap, { title: 'PATTERN FOUND', size: 21 }); else this.dialog(s, QX, 5.6, QW, 1.15, cap, { who: 'GUIDE' }); }
+      this.notes(s, sl, k - 1);
+    }
+  }
+  reveal(sl) {
+    const s = this.frame(sl, null);
+    this.px(s, QX, 1.65, 8.4, 0.5, 'LEVEL CLEAR!', { size: 28, color: C.yel, align: 'center' });
+    [[3.2, 2.45, 0.85], [4.15, 2.25, 1.05], [5.3, 2.45, 0.85]].forEach(([x, y, d]) => s.addShape(this.pres.shapes.STAR_5_POINT, { x, y, w: d, h: d, fill: { color: C.yel }, line: { color: this.TX, width: 1.5 } }));
+    this.q(s, QX, 3.45, 8.4, 0.5, sl.lead || '', { size: 22, color: C.cyan, align: 'center', valign: 'middle', bold: false });
+    this.big(s, QX, 3.95, 8.4, 1.35, sl.big || '', { size: 72, align: 'center', glow: C.pink });
+    if (sl.check) this.toast(s, QX, 5.5, 8.4, 1.3, plain(sl.check).replace(/^check:\s*/i, ''), { title: 'CHECK', color: C.green, size: 19 });
+    this.spot(s, sl.art, 9.1, 1.7, 3.75, 4.9, C.yel);
+    this.notes(s, sl);
+  }
+  equation(sl) {
+    const lines = (sl.lines || []).slice(0, 3), n = lines.length + 1;
+    for (let k = 1; k <= n; k++) {
+      const s = this.frame(sl, sl.title, sl.badge);
+      let lx = QX + 0.5, lw = QW - 1.0;
+      if (sl.complex) {
+        this.screen(s, QX, QT, 4.1, 3.6, { color: C.pink, tag: String(sl.complex_label || 'complex fraction') });
+        this.math(s, QX, QT + 1.25, sl.complex.top, { size: 28, color: C.yel, align: 'center', width: 4.1 });
+        this.line(s, QX + 0.4, QT + 1.85, QX + 3.7, QT + 1.85, this.TX, 4);
+        this.math(s, QX, QT + 2.5, sl.complex.bottom, { size: 28, color: this.TX, align: 'center', width: 4.1 });
+        this.screen(s, QX + 4.35, QT, QW - 4.35, 3.6, { color: C.cyan, fill: this.DLG });
+        lx = QX + 4.75; lw = QW - 5.15;
+      } else this.screen(s, QX, QT, QW, 3.6, { color: C.cyan, fill: this.DLG });
+      lines.slice(0, k - 1).forEach((l, i) => this.math(s, lx, QT + 0.75 + i * 1.05, l, { size: 30, color: i === lines.length - 1 ? C.yel : this.TX, maxW: lw }));
+      const cap = (sl.captions || [])[k - 1];
+      if (cap) { if (k === n) this.toast(s, QX, 5.55, QW, 1.25, cap, { title: 'SOLVED', size: 21 }); else this.dialog(s, QX, 5.6, QW, 1.15, cap, { who: 'GUIDE' }); }
+      this.notes(s, sl, k - 1);
+    }
+  }
+  keyidea(sl) {
+    const s = this.frame(sl, sl.label || 'Key Idea');
+    this.screen(s, QX, QT, QW, 5.0, { color: C.yel, lw: 3.5 });
+    this.px(s, QX + 0.45, QT + 0.35, 6, 0.35, 'POWER-UP UNLOCKED', { size: 14, color: C.yel });
+    this.q(s, QX + 0.45, QT + 0.85, 9.6, 2.2, sl.text || '', { size: 32, valign: 'middle' });
+    this.spot(s, 'bulb', 10.45, QT + 0.25, 2.2, 2.7, C.yel);
+    if (sl.math) { this.screen(s, QX + 0.45, QT + 3.35, QW - 0.9, 1.3, { color: C.cyan, fill: this.DLG }); this.math(s, QX + 0.45, QT + 4.0, sl.math, { size: 30, color: this.TX, align: 'center', width: QW - 0.9 }); }
+    this.notes(s, sl);
+  }
+  steps(sl) {
+    const st = (sl.steps || []).slice(0, 5), n = st.length || 1, cw = QW / n;
+    const s = this.frame(sl, sl.title, sl.badge || 'GUIDED NOTES');
+    const pos = st.map((_, i) => [QX + cw * (i + 0.5), i % 2 ? 3.75 : 2.6]);
+    pos.slice(1).forEach(([x, y], i) => { const [px0, py0] = pos[i]; s.addShape(this.pres.shapes.LINE, { x: px0, y: Math.min(py0, y), w: x - px0, h: Math.abs(y - py0), flipV: y < py0, line: { color: this.SUB, width: 3, dashType: 'dash' } }); });
+    st.forEach((p, i) => {
+      const [x, y] = pos[i], col = this.cyc()[i % 5], d = 1.0;
+      s.addShape(this.pres.shapes.OVAL, { x: x - d / 2 - 0.08, y: y - d / 2 - 0.08, w: d + 0.16, h: d + 0.16, fill: { color: col, transparency: 78 }, line: { type: 'none' } });
+      s.addShape(this.pres.shapes.OVAL, { x: x - d / 2, y: y - d / 2, w: d, h: d, fill: { color: this.SCR }, line: { color: col, width: 3 } });
+      s.addText(String(i + 1), { x: x - d / 2, y: y - d / 2, w: d, h: d, fontFace: QF, fontSize: 34, color: col, align: 'center', valign: 'middle', margin: 0 });
+      if (i === 0) this.px(s, x - 0.8, y - 0.95, 1.6, 0.28, 'START', { size: 10, color: this.SUB, align: 'center' });
+      if (i === n - 1) this.px(s, x - 0.8, y - 0.95, 1.6, 0.28, 'GOAL', { size: 10, color: C.yel, align: 'center' });
+      this.q(s, x - cw / 2 + 0.12, y + 0.72, cw - 0.24, 1.0, p.title || '', { size: 27, font: QF, bold: false, align: 'center', valign: 'top' });
+      if (p.sub) this.q(s, x - cw / 2 + 0.15, y + 1.75, cw - 0.3, 1.2, p.sub, { size: 18, color: this.SUB, bold: false, align: 'center' });
+    });
+    this.notes(s, sl);
+  }
+  console(s, x, y, w, lines, gap, mathX) {
+    lines.forEach((l, i) => {
+      const yy = y + i * gap;
+      this.px(s, x, yy, mathX - x - 0.15, 0.5, '> ' + (l.label || `Step ${i + 1}`), { size: 11, color: C.green });
+      this.math(s, mathX, yy + 0.25, l.math, { size: 22, color: this.TX, maxW: w - (mathX - x) - 0.2 });
+    });
+  }
+  worked(sl) {
+    const lines = (sl.lines || []).slice(0, 5);
+    if (sl.mode === 'together') {
+      const n = lines.length + 1, gap = Math.min(0.68, 3.0 / Math.max(lines.length, 1));
+      for (let k = 1; k <= n; k++) {
+        const s = this.frame(sl, sl.title, sl.badge || 'CO-OP MODE');
+        this.screen(s, QX, QT, 3.9, 5.0, { color: C.orange, tag: 'QUEST' });
+        this.q(s, QX + 0.25, QT + 0.3, 3.4, 2.35, sl.text, { size: 18, bold: false });
+        this.spot(s, sl.art, QX + 0.4, QT + 2.7, 3.1, 2.15, C.orange);
+        this.screen(s, 4.6, QT, 8.28, 5.0, { color: C.green, tag: 'CONSOLE', fill: this.DLG });
+        this.console(s, 4.9, QT + 0.35, 7.8, lines.slice(0, k - 1), gap, 7.45);
+        if (k === n && sl.result) this.toast(s, 4.8, 5.1, 7.88, 1.5, sl.check ? [sl.result, `Check: ${plain(sl.check)}`] : sl.result, { title: 'SOLVED!', size: 19 });
+        this.notes(s, sl, k - 1);
+      }
+      return;
+    }
+    let s = this.frame(sl, sl.title, sl.badge || 'WHITEBOARDS · 2 MIN');
+    this.screen(s, QX, QT, 8.4, 2.95, { color: C.orange, tag: 'QUEST' });
+    this.q(s, QX + 0.4, QT + 0.3, 7.6, 2.45, sl.text, { size: 23, valign: 'middle', bold: false });
+    this.spot(s, sl.art, 9.1, QT - 0.1, 3.8, 3.1, C.orange);
+    const think = sl.think || {};
+    this.dialog(s, QX, 5.0, QW, 1.75, [think.text || 'Solve on your whiteboard!', think.hint ? `{{Hint:}} ${think.hint}` : ''].filter(Boolean).join(' '), { who: 'YOUR TURN' });
+    this.notes(s, sl, 0);
+    this.flush();
+    s = this.frame(sl, `${sl.title}: solution`, 'CHECK YOUR WORK');
+    this.screen(s, QX, QT, 9.2, 5.0, { color: C.green, tag: 'CONSOLE', fill: this.DLG });
+    this.console(s, QX + 0.35, QT + 0.35, 8.6, lines, Math.min(0.72, 2.8 / Math.max(lines.length, 1)), QX + 3.0);
+    this.toast(s, QX + 0.2, 5.1, 8.8, 1.5, sl.check ? [sl.result || '', `Check: ${plain(sl.check)}`] : (sl.result || ''), { title: 'SOLVED!', size: 19 });
+    this.spot(s, sl.art, 9.95, QT + 0.6, 2.93, 3.6, C.green);
+    this.notes(s, sl, 1);
+  }
+  table(sl) {
+    const rows = (sl.rows || []).slice(0, 3), nr = rows.length, n = Math.min(Math.max(...rows.map(r => (r.values || []).length), 2), 5);
+    const given = new Set((sl.given || [[0, 0], [1, 0]]).map(([r, c]) => `${r},${c}`));
+    const tx = 2.85, ty = nr === 3 ? 3.05 : 3.3, cw = Math.min(1.75, 6.9 / n), rh = nr === 3 ? 0.62 : 0.75, rc = [C.cyan, C.pink, C.green];
+    for (let k = 1; k <= 2; k++) {
+      const s = this.frame(sl, sl.title, k === 1 ? (sl.badge || 'DATA TABLE') : 'CHECK YOUR WORK');
+      this.screen(s, QX, QT, 9.6, 3.6, { color: C.cyan, tag: 'DATA' });
+      this.q(s, QX + 0.3, QT + 0.25, 9.0, 0.55, sl.text || '', { size: 17, bold: false });
+      rows.forEach((r, ri) => {
+        const y = ty + ri * rh;
+        s.addShape(this.pres.shapes.RECTANGLE, { x: QX + 0.3, y, w: 2.05, h: rh, fill: { color: rc[ri] }, line: { color: this.TX, width: 1 } });
+        this.q(s, QX + 0.35, y, 1.95, rh, r.label, { size: 18, font: QF, bold: false, color: this.BG, align: 'center', valign: 'middle' });
+        for (let i = 0; i < n; i++) {
+          const x = tx + i * cw, v = (r.values || [])[i];
+          s.addShape(this.pres.shapes.RECTANGLE, { x, y, w: cw, h: rh, fill: { color: this.DLG }, line: { color: rc[ri], width: 1.5 } });
+          if (v == null) continue;
+          if (k === 2 || given.has(`${ri},${i}`)) this.math(s, x, y + rh / 2, String(v), { size: 22, color: this.TX, align: 'center', width: cw });
+          else this.q(s, x, y, cw, rh, '?', { size: 30, font: QF, bold: false, color: C.yel, align: 'center', valign: 'middle', shrink: false });
+        }
+      });
+      if (sl.arrow_label) {
+        const xe = tx + (n - 1) * cw + cw / 2;
+        this.line(s, tx + cw / 2, ty - 0.18, xe, ty - 0.18, C.orange, 3, true);
+        this.q(s, (tx + xe) / 2 - 1.6, ty - 0.6, 3.2, 0.4, sl.arrow_label, { size: 20, font: QF, bold: false, color: C.orange, align: 'center', shrink: false });
+      }
+      this.spot(s, sl.art, 10.3, QT, 2.58, 3.6, C.cyan);
+      if (k === 1) this.dialog(s, QX, 5.6, QW, 1.15, sl.prompt || '', { who: 'HINT' });
+      else this.toast(s, QX, 5.55, QW, 1.25, sl.result || '', { title: 'TABLE COMPLETE', size: 22 });
+      this.notes(s, sl, k - 1);
+    }
+  }
+  mistake(sl) {
+    for (let k = 1; k <= 2; k++) {
+      const s = this.frame(sl, sl.title || 'Spot the bug!', k === 1 ? 'DEBUG · 1 MIN' : 'BUG FIXED');
+      this.screen(s, QX, QT, 9.1, 2.95, { color: C.red, tag: 'BUG REPORT' });
+      this.q(s, QX + 0.35, QT + 0.3, 8.4, 1.0, sl.setup || '', { size: 18, bold: false });
+      const ww = this.math(s, QX + 0.35, QT + 2.0, sl.wrong, { size: 24, color: k === 2 ? mix(this.TX, C.navy, 0.45) : this.TX, maxW: 8.3 });
+      if (k === 2) { s.addShape(this.pres.shapes.LINE, { x: QX + 0.3, y: QT + 2.0, w: ww + 0.1, h: 0, line: { color: C.red, width: 4 } }); this.px(s, QX + 6.5, QT + 2.35, 2.4, 0.35, 'GLITCH!', { size: 14, color: C.red, align: 'right' }); }
+      this.spot(s, sl.art || 'detective', 9.8, QT - 0.05, 3.08, 3.05, C.red);
+      if (k === 1) this.dialog(s, QX, 5.0, QW, 1.75, sl.prompt || 'With a partner: find the bug.', { who: 'DETECTIVES' });
+      else {
+        this.screen(s, QX, 5.0, QW, 1.8, { color: C.green, tag: 'PATCHED' });
+        this.math(s, QX + 0.4, 5.55, sl.correct, { size: 22, color: C.green, maxW: QW - 0.8 });
+        this.q(s, QX + 0.4, 5.95, QW - 0.8, 0.75, sl.explanation || '', { size: 16, color: this.TX, bold: false });
+      }
+      this.notes(s, sl, k - 1);
+    }
+  }
+  agree(sl) {
+    for (let k = 1; k <= 2; k++) {
+      const s = this.frame({ ...sl, phase: sl.phase || 'checkin' }, sl.title || 'Agree or disagree?', 'THUMBS UP · THUMBS DOWN');
+      this.dialog(s, QX, QT + 0.1, QW, 2.0, `“${plain(sl.statement)}”`, { who: 'CLAIM', size: 26 });
+      if (k === 1) {
+        [['A', 'AGREE', 'thumbs up', C.green], ['B', 'DISAGREE', 'thumbs down', C.pink]].forEach(([b, a, t, c], i) => {
+          const x = QX + i * 6.33;
+          this.screen(s, x, 4.2, 6.1, 2.55, { color: c });
+          this.btn(s, x + 0.45, 4.75, 1.4, b, c);
+          this.q(s, x + 2.15, 4.45, 3.8, 1.4, a, { size: 46, font: QF, bold: false, valign: 'middle' });
+          this.px(s, x + 2.15, 5.85, 3.5, 0.3, t, { size: 10, color: this.SUB });
+        });
+      } else {
+        const ok = sl.answer !== 'disagree';
+        this.toast(s, QX, 4.2, QW, 2.55, sl.explanation || '', { title: ok ? 'ANSWER: AGREE (A)' : 'ANSWER: DISAGREE (B)', color: ok ? C.green : C.pink, size: 22 });
+      }
+      this.notes(s, sl, k - 1);
+    }
+  }
+  mcq(sl) {
+    const opts = (sl.options || []).slice(0, 4), L = 'ABCD', bc = [C.green, C.pink, C.cyan, C.yel];
+    for (let k = 1; k <= 2; k++) {
+      const s = this.frame({ ...sl, phase: sl.phase || 'checkin' }, sl.title || 'Choose your answer', 'FOUR CORNERS');
+      this.dialog(s, QX, QT, QW, 1.15, sl.question || '', { who: 'QUESTION', size: 21 });
+      opts.forEach((o, i) => {
+        const x = QX + (i % 2) * 6.33, y = 3.25 + Math.floor(i / 2) * 1.8, right = i === sl.correct, dim = k === 2 && !right;
+        this.screen(s, x, y, 6.1, 1.55, { color: dim ? '55536A' : bc[i] });
+        this.btn(s, x + 0.3, y + 0.25, 1.0, L[i], bc[i], { dim });
+        this.math(s, x + 1.6, y + 0.78, o, { size: 28, color: dim ? '77758A' : this.TX, maxW: 4.2 });
+        if (k === 2 && right) { s.addShape(this.pres.shapes.RECTANGLE, { x: x + 3.9, y: y - 0.2, w: 2.0, h: 0.4, fill: { color: C.yel }, line: { type: 'none' } }); this.px(s, x + 3.9, y - 0.2, 2.0, 0.4, 'CORRECT!', { size: 12, color: this.BG, align: 'center' }); if (sl.answer_label) this.q(s, x + 1.6, y + 1.08, 4.3, 0.4, sl.answer_label, { size: 16, color: C.green, shrink: false }); }
+      });
+      this.notes(s, sl, k - 1);
+    }
+  }
+  uses(sl) {
+    const items = (sl.items || []).slice(0, 4), n = items.length || 1, gw = 0.3, w = (QW - gw * (n - 1)) / n;
+    const s = this.frame({ ...sl, phase: sl.phase || 'wrapup' }, sl.title || 'World select');
+    items.forEach((it, i) => {
+      const x = QX + i * (w + gw), col = this.cyc()[i];
+      this.screen(s, x, QT, w, 5.0, { color: col, tag: `WORLD ${i + 1}` });
+      if (it.art) this.spot(s, it.art, x + 0.35, QT + 0.35, w - 0.7, 2.5, col);
+      this.q(s, x + 0.15, QT + 3.0, w - 0.3, 0.65, it.title || '', { size: 26, font: QF, bold: false, align: 'center', valign: 'middle' });
+      this.q(s, x + 0.2, QT + 3.7, w - 0.4, 1.15, it.text || '', { size: 16, color: this.SUB, bold: false, align: 'center' });
+    });
+    this.notes(s, sl);
+  }
+  takeaway(sl) {
+    const s = this.frame({ ...sl, phase: 'wrapup' }, 'Save Point');
+    this.screen(s, QX, QT, QW, 2.95, { color: C.green, tag: 'GAME SAVED' });
+    this.q(s, QX + 0.45, QT + 0.3, 9.4, 2.4, sl.text || '', { size: 30, valign: 'middle' });
+    this.spot(s, 'bulb', 10.5, QT + 0.1, 2.2, 2.7, C.green);
+    if (sl.emphasis) this.dialog(s, QX, 5.0, QW, 0.95, sl.emphasis, { who: 'REMEMBER', size: 21 });
+    (sl.chips || []).slice(0, 3).forEach((t, i) => { const w = (QW - 0.6) / 3, x = QX + i * (w + 0.3); this.screen(s, x, 6.2, w, 0.6, { color: this.cyc()[i + 1] }); this.q(s, x + 0.15, 6.2, w - 0.3, 0.6, t, { size: 16, align: 'center', valign: 'middle', bold: false }); });
+    this.notes(s, sl);
+  }
+  exit(sl) {
+    const s = this.stage();
+    this.px(s, 0.7, 0.8, 6, 0.45, 'FINAL LEVEL', { size: 22, color: C.pink });
+    this.big(s, 0.7, 1.4, 7.6, 2.3, sl.title || 'Exit Ticket', { size: 84, glow: C.pink });
+    this.dialog(s, 0.7, 4.0, 7.2, 1.3, sl.text || 'Work on your own. Show your steps.', { who: 'SOLO MISSION', size: 22 });
+    this.px(s, 0.7, 5.75, 5, 0.4, 'GOOD LUCK!', { size: 18, color: C.yel });
+    this.pic(s, 'ticket', 9.0, 1.2, { w: 3.2, h: 3.2 });
+    this.notes(s, sl);
+  }
+}
+
 const TYPES = ['title', 'divider', 'donow', 'goal', 'cards', 'define', 'problem', 'numberline', 'reveal', 'equation', 'keyidea', 'steps', 'worked', 'table', 'mistake', 'agree', 'mcq', 'uses', 'takeaway', 'exit'];
 
 // <p:timing> for one slide: on each click, shapes named anim_<in>_<out>_* with
@@ -2014,12 +2491,13 @@ function timingXml(shapes) {
 
 async function renderDeck(spec, images = {}, { mode = 'native' } = {}) {
   if (!spec || !Array.isArray(spec.slides) || !spec.slides.length) throw new Error('Roteiro sem slides.');
-  const Cls = { studio: Studio, notebook: Notebook, comic: Comic }[spec.meta?.style] || Deck;
+  const Cls = { studio: Studio, notebook: Notebook, comic: Comic, quest: Quest }[spec.meta?.style] || Deck;
   const d = new Cls(spec, images, mode === 'builds' ? 'builds' : 'native');
   const skipped = [];
   Object.assign(C, BASE, d.theme.colors); // drawing below is synchronous, so the shared C is safe
   try {
   for (const sl of spec.slides) {
+    d.cur = spec.slides.indexOf(sl);
     if (!TYPES.includes(sl.type)) { skipped.push(sl.type); continue; }
     try { d[sl.type](sl); d.flush(); } catch (e) { d.pending = []; skipped.push(`${sl.type}: ${e.message}`); }
   }
@@ -2035,7 +2513,7 @@ async function renderDeck(spec, images = {}, { mode = 'native' } = {}) {
     zip.file(f, xml);
   }
   buf = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
-  return { buffer: buf, slides: d.count, skipped, theme: d.themeName, style: d instanceof Studio ? 'studio' : d instanceof Notebook ? 'notebook' : d instanceof Comic ? 'comic' : 'pop' };
+  return { buffer: buf, slides: d.count, skipped, theme: d.themeName, style: d instanceof Studio ? 'studio' : d instanceof Notebook ? 'notebook' : d instanceof Comic ? 'comic' : d instanceof Quest ? 'quest' : 'pop' };
 }
 
 module.exports = { renderDeck, TYPES, THEMES };
