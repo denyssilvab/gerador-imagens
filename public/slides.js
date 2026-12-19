@@ -48,6 +48,14 @@ phase ∈ warmup | challenge | ido | wedo | youdo | checkin | wrapup (sets color
 - uses: { title, items: [{art, title, text}] (3-4) }
 - takeaway: { text, emphasis, chips: [3 short tips] }
 - exit: { text }
+- visual: { phase, title, badge?, kind, data, steps: [{show: [element ids], hl?: [ids], caption}] (2-6) }  → an ANIMATED ILLUSTRATION drawn with shapes: one build per step; each step reveals the elements in "show" (they stay visible) and highlights them (or the ids in "hl"); caption = short narration of that step (≤ 70 chars, {{highlight}} ok). Kinds and their element ids:
+     polygon (triangles, rectangles, parallelograms, trapezoids, any figure): data {points: [[x,y],...] in real units (y up, e.g. a 8×5 triangle [[0,0],[8,0],[3,5]]), labels?: ["A","B","C"], sides?: [{id, from, to, label}] (vertex indexes), height?: {id, from: vertex, to: [i,j] base side, label}, pieces?: [{id, points, dx, dy}] (a piece cut off and slid by dx,dy)}
+        ids: "shape" (the outline; if no step shows it, it is always visible), each side id, the height id (dashed, with right-angle mark), "area" (shades the figure), "grid" (unit squares), piece id (piece shaded in place), piece id + "_moved" (piece slid to its new place).
+     tape (tape diagrams / ratio bars): data {rows: [{id, label, parts, color?: pink|blue|green|orange, value?: text inside each part, total?: text under a bracket}] (1-3 rows)}  ids: row id, row id + "_values", row id + "_total".
+     objects (counting, grouping, sharing equally, unit rates, ratios of things): data {items: [{id, label, count (≤ 12), art?: art id of ONE small object, or color + token (short text like "$1") for a token, total?}] (1-3 rows), group?: {id, n: number of equal groups, label: what one group is worth, e.g. "1 pencil = $2"}}  ids: item id, item id + "_total", group id (draws n dashed boxes, one per group, across the rows).
+     numberline (integers, distances, jumps): data {min, max, tick?, label_every?, points: [{id, v, label}], jumps: [{id, from, to, label}]}  ids: point ids, jump ids.
+     track (motion at a constant speed): data {art: a vehicle/person art id, unit: "mi"|"km"|"m", step: distance per time unit, count: number of time units (≤ 8), time_unit: "h"|"min"|"s"}  ids: "at0", "at1", … (the art moves to the highest shown position; distances appear as it passes).
+     coordinate (coordinate plane): data {xmin, xmax, ymin, ymax, points: [{id, x, y, label?}], segments: [{id, from: point id, to: point id, label}]}  ids: point ids, segment ids.
 `;
   function systemPrompt(example, library = []) {
     return `You turn a US middle school math lesson (Lesson Guide, plus Guided Notes and Exit Ticket when given) into an engaging, projectable slide deck for the teacher. Output ONLY one JSON object, no prose, no code fences.
@@ -64,6 +72,7 @@ CONTENT RULES
 - Predict before solving whenever the lesson has a challenge problem.
 - Reveal answers on the next build, never on the same slide as the question.
 - Use the lesson's diagrams: double number line → numberline; ratio/value table → table; step-by-step methods → steps + worked (together).
+- SHOW the math, don't only tell it: add 2-4 "visual" blocks wherever the idea can be drawn and animated — a figure whose sides, height or area are built up (geometry), a piece cut and moved (area formulas), objects being shared or grouped (unit rates, division, ratios), tape diagrams (ratios, parts of a whole), jumps on a number line (integers, distance), something moving along a track (speed), points on a coordinate plane. Put the visual right where the guide explains that idea (usually the challenge and the we-do). Each step reveals ONE new thing in the order a teacher would draw it, and the numbers must match the lesson exactly. Skip visuals for ideas with nothing to draw.
 
 ART
 - Built-in art ids (free, already drawn): ${Object.entries(BUILTIN).map(([k, v]) => `${k} (${v})`).join('; ')}.${library.length ? `

@@ -2613,7 +2613,7 @@ class Focus extends Deck {
     }
   }
   numberline(sl) {
-    const rows = (sl.rows || []).slice(0, 2), n = Math.min(Math.max(...rows.map(r => (r.values || []).length), 2), 7);
+    const rows = (sl.rows || []).slice(0, 2), n = Math.min(Math.max(...rows.map(r => (r.values || []).length), 2), 9);
     const x0 = 3.4, x1 = 12.3, ys = [2.7, 4.6], cols = [C.navy, this.acc(sl)];
     for (let k = 1; k <= n; k++) {
       const s = this.page(sl, this.kick(sl, sl.title, sl.badge));
@@ -3191,7 +3191,237 @@ class Flash extends Deck {
   }
 }
 
-const TYPES = ['title', 'divider', 'donow', 'goal', 'cards', 'define', 'problem', 'numberline', 'reveal', 'equation', 'keyidea', 'steps', 'worked', 'table', 'mistake', 'agree', 'mcq', 'uses', 'takeaway', 'exit'];
+// ── Visuals: animated math illustrations, drawn with native shapes ─────────
+// A "visual" block shows a figure that builds click by click: each step
+// reveals (show) and highlights (hl) named elements, with a short caption.
+const VIZ = {
+  vSeg(s, x1, y1, x2, y2, color, width = 3, dash = null, arrow = false) {
+    s.addShape(this.pres.shapes.LINE, { x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.max(Math.abs(x2 - x1), 0.001), h: Math.max(Math.abs(y2 - y1), 0.001),
+      flipH: x2 < x1, flipV: y2 < y1, line: { color, width, dashType: dash || 'solid', endArrowType: arrow ? 'triangle' : undefined } });
+  },
+  vPoly(s, pts, { fill = null, line = C.navy, width = 3, dash = null, transparency = 0, close = true } = {}) {
+    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), x0 = Math.min(...xs), y0 = Math.min(...ys);
+    const points = pts.map(([x, y]) => ({ x: x - x0, y: y - y0 })); if (close) points.push({ close: true });
+    s.addShape(this.pres.shapes.CUSTOM_GEOMETRY, { x: x0, y: y0, w: Math.max(Math.max(...xs) - x0, 0.01), h: Math.max(Math.max(...ys) - y0, 0.01), points,
+      fill: fill ? { color: fill, transparency } : { type: 'none' }, line: line ? { color: line, width, dashType: dash || 'solid' } : { type: 'none' } });
+  },
+  vText(s, cx, cy, text, { color = C.navy, size = 22, w = 2.6, h = 0.5, align = 'center' } = {}) {
+    if (text == null || text === '') return;
+    s.addText(rich(String(text), color, C.pink), { x: align === 'center' ? cx - w / 2 : cx, y: cy - h / 2, w, h, fontFace: BF, fontSize: size, bold: true, align, valign: 'middle', margin: 0 });
+  },
+  vizState(v, k) {
+    const steps = v.steps || [], show = new Set(), all = new Set();
+    steps.forEach((st, i) => (st.show || []).forEach(x => { all.add(x); if (i < k) show.add(x); }));
+    const cur = steps[k - 1] || {};
+    return { show, all, hl: new Set(cur.hl || cur.show || []) };
+  },
+  vizDraw(s, v, k, box, opt = {}) {
+    const f = this['viz_' + v.kind];
+    if (f) f.call(this, s, v.data || {}, this.vizState(v, k), box, { bg: 'FFFFFF', ...opt });
+  },
+  viz_polygon(s, d, { show, all, hl }, box, { bg }) {
+    const H = C.pink, N = C.navy, pts0 = d.points || [];
+    if (pts0.length < 2) return;
+    const every = [...pts0, ...(d.pieces || []).flatMap(p => (p.points || []).map(([x, y]) => [x + (p.dx || 0), y + (p.dy || 0)]))];
+    const mnx = Math.min(...every.map(p => p[0])), mxx = Math.max(...every.map(p => p[0])), mny = Math.min(...every.map(p => p[1])), mxy = Math.max(...every.map(p => p[1]));
+    const pad = 0.75, sc = Math.min((box.w - 2 * pad) / Math.max(mxx - mnx, 0.1), (box.h - 2 * pad) / Math.max(mxy - mny, 0.1));
+    const ox = box.x + (box.w - (mxx - mnx) * sc) / 2, oy = box.y + (box.h - (mxy - mny) * sc) / 2;
+    const P = ([x, y]) => [ox + (x - mnx) * sc, oy + (mxy - y) * sc], pts = pts0.map(P);
+    const cen = [pts.reduce((a, p) => a + p[0], 0) / pts.length, pts.reduce((a, p) => a + p[1], 0) / pts.length];
+    const on = (id) => show.has(id) || (id === 'shape' && !all.has('shape'));
+    if (show.has('grid')) {
+      for (let x = Math.ceil(mnx); x <= Math.floor(mxx); x++) this.vSeg(s, ...P([x, mny]), ...P([x, mxy]), 'D5D8E2', 1);
+      for (let y = Math.ceil(mny); y <= Math.floor(mxy); y++) this.vSeg(s, ...P([mnx, y]), ...P([mxx, y]), 'D5D8E2', 1);
+    }
+    if (on('shape')) this.vPoly(s, pts, { fill: 'FFFFFF', transparency: show.has('grid') ? 100 : 0, line: null });
+    if (show.has('area')) this.vPoly(s, pts, { fill: H, transparency: hl.has('area') ? 62 : 72, line: null });
+    if (on('shape')) this.vPoly(s, pts, { line: N, width: 3 });
+    (d.pieces || []).forEach(p => {
+      const pp = (p.points || []).map(P); if (pp.length < 3) return;
+      if (show.has(p.id + '_moved')) {
+        this.vPoly(s, pp, { fill: bg, line: C.gray, width: 1.5, dash: 'dash' });
+        this.vPoly(s, (p.points || []).map(([x, y]) => P([x + (p.dx || 0), y + (p.dy || 0)])), { fill: show.has('area') ? C.pink : C.blue, transparency: show.has('area') ? (hl.has('area') ? 62 : 72) : 45, line: show.has('area') ? null : C.blue, width: 2.5 });
+      } else if (show.has(p.id)) this.vPoly(s, pp, { fill: C.blue, transparency: 55, line: C.blue, width: 2.5, dash: 'dash' });
+    });
+    (d.sides || []).forEach(sd => {
+      if (!show.has(sd.id)) return;
+      const a = pts[sd.from], b = pts[sd.to]; if (!a || !b) return;
+      const c = hl.has(sd.id) ? H : N, m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      this.vSeg(s, ...a, ...b, c, hl.has(sd.id) ? 6 : 3.5);
+      let nx = -(b[1] - a[1]), ny = b[0] - a[0]; const L = Math.hypot(nx, ny) || 1; nx /= L; ny /= L;
+      if (nx * (m[0] - cen[0]) + ny * (m[1] - cen[1]) < 0) { nx = -nx; ny = -ny; }
+      this.vText(s, m[0] + nx * 0.42, m[1] + ny * 0.36, sd.label, { color: c, size: 22 });
+    });
+    const h = d.height;
+    if (h && show.has(h.id || 'h')) {
+      const V = pts[h.from], A = pts[(h.to || [])[0]], B = pts[(h.to || [])[1]];
+      if (V && A && B) {
+        const bx = B[0] - A[0], by = B[1] - A[1], t = ((V[0] - A[0]) * bx + (V[1] - A[1]) * by) / (bx * bx + by * by);
+        const F = [A[0] + t * bx, A[1] + t * by], c = hl.has(h.id || 'h') ? H : C.blue;
+        if (t < 0 || t > 1) this.vSeg(s, ...(t < 0 ? A : B), ...F, C.gray, 1.5, 'dash');
+        this.vSeg(s, ...V, ...F, c, 3.5, 'dash');
+        const L = Math.hypot(bx, by), ux = bx / L * (t > 0.5 ? -1 : 1), uy = by / L * (t > 0.5 ? -1 : 1);
+        const VL = Math.hypot(V[0] - F[0], V[1] - F[1]) || 1, nx = (V[0] - F[0]) / VL, ny = (V[1] - F[1]) / VL, q = 0.2;
+        this.vPoly(s, [[F[0] + ux * q, F[1] + uy * q], [F[0] + ux * q + nx * q, F[1] + uy * q + ny * q], [F[0] + nx * q, F[1] + ny * q]], { line: c, width: 2, close: false });
+        const mx = (V[0] + F[0]) / 2, my = (V[1] + F[1]) / 2;
+        this.vText(s, mx + ux * 0.85, my + uy * 0.85, h.label, { color: c, size: 22 });
+      }
+    }
+    if (on('shape') && d.labels) pts.forEach((p, i) => {
+      const dx = p[0] - cen[0], dy = p[1] - cen[1], L = Math.hypot(dx, dy) || 1;
+      this.vText(s, p[0] + dx / L * 0.32, p[1] + dy / L * 0.32, d.labels[i], { color: C.gray, size: 20, w: 0.6 });
+    });
+  },
+  viz_tape(s, d, { show, hl }, box) {
+    const rows = (d.rows || []).slice(0, 4), maxP = Math.max(1, ...rows.map(r => r.parts || 1));
+    const lw = 2.4, uw = Math.min(1.5, (box.w - lw - 0.3) / maxP), rh = 0.72, gap = rows.some(r => r.total) ? 1.6 : 1.0;
+    const y0 = box.y + (box.h - rows.length * gap) / 2 + 0.1;
+    rows.forEach((r, ri) => {
+      if (!show.has(r.id)) return;
+      const y = y0 + ri * gap, col = C[r.color] || [C.blue, C.pink, C.green, C.orange][ri], x0 = box.x + lw + 0.2;
+      this.vText(s, box.x, y + rh / 2, r.label, { color: col, size: 22, w: lw, align: 'left' });
+      for (let i = 0; i < (r.parts || 1); i++) {
+        s.addShape(this.pres.shapes.RECTANGLE, { x: x0 + i * uw, y, w: uw, h: rh, fill: { color: tint(col, hl.has(r.id) ? 0.45 : 0.62) }, line: { color: C.navy, width: 2 } });
+        if (show.has(r.id + '_values')) this.vText(s, x0 + i * uw + uw / 2, y + rh / 2, r.value, { size: 20, w: uw });
+      }
+      if (show.has(r.id + '_total')) {
+        const x1 = x0 + (r.parts || 1) * uw, yb = y + rh + 0.15, c = hl.has(r.id + '_total') ? C.pink : C.navy;
+        this.vSeg(s, x0, yb, x1, yb, c, 2.5); this.vSeg(s, x0, yb - 0.12, x0, yb, c, 2.5); this.vSeg(s, x1, yb - 0.12, x1, yb, c, 2.5);
+        this.vText(s, (x0 + x1) / 2, yb + 0.28, r.total, { color: c, size: 20, w: 4 });
+      }
+    });
+  },
+  viz_objects(s, d, { show, hl }, box) {
+    const items = (d.items || []).slice(0, 3), g = d.group, n = Math.max(1, (g && g.n) || 1);
+    const lw = 2.0, aw = box.w - lw - 0.2, slot = aw / n, rows = items.length || 1;
+    const rh = Math.min(1.9, (box.h - (g ? 0.75 : 0.2)) / rows), top = box.y + (box.h - rows * rh - (g ? 0.75 : 0)) / 2;
+    items.forEach((it, ri) => {
+      if (!show.has(it.id)) return;
+      const y = top + ri * rh, per = Math.ceil((it.count || 1) / n), sz = Math.min(it.art ? 1.6 : 0.9, (slot - 0.3) / per / 1.08, rh * 0.82);
+      this.vText(s, box.x, y + rh / 2 - (show.has(it.id + '_total') ? 0.2 : 0), it.label, { size: 20, w: lw, align: 'left', color: hl.has(it.id) ? C.pink : C.navy });
+      if (show.has(it.id + '_total')) this.vText(s, box.x, y + rh / 2 + 0.25, it.total, { size: 20, w: lw, align: 'left', color: C.pink });
+      let idx = 0;
+      for (let j = 0; j < n; j++) for (let m = 0; m < per && idx < (it.count || 1); m++, idx++) {
+        const x = box.x + lw + 0.2 + j * slot + (slot - per * sz * 1.08) / 2 + m * sz * 1.08, yy = y + (rh - sz) / 2;
+        if (it.art && this.img(it.art)) this.pic(s, it.art, x, y + rh * 0.08, { w: sz, h: rh * 0.84 });
+        else {
+          s.addShape(this.pres.shapes.OVAL, { x, y: yy, w: sz, h: sz, fill: { color: C[it.color] || C.yel }, line: { color: C.navy, width: 1.5 } });
+          if (it.token) this.vText(s, x + sz / 2, yy + sz / 2, it.token, { size: Math.max(10, Math.round(sz * 22)), w: sz });
+        }
+      }
+    });
+    if (g && show.has(g.id)) for (let j = 0; j < n; j++) {
+      const x = box.x + lw + 0.2 + j * slot;
+      s.addShape(this.pres.shapes.ROUNDED_RECTANGLE, { x: x + 0.06, y: top - 0.05, w: slot - 0.12, h: rows * rh + 0.1, fill: { type: 'none' }, line: { color: C.pink, width: 2.25, dashType: 'dash' }, rectRadius: 0.15 });
+      this.vText(s, x + slot / 2, top + rows * rh + 0.38, g.label, { size: 20, w: slot, color: C.pink });
+    }
+  },
+  viz_numberline(s, d, { show, hl }, box) {
+    const mn = d.min ?? 0, mx = d.max ?? 10, tick = d.tick || 1, every = d.label_every || Math.max(tick, Math.ceil((mx - mn) / 12 / tick) * tick);
+    const x0 = box.x + 0.5, x1 = box.x + box.w - 0.5, y = box.y + box.h * 0.62, X = (v) => x0 + (v - mn) / (mx - mn || 1) * (x1 - x0);
+    this.vSeg(s, x0 - 0.3, y, x1 + 0.3, y, C.navy, 3);
+    for (let v = mn; v <= mx + 1e-9; v += tick) {
+      const lab = Math.abs((v - mn) / every - Math.round((v - mn) / every)) < 1e-6;
+      this.vSeg(s, X(v), y - (lab ? 0.14 : 0.08), X(v), y + (lab ? 0.14 : 0.08), C.navy, 2);
+      if (lab) this.vText(s, X(v), y + 0.42, String(+v.toFixed(2)), { size: 18, w: 1.0, color: C.gray });
+    }
+    (d.jumps || []).forEach(j => {
+      if (!show.has(j.id)) return;
+      const a = X(j.from), b = X(j.to), w = Math.abs(b - a), hh = Math.min(1.4, 0.35 + w * 0.18), c = hl.has(j.id) ? C.pink : C.blue;
+      s.addShape(this.pres.shapes.CUSTOM_GEOMETRY, { x: Math.min(a, b), y: y - hh - 0.05, w: Math.max(w, 0.01), h: hh, flipH: b < a,
+        points: [{ x: 0, y: hh }, { x: w, y: hh, curve: { type: 'quadratic', x1: w / 2, y1: -hh } }], fill: { type: 'none' }, line: { color: c, width: 3, endArrowType: 'triangle' } });
+      this.vText(s, (a + b) / 2, y - hh - 0.3, j.label, { size: 20, color: c, w: 2.4 });
+    });
+    (d.points || []).forEach(p => {
+      if (!show.has(p.id)) return;
+      const c = hl.has(p.id) ? C.pink : (C[p.color] || C.blue);
+      s.addShape(this.pres.shapes.OVAL, { x: X(p.v) - 0.13, y: y - 0.13, w: 0.26, h: 0.26, fill: { color: c }, line: { color: C.white, width: 1.5 } });
+      this.vText(s, X(p.v), y + 0.95, p.label, { size: 20, color: c, w: 2.2 });
+    });
+  },
+  viz_track(s, d, { show }, box) {
+    const n = Math.max(1, d.count || 4), x0 = box.x + 0.7, x1 = box.x + box.w - 0.7, y = box.y + box.h * 0.62, X = (i) => x0 + i * (x1 - x0) / n;
+    let cur = -1; for (let i = 0; i <= n; i++) if (show.has('at' + i)) cur = i;
+    this.vSeg(s, x0 - 0.4, y, x1 + 0.4, y, 'C9CCD8', 12);
+    if (cur > 0) this.vSeg(s, x0, y, X(cur), y, C.pink, 12);
+    for (let i = 0; i <= n; i++) {
+      this.vSeg(s, X(i), y - 0.12, X(i), y + 0.22, C.navy, 2.5);
+      if (i <= cur) this.vText(s, X(i), y + 0.55, `${+(i * (d.step || 1)).toFixed(2)} ${d.unit || ''}`.trim(), { size: 22, w: 1.8, color: i === cur ? C.pink : C.navy });
+      this.vText(s, X(i), y + 1.0, `${i} ${d.time_unit || 'h'}`, { size: 16, w: 1.4, color: C.gray });
+    }
+    if (cur >= 0) {
+      const hh = Math.min(2.3, box.h * 0.5);
+      if (d.art && this.img(d.art)) this.pic(s, d.art, X(cur) - hh * 0.8, y - hh - 0.08, { w: hh * 1.6, h: hh });
+      else s.addShape(this.pres.shapes.OVAL, { x: X(cur) - 0.25, y: y - 0.6, w: 0.5, h: 0.5, fill: { color: C.orange }, line: { type: 'none' } });
+    }
+  },
+  viz_coordinate(s, d, { show, hl }, box) {
+    const xa = d.xmin ?? 0, xb = d.xmax ?? 10, ya = d.ymin ?? 0, yb = d.ymax ?? 10;
+    const c = Math.min((box.w - 0.8) / (xb - xa), (box.h - 0.6) / (yb - ya)), gw = c * (xb - xa), gh = c * (yb - ya);
+    const ox = box.x + (box.w - gw) / 2, oy = box.y + (box.h - gh) / 2, X = (x) => ox + (x - xa) * c, Y = (y) => oy + (yb - y) * c;
+    for (let x = xa; x <= xb; x++) this.vSeg(s, X(x), oy, X(x), oy + gh, 'E1E4EC', 1);
+    for (let y = ya; y <= yb; y++) this.vSeg(s, ox, Y(y), ox + gw, Y(y), 'E1E4EC', 1);
+    if (ya <= 0 && yb >= 0) this.vSeg(s, ox, Y(0), ox + gw, Y(0), C.navy, 2.5);
+    if (xa <= 0 && xb >= 0) this.vSeg(s, X(0), oy + gh, X(0), oy, C.navy, 2.5);
+    const st = (xb - xa) > 12 ? 2 : 1;
+    for (let x = xa; x <= xb; x += st) if (x) this.vText(s, X(x), Y(Math.max(ya, Math.min(0, yb))) + 0.2, String(x), { size: 11, w: 0.5, color: C.gray });
+    for (let y = ya; y <= yb; y += st) if (y) this.vText(s, X(Math.max(xa, Math.min(0, xb))) - 0.22, Y(y), String(y), { size: 11, w: 0.5, color: C.gray });
+    const byId = {}; (d.points || []).forEach(p => { byId[p.id] = p; });
+    (d.segments || []).forEach(g => {
+      const a = byId[g.from], b = byId[g.to]; if (!show.has(g.id) || !a || !b) return;
+      const col = hl.has(g.id) ? C.pink : C.blue;
+      this.vSeg(s, X(a.x), Y(a.y), X(b.x), Y(b.y), col, 4);
+      this.vText(s, (X(a.x) + X(b.x)) / 2 + (a.y === b.y ? 0 : 0.6), (Y(a.y) + Y(b.y)) / 2 - (a.y === b.y ? 0.3 : 0), g.label, { size: 18, color: col, w: 2 });
+    });
+    (d.points || []).forEach(p => {
+      if (!show.has(p.id)) return;
+      const col = hl.has(p.id) ? C.pink : C.navy;
+      s.addShape(this.pres.shapes.OVAL, { x: X(p.x) - 0.11, y: Y(p.y) - 0.11, w: 0.22, h: 0.22, fill: { color: col }, line: { color: C.white, width: 1 } });
+      this.vText(s, X(p.x) + 0.15, Y(p.y) - 0.28, p.label ?? `${p.id} (${p.x}, ${p.y})`, { size: 16, color: col, w: 2.2, align: 'left' });
+    });
+  },
+};
+Object.assign(Deck.prototype, VIZ);
+const vSteps = (sl) => Math.max(1, (sl.steps || []).length);
+const vCap = (sl, k) => (sl.steps || [])[k - 1]?.caption || '';
+Deck.prototype.visual = function (sl) {
+  const n = vSteps(sl);
+  for (let k = 1; k <= n; k++) {
+    const s = this.content(sl, sl.title, sl.badge);
+    this.vizDraw(s, sl, k, { x: 0.9, y: 1.85, w: 11.5, h: 4.0 }, { bg: C.cream });
+    if (vCap(sl, k)) this.bar(s, 6.0, vCap(sl, k), { dark: k === n });
+    this.notes(s, sl, k - 1);
+  }
+};
+Studio.prototype.visual = function (sl) {
+  const n = vSteps(sl);
+  for (let k = 1; k <= n; k++) {
+    const s = this.frame(sl, sl.title, sl.badge);
+    this.vizDraw(s, sl, k, { x: X, y: 0.75, w: W, h: 4.75 });
+    this.text(s, X, 5.75, W, 1.0, vCap(sl, k), { size: 22, color: k === n ? C.dpink : C.navy, hl: C.dpink });
+    this.notes(s, sl, k - 1);
+  }
+};
+Notebook.prototype.visual = function (sl) {
+  const n = vSteps(sl);
+  for (let k = 1; k <= n; k++) {
+    const s = this.frame(sl, sl.title, sl.badge);
+    this.vizDraw(s, sl, k, { x: NX, y: 1.45, w: NW - 0.6, h: 4.3 }, { bg: 'FFFDF7' });
+    this.text(s, NX, 5.95, NW - 0.6, 0.9, vCap(sl, k), { size: 22, color: k === n ? C.dpink : C.navy, hl: C.dpink });
+    this.notes(s, sl, k - 1);
+  }
+};
+Focus.prototype.visual = function (sl) {
+  const n = vSteps(sl), a = this.acc(sl);
+  for (let k = 1; k <= n; k++) {
+    const s = this.page(sl, this.kick(sl, sl.title, sl.badge));
+    this.vizDraw(s, sl, k, { x: FX, y: 1.05, w: FW, h: 4.75 });
+    this.body(s, FX, 5.95, FW, 0.85, vCap(sl, k), { size: 28, color: k === n ? a : C.navy, hl: a });
+    this.notes(s, sl, k - 1);
+  }
+};
+
+const TYPES = ['title', 'divider', 'donow', 'goal', 'cards', 'define', 'problem', 'numberline', 'reveal', 'equation', 'keyidea', 'steps', 'worked', 'table', 'mistake', 'agree', 'mcq', 'uses', 'takeaway', 'exit', 'visual'];
 
 // <p:timing> for one slide: on each click, shapes named anim_<in>_<out>_* with
 // in = click fade in (0.5 s) and those with out = click disappear.
