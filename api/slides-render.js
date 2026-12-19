@@ -3239,8 +3239,8 @@ const VIZ = {
     (d.pieces || []).forEach(p => {
       const pp = (p.points || []).map(P); if (pp.length < 3) return;
       if (show.has(p.id + '_moved')) {
-        this.vPoly(s, pp, { fill: bg, line: C.gray, width: 1.5, dash: 'dash' });
-        this.vPoly(s, (p.points || []).map(([x, y]) => P([x + (p.dx || 0), y + (p.dy || 0)])), { fill: show.has('area') ? C.pink : C.blue, transparency: show.has('area') ? (hl.has('area') ? 62 : 72) : 45, line: show.has('area') ? null : C.blue, width: 2.5 });
+        if (p.join !== false) this.vPoly(s, pp, { fill: bg, line: C.gray, width: 1.5, dash: 'dash' });
+        this.vPoly(s, (p.points || []).map(([x, y]) => P([x + (p.dx || 0), y + (p.dy || 0)])), { fill: show.has('area') && p.join !== false ? C.pink : C.blue, transparency: show.has('area') && p.join !== false ? (hl.has('area') ? 62 : 72) : 45, line: show.has('area') && p.join !== false ? null : C.blue, width: 2.5 });
       } else if (show.has(p.id)) this.vPoly(s, pp, { fill: C.blue, transparency: 55, line: C.blue, width: 2.5, dash: 'dash' });
     });
     (d.sides || []).forEach(sd => {
@@ -3263,8 +3263,8 @@ const VIZ = {
         const L = Math.hypot(bx, by), ux = bx / L * (t > 0.5 ? -1 : 1), uy = by / L * (t > 0.5 ? -1 : 1);
         const VL = Math.hypot(V[0] - F[0], V[1] - F[1]) || 1, nx = (V[0] - F[0]) / VL, ny = (V[1] - F[1]) / VL, q = 0.2;
         this.vPoly(s, [[F[0] + ux * q, F[1] + uy * q], [F[0] + ux * q + nx * q, F[1] + uy * q + ny * q], [F[0] + nx * q, F[1] + ny * q]], { line: c, width: 2, close: false });
-        const mx = (V[0] + F[0]) / 2, my = (V[1] + F[1]) / 2;
-        this.vText(s, mx + ux * 0.85, my + uy * 0.85, h.label, { color: c, size: 22 });
+        const mx = (V[0] + F[0]) / 2, my = (V[1] + F[1]) / 2, sg = (t < 0 || t > 1) ? -1 : 1;
+        this.vText(s, mx + ux * 0.85 * sg, my + uy * 0.85 * sg, h.label, { color: c, size: 22 });
       }
     }
     if (on('shape') && d.labels) pts.forEach((p, i) => {
